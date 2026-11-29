@@ -6,7 +6,7 @@ cosign and updater block below it stays unchanged. After publication, prepend
 the section to the live release as described in the
 [release procedure](release-process.md#5-release-notes).
 
-## v2.9.0
+## v2.9.1
 
 ```markdown
 ## What's new
