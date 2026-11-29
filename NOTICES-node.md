@@ -45,10 +45,10 @@ Each entry lists the package name, version, declared or detected license, and up
 | @floating-ui/core | 1.8.0 | https://github.com/floating-ui/floating-ui |
 | @floating-ui/dom | 1.8.0 | https://github.com/floating-ui/floating-ui |
 | @floating-ui/utils | 0.2.12 | https://github.com/floating-ui/floating-ui |
-| @intlify/core-base | 11.4.19 | https://github.com/intlify/vue-i18n |
-| @intlify/devtools-types | 11.4.19 | https://github.com/intlify/vue-i18n |
-| @intlify/message-compiler | 11.4.19 | https://github.com/intlify/vue-i18n |
-| @intlify/shared | 11.4.19 | https://github.com/intlify/vue-i18n |
+| @intlify/core-base | 11.4.23 | https://github.com/intlify/vue-i18n |
+| @intlify/devtools-types | 11.4.23 | https://github.com/intlify/vue-i18n |
+| @intlify/message-compiler | 11.4.23 | https://github.com/intlify/vue-i18n |
+| @intlify/shared | 11.4.23 | https://github.com/intlify/vue-i18n |
 | @jridgewell/gen-mapping | 0.3.13 | https://github.com/jridgewell/sourcemaps |
 | @jridgewell/remapping | 2.3.5 | https://github.com/jridgewell/sourcemaps |
 | @jridgewell/resolve-uri | 3.1.2 | https://github.com/jridgewell/resolve-uri |
@@ -80,10 +80,10 @@ Each entry lists the package name, version, declared or detected license, and up
 | @types/trusted-types | 2.0.7 | https://github.com/DefinitelyTyped/DefinitelyTyped |
 | @types/web-bluetooth | 0.0.21 | https://github.com/DefinitelyTyped/DefinitelyTyped |
 | @vue-macros/common | 3.1.4 | https://github.com/vue-macros/vue-macros |
-| @vue/compiler-core | 3.5.45 | https://github.com/vuejs/core |
-| @vue/compiler-dom | 3.5.45 | https://github.com/vuejs/core |
-| @vue/compiler-sfc | 3.5.45 | https://github.com/vuejs/core |
-| @vue/compiler-ssr | 3.5.45 | https://github.com/vuejs/core |
+| @vue/compiler-core | 3.5.46 | https://github.com/vuejs/core |
+| @vue/compiler-dom | 3.5.46 | https://github.com/vuejs/core |
+| @vue/compiler-sfc | 3.5.46 | https://github.com/vuejs/core |
+| @vue/compiler-ssr | 3.5.46 | https://github.com/vuejs/core |
 | @vue/devtools-api | 6.6.4 | https://github.com/vuejs/vue-devtools |
 | @vue/devtools-api | 7.7.9 | https://github.com/vuejs/devtools |
 | @vue/devtools-api | 8.2.1 | https://github.com/vuejs/devtools |
@@ -91,11 +91,11 @@ Each entry lists the package name, version, declared or detected license, and up
 | @vue/devtools-kit | 8.2.1 | https://github.com/vuejs/devtools |
 | @vue/devtools-shared | 7.7.9 | https://github.com/vuejs/devtools |
 | @vue/devtools-shared | 8.2.1 | https://github.com/vuejs/devtools |
-| @vue/reactivity | 3.5.45 | https://github.com/vuejs/core |
-| @vue/runtime-core | 3.5.45 | https://github.com/vuejs/core |
-| @vue/runtime-dom | 3.5.45 | https://github.com/vuejs/core |
-| @vue/server-renderer | 3.5.45 | https://github.com/vuejs/core |
-| @vue/shared | 3.5.45 | https://github.com/vuejs/core |
+| @vue/reactivity | 3.5.46 | https://github.com/vuejs/core |
+| @vue/runtime-core | 3.5.46 | https://github.com/vuejs/core |
+| @vue/runtime-dom | 3.5.46 | https://github.com/vuejs/core |
+| @vue/server-renderer | 3.5.46 | https://github.com/vuejs/core |
+| @vue/shared | 3.5.46 | https://github.com/vuejs/core |
 | @vueuse/core | 15.0.0 | https://github.com/vueuse/vueuse |
 | @vueuse/metadata | 15.0.0 | https://github.com/vueuse/vueuse |
 | @vueuse/shared | 15.0.0 | https://github.com/vueuse/vueuse |
@@ -135,7 +135,7 @@ Each entry lists the package name, version, declared or detected license, and up
 | copy-anything | 4.0.5 | https://github.com/mesqueeb/copy-anything |
 | create-point-cb | 1.2.0 |  |
 | crossvent | 1.5.5 | https://github.com/bevacqua/crossvent |
-| csstype | 3.2.3 | https://github.com/frenic/csstype |
+| csstype | 3.2.4 | https://github.com/frenic/csstype |
 | custom-event | 1.0.1 | https://github.com/webmodules/custom-event |
 | dayjs | 1.11.20 | https://github.com/iamkun/dayjs |
 | debug | 4.4.3 | https://github.com/debug-js/debug |
@@ -259,7 +259,7 @@ Each entry lists the package name, version, declared or detected license, and up
 | pinia | 3.0.4 | https://github.com/vuejs/pinia |
 | pkg-types | 1.3.1 | https://github.com/unjs/pkg-types |
 | pkg-types | 2.4.0 | https://github.com/unjs/pkg-types |
-| plist | 5.1.1 | https://github.com/TooTallNate/plist.js |
+| plist | 5.1.2 | https://github.com/TooTallNate/plist.js |
 | possible-typed-array-names | 1.1.0 | https://github.com/ljharb/possible-typed-array-names |
 | postcss | 8.5.32 | https://github.com/postcss/postcss |
 | prismjs | 1.30.0 | https://github.com/PrismJS/prism |
@@ -297,9 +297,9 @@ Each entry lists the package name, version, declared or detected license, and up
 | unplugin | 3.4.0 | https://github.com/unjs/unplugin |
 | unplugin-utils | 0.3.2 | https://github.com/sxzz/unplugin-utils |
 | vite | 8.3.8 | https://github.com/vitejs/vite |
-| vue | 3.5.45 | https://github.com/vuejs/core |
+| vue | 3.5.46 | https://github.com/vuejs/core |
 | vue-component-type-helpers | 3.3.13 | https://github.com/vuejs/language-tools |
-| vue-i18n | 11.4.19 | https://github.com/intlify/vue-i18n |
+| vue-i18n | 11.4.23 | https://github.com/intlify/vue-i18n |
 | vue-router | 5.4.0 | https://github.com/vuejs/router |
 | webpack-virtual-modules | 0.6.2 | https://github.com/sysgears/webpack-virtual-modules |
 | which-boxed-primitive | 1.1.1 | https://github.com/inspect-js/which-boxed-primitive |
@@ -315,7 +315,7 @@ Each entry lists the package name, version, declared or detected license, and up
 |---|---|---|
 | normalize-wheel-es | 1.2.0 | https://github.com/sxzz/normalize-wheel-es |
 | rw | 1.3.3 | https://github.com/mbostock/rw |
-| source-map-js | 1.2.2 | https://github.com/7rulnik/source-map-js |
+| source-map-js | 1.2.4 | https://github.com/7rulnik/source-map-js |
 | speakingurl | 14.0.1 | https://github.com/pid/speakingurl |
 | vega | 6.2.0 | https://github.com/vega/vega |
 | vega-canvas | 2.0.0 | https://github.com/vega/vega |
@@ -435,7 +435,7 @@ Each entry lists the package name, version, declared or detected license, and up
 
 | Package | Version | Repository |
 |---|---|---|
-| dompurify | 3.4.17 | https://github.com/cure53/DOMPurify |
+| dompurify | 3.4.18 | https://github.com/cure53/DOMPurify |
 
 ## 0BSD (1)
 
@@ -447,7 +447,7 @@ Each entry lists the package name, version, declared or detected license, and up
 
 | Package | Version | Repository |
 |---|---|---|
-| @tauri-apps/api | 2.12.4 | https://github.com/tauri-apps/tauri |
+| @tauri-apps/api | 2.12.5 | https://github.com/tauri-apps/tauri |
 
 ## Apache* (1)
 
