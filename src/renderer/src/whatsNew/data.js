@@ -245,7 +245,7 @@ export const WHATS_NEW_ALSO_KEY = 'whatsNew.also'
 export const WHATS_NEW_SEE_EVERYTHING_KEY = 'whatsNew.seeEverything'
 export const WHATS_NEW_CHANGELOG_URL = 'https://mark.xronocode.com/changelog'
 export const WHATS_NEW_RELEASE_DATES = {
-  '2.9.0': '2026-11-22',
+  '2.9.0': '2026-11-29',
   '2.8.2': '2026-10-24',
   '2.8.1': '2026-10-23',
   '2.8.0': '2026-10-23',

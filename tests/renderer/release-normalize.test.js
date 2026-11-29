@@ -292,7 +292,7 @@ describe('release normalization', () => {
       runReleaseNormalize(process.cwd())
     } catch (error) {
       // From Frozen on the payload is pinned and normalization must refuse.
-      expect(error.code).toBe('MT_RELEASE_NORMALIZE_LIFECYCLE_INVALID')
+      expect(error.code).toBe('MT_RELEASE_NORMALIZE_LEDGER_INVALID')
     }
     expect(readFileSync(resolve('package.json'), 'utf8')).toBe(before)
   })

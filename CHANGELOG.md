@@ -6,7 +6,7 @@ All notable changes to Mark. The format follows [Keep a Changelog](https://keepa
 
 <!-- #region releases -->
 
-## [2.9.0] - 2026-11-22
+## [2.9.0] - 2026-11-29
 
 Export to Word, page width as a per-document setting, one-step update rollback,
 files that remember where you stopped reading, title-bar mode chips and GitHub
