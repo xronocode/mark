@@ -1,6 +1,6 @@
 # NOTICES — Node.js production dependencies
 
-Generated from `license-checker --production` over **371 packages**.
+Generated from `license-checker --production` over **375 packages**.
 
 Each entry lists the package name, version, declared or detected license, and upstream repository when available. Re-generate with:
 
@@ -13,12 +13,13 @@ Each entry lists the package name, version, declared or detected license, and up
 
 | License | Package count |
 |---|---:|
-| MIT | 276 |
+| MIT | 277 |
 | BSD-3-Clause | 40 |
 | ISC | 35 |
-| Apache-2.0 | 7 |
+| Apache-2.0 | 8 |
 | MIT OR Apache-2.0 | 5 |
 | BSD-2-Clause | 2 |
+| MPL-2.0 | 2 |
 | (MPL-2.0 OR Apache-2.0) | 1 |
 | 0BSD | 1 |
 | Apache-2.0 OR MIT | 1 |
@@ -26,17 +27,17 @@ Each entry lists the package name, version, declared or detected license, and up
 | Unlicense | 1 |
 | WTFPL | 1 |
 
-## MIT (276)
+## MIT (277)
 
 | Package | Version | Repository |
 |---|---|---|
-| @babel/helper-string-parser | 7.29.7 | https://github.com/babel/babel |
+| @babel/helper-string-parser | 7.29.14 | https://github.com/babel/babel |
 | @babel/helper-string-parser | 8.0.8 | https://github.com/babel/babel |
 | @babel/helper-validator-identifier | 7.29.7 | https://github.com/babel/babel |
 | @babel/helper-validator-identifier | 8.0.6 | https://github.com/babel/babel |
-| @babel/parser | 7.29.9 | https://github.com/babel/babel |
+| @babel/parser | 7.29.14 | https://github.com/babel/babel |
 | @babel/parser | 8.0.8 | https://github.com/babel/babel |
-| @babel/types | 7.29.8 | https://github.com/babel/babel |
+| @babel/types | 7.29.14 | https://github.com/babel/babel |
 | @babel/types | 8.0.8 | https://github.com/babel/babel |
 | @ctrl/tinycolor | 4.2.2 | https://github.com/scttcper/tinycolor |
 | @element-plus/icons-vue | 2.3.2 | https://github.com/element-plus/element-plus-icons |
@@ -44,10 +45,10 @@ Each entry lists the package name, version, declared or detected license, and up
 | @floating-ui/core | 1.8.0 | https://github.com/floating-ui/floating-ui |
 | @floating-ui/dom | 1.8.0 | https://github.com/floating-ui/floating-ui |
 | @floating-ui/utils | 0.2.12 | https://github.com/floating-ui/floating-ui |
-| @intlify/core-base | 11.4.16 | https://github.com/intlify/vue-i18n |
-| @intlify/devtools-types | 11.4.16 | https://github.com/intlify/vue-i18n |
-| @intlify/message-compiler | 11.4.16 | https://github.com/intlify/vue-i18n |
-| @intlify/shared | 11.4.16 | https://github.com/intlify/vue-i18n |
+| @intlify/core-base | 11.4.19 | https://github.com/intlify/vue-i18n |
+| @intlify/devtools-types | 11.4.19 | https://github.com/intlify/vue-i18n |
+| @intlify/message-compiler | 11.4.19 | https://github.com/intlify/vue-i18n |
+| @intlify/shared | 11.4.19 | https://github.com/intlify/vue-i18n |
 | @jridgewell/gen-mapping | 0.3.13 | https://github.com/jridgewell/sourcemaps |
 | @jridgewell/remapping | 2.3.5 | https://github.com/jridgewell/sourcemaps |
 | @jridgewell/resolve-uri | 3.1.2 | https://github.com/jridgewell/resolve-uri |
@@ -66,9 +67,11 @@ Each entry lists the package name, version, declared or detected license, and up
 | @octokit/request-error | 7.1.0 | https://github.com/octokit/request-error.js |
 | @octokit/rest | 22.0.1 | https://github.com/octokit/rest.js |
 | @octokit/types | 16.0.0 | https://github.com/octokit/types.ts |
+| @oxc-project/types | 0.156.0 | https://github.com/oxc-project/oxc |
 | @panzoom/panzoom | 4.6.2 | https://github.com/timmywil/panzoom |
 | @popperjs/core | 2.11.8 | https://github.com/popperjs/popper-core |
-| @rollup/rollup-darwin-arm64 | 4.60.2 | https://github.com/rollup/rollup |
+| @rolldown/binding-darwin-arm64 | 1.2.19 | https://github.com/rolldown/rolldown |
+| @rolldown/pluginutils | 1.0.1 | https://github.com/rolldown/plugins |
 | @types/estree | 1.0.8 | https://github.com/DefinitelyTyped/DefinitelyTyped |
 | @types/geojson | 7946.0.16 | https://github.com/DefinitelyTyped/DefinitelyTyped |
 | @types/lodash | 4.17.24 | https://github.com/DefinitelyTyped/DefinitelyTyped |
@@ -77,10 +80,10 @@ Each entry lists the package name, version, declared or detected license, and up
 | @types/trusted-types | 2.0.7 | https://github.com/DefinitelyTyped/DefinitelyTyped |
 | @types/web-bluetooth | 0.0.21 | https://github.com/DefinitelyTyped/DefinitelyTyped |
 | @vue-macros/common | 3.1.4 | https://github.com/vue-macros/vue-macros |
-| @vue/compiler-core | 3.5.44 | https://github.com/vuejs/core |
-| @vue/compiler-dom | 3.5.44 | https://github.com/vuejs/core |
-| @vue/compiler-sfc | 3.5.44 | https://github.com/vuejs/core |
-| @vue/compiler-ssr | 3.5.44 | https://github.com/vuejs/core |
+| @vue/compiler-core | 3.5.45 | https://github.com/vuejs/core |
+| @vue/compiler-dom | 3.5.45 | https://github.com/vuejs/core |
+| @vue/compiler-sfc | 3.5.45 | https://github.com/vuejs/core |
+| @vue/compiler-ssr | 3.5.45 | https://github.com/vuejs/core |
 | @vue/devtools-api | 6.6.4 | https://github.com/vuejs/vue-devtools |
 | @vue/devtools-api | 7.7.9 | https://github.com/vuejs/devtools |
 | @vue/devtools-api | 8.2.1 | https://github.com/vuejs/devtools |
@@ -88,11 +91,11 @@ Each entry lists the package name, version, declared or detected license, and up
 | @vue/devtools-kit | 8.2.1 | https://github.com/vuejs/devtools |
 | @vue/devtools-shared | 7.7.9 | https://github.com/vuejs/devtools |
 | @vue/devtools-shared | 8.2.1 | https://github.com/vuejs/devtools |
-| @vue/reactivity | 3.5.44 | https://github.com/vuejs/core |
-| @vue/runtime-core | 3.5.44 | https://github.com/vuejs/core |
-| @vue/runtime-dom | 3.5.44 | https://github.com/vuejs/core |
-| @vue/server-renderer | 3.5.44 | https://github.com/vuejs/core |
-| @vue/shared | 3.5.44 | https://github.com/vuejs/core |
+| @vue/reactivity | 3.5.45 | https://github.com/vuejs/core |
+| @vue/runtime-core | 3.5.45 | https://github.com/vuejs/core |
+| @vue/runtime-dom | 3.5.45 | https://github.com/vuejs/core |
+| @vue/server-renderer | 3.5.45 | https://github.com/vuejs/core |
+| @vue/shared | 3.5.45 | https://github.com/vuejs/core |
 | @vueuse/core | 15.0.0 | https://github.com/vueuse/vueuse |
 | @vueuse/metadata | 15.0.0 | https://github.com/vueuse/vueuse |
 | @vueuse/shared | 15.0.0 | https://github.com/vueuse/vueuse |
@@ -111,8 +114,7 @@ Each entry lists the package name, version, declared or detected license, and up
 | asynckit | 0.4.0 | https://github.com/alexindigo/asynckit |
 | atoa | 1.0.0 | https://github.com/bevacqua/atoa |
 | available-typed-arrays | 1.0.7 | https://github.com/inspect-js/available-typed-arrays |
-| axios | 1.21.0 | https://github.com/axios/axios |
-| base64-js | 1.5.1 | https://github.com/beatgammit/base64-js |
+| axios | 1.21.1 | https://github.com/axios/axios |
 | batch-processor | 1.0.0 | https://github.com/wnr/batch-processor |
 | birpc | 2.9.0 | https://github.com/antfu-collective/birpc |
 | braces | 3.0.3 | https://github.com/micromatch/braces |
@@ -141,13 +143,13 @@ Each entry lists the package name, version, declared or detected license, and up
 | define-data-property | 1.1.4 | https://github.com/ljharb/define-data-property |
 | define-properties | 1.2.1 | https://github.com/ljharb/define-properties |
 | delayed-stream | 1.0.0 | https://github.com/felixge/node-delayed-stream |
-| docx | 9.15.0 | https://github.com/dolanmiu/docx |
+| docx | 9.15.3 | https://github.com/dolanmiu/docx |
 | dom-autoscroller | 2.3.4 | https://github.com/hollowdoor/dom_autoscroller |
 | dom-mousemove-dispatcher | 1.0.1 | https://github.com/hollowdoor/dom_mousemove_dispatcher |
 | dom-plane | 1.0.2 |  |
 | dragula | 3.7.3 | https://github.com/bevacqua/dragula |
 | dunder-proto | 1.0.1 | https://github.com/es-shims/dunder-proto |
-| element-plus | 2.14.7 | https://github.com/element-plus/element-plus |
+| element-plus | 2.14.8 | https://github.com/element-plus/element-plus |
 | element-resize-detector | 1.2.4 | https://github.com/wnr/element-resize-detector |
 | emoji-regex | 10.6.0 | https://github.com/mathiasbynens/emoji-regex |
 | es-define-property | 1.0.1 | https://github.com/ljharb/es-define-property |
@@ -257,9 +259,9 @@ Each entry lists the package name, version, declared or detected license, and up
 | pinia | 3.0.4 | https://github.com/vuejs/pinia |
 | pkg-types | 1.3.1 | https://github.com/unjs/pkg-types |
 | pkg-types | 2.4.0 | https://github.com/unjs/pkg-types |
-| plist | 3.1.1 | https://github.com/TooTallNate/node-plist |
+| plist | 5.1.1 | https://github.com/TooTallNate/plist.js |
 | possible-typed-array-names | 1.1.0 | https://github.com/ljharb/possible-typed-array-names |
-| postcss | 8.5.31 | https://github.com/postcss/postcss |
+| postcss | 8.5.32 | https://github.com/postcss/postcss |
 | prismjs | 1.30.0 | https://github.com/PrismJS/prism |
 | proxy-from-env | 2.1.0 | https://github.com/Rob--W/proxy-from-env |
 | quansync | 0.2.11 | https://github.com/quansync-dev/quansync |
@@ -267,7 +269,7 @@ Each entry lists the package name, version, declared or detected license, and up
 | readdirp | 5.1.1 | https://github.com/paulmillr/readdirp |
 | regexp.prototype.flags | 1.5.4 | https://github.com/es-shims/RegExp.prototype.flags |
 | rfdc | 1.4.1 | https://github.com/davidmarkclements/rfdc |
-| rollup | 4.60.2 | https://github.com/rollup/rollup |
+| rolldown | 1.2.19 | https://github.com/rolldown/rolldown |
 | safe-regex-test | 1.1.0 | https://github.com/ljharb/safe-regex-test |
 | safer-buffer | 2.1.2 | https://github.com/ChALkeR/safer-buffer |
 | scule | 1.3.0 | https://github.com/unjs/scule |
@@ -287,17 +289,17 @@ Each entry lists the package name, version, declared or detected license, and up
 | ticky | 1.0.1 | https://github.com/bevacqua/ticky |
 | tinyglobby | 0.2.17 | https://github.com/SuperchupuDev/tinyglobby |
 | to-regex-range | 5.0.1 | https://github.com/micromatch/to-regex-range |
-| turndown | 7.2.4 | https://github.com/mixmark-io/turndown |
+| turndown | 7.2.5 | https://github.com/mixmark-io/turndown |
 | type-func | 1.0.3 |  |
 | ufo | 1.6.4 | https://github.com/unjs/ufo |
 | underscore | 1.13.8 | https://github.com/jashkenas/underscore |
 | undici-types | 8.9.0 | https://github.com/nodejs/undici |
 | unplugin | 3.4.0 | https://github.com/unjs/unplugin |
 | unplugin-utils | 0.3.2 | https://github.com/sxzz/unplugin-utils |
-| vite | 7.3.7 | https://github.com/vitejs/vite |
-| vue | 3.5.44 | https://github.com/vuejs/core |
+| vite | 8.3.8 | https://github.com/vitejs/vite |
+| vue | 3.5.45 | https://github.com/vuejs/core |
 | vue-component-type-helpers | 3.3.13 | https://github.com/vuejs/language-tools |
-| vue-i18n | 11.4.16 | https://github.com/intlify/vue-i18n |
+| vue-i18n | 11.4.19 | https://github.com/intlify/vue-i18n |
 | vue-router | 5.4.0 | https://github.com/vuejs/router |
 | webpack-virtual-modules | 0.6.2 | https://github.com/sysgears/webpack-virtual-modules |
 | which-boxed-primitive | 1.1.1 | https://github.com/inspect-js/which-boxed-primitive |
@@ -392,12 +394,13 @@ Each entry lists the package name, version, declared or detected license, and up
 | yaml | 2.9.1 | https://github.com/eemeli/yaml |
 | yargs-parser | 22.0.0 | https://github.com/yargs/yargs-parser |
 
-## Apache-2.0 (7)
+## Apache-2.0 (8)
 
 | Package | Version | Repository |
 |---|---|---|
 | @typescript/typescript-darwin-arm64 | 7.0.2 | https://github.com/microsoft/TypeScript |
 | before-after-hook | 4.0.0 | https://github.com/gr2m/before-after-hook |
+| detect-libc | 2.1.2 | https://github.com/lovell/detect-libc |
 | diff-match-patch | 1.0.5 | https://github.com/JackuB/diff-match-patch |
 | eve | 0.5.4 | https://github.com/adobe-webplatform/eve |
 | snapsvg | 0.5.1 | https://github.com/adobe-webplatform/Snap.svg |
@@ -410,7 +413,7 @@ Each entry lists the package name, version, declared or detected license, and up
 |---|---|---|
 | @tauri-apps/plugin-clipboard-manager | 2.5.0 | https://github.com/tauri-apps/plugins-workspace |
 | @tauri-apps/plugin-dialog | 2.8.4 | https://github.com/tauri-apps/plugins-workspace |
-| @tauri-apps/plugin-opener | 2.7.2 | https://github.com/tauri-apps/plugins-workspace |
+| @tauri-apps/plugin-opener | 2.7.3 | https://github.com/tauri-apps/plugins-workspace |
 | @tauri-apps/plugin-process | 2.4.0 | https://github.com/tauri-apps/plugins-workspace |
 | @tauri-apps/plugin-updater | 2.14.1 | https://github.com/tauri-apps/plugins-workspace |
 
@@ -420,6 +423,13 @@ Each entry lists the package name, version, declared or detected license, and up
 |---|---|---|
 | @mixmark-io/domino | 2.2.0 | https://github.com/mixmark-io/domino |
 | entities | 7.0.1 | https://github.com/fb55/entities |
+
+## MPL-2.0 (2)
+
+| Package | Version | Repository |
+|---|---|---|
+| lightningcss | 1.33.0 | https://github.com/parcel-bundler/lightningcss |
+| lightningcss-darwin-arm64 | 1.33.0 | https://github.com/parcel-bundler/lightningcss |
 
 ## (MPL-2.0 OR Apache-2.0) (1)
 
