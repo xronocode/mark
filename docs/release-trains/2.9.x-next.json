@@ -97,8 +97,8 @@
       ]
     }
   },
-  "computedVersion": "2.9.1",
-  "payloadSha": null,
+  "computedVersion": "2.9.0",
+  "payloadSha": "2a66b89ea432f5bee07c92869a03c810234573a1",
   "sealSha": null,
   "releaseAuthorization": null,
   "items": {
@@ -7372,7 +7372,7 @@
   ],
   "materials": {
     "status": "pending",
-    "screenshotManifest": "docs/assets/readme/2.9.1.manifest.json",
+    "screenshotManifest": "docs/assets/readme/2.9.0.manifest.json",
     "readme": "README.md",
     "changelog": "CHANGELOG.md",
     "releaseNotes": "docs/release-notes-en-drafts.md",

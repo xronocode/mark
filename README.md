@@ -38,7 +38,7 @@ Download `Mark_<version>_x64-setup.exe` from [the latest release](https://github
 
 The App Store build and the Homebrew/download build are the same editor with a few differences. See [Two editions, same editor](#two-editions-same-editor).
 
-## What's new in 2.9.1
+## What's new in 2.9.0
 
 - **Export to Word.** File › Export to Word writes real `.docx` files — Word
   heading styles, tables, hyperlinks, footnotes and native equations —
