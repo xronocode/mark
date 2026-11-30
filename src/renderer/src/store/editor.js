@@ -102,6 +102,10 @@ const externalReload = createExternalReloadController({
   bus,
   isSamePath: (a, b) => window.fileUtils.isSamePathSync(a, b),
   buildSingleFileState: getSingleFileState,
+  // FIX-024 (round 6): the confirmed reload refuses to replace when the
+  // disk reverted to the saved serialization (nothing external left to
+  // take over) — the conflict action compares against this mirror.
+  serializedSavedText: (tab) => serializedSavedText(tab),
   recordPreReloadSnapshot: recordSnapshot,
   recordOpenedSnapshot,
   notify: (payload) => notice.notify(payload),
@@ -2616,9 +2620,11 @@ export const useEditorStore = defineStore('editor', {
         (tab.contentRevision || 0) !== reloadRevision
       switch (type) {
         case 'unlink':
-          // FIX-024 (round 5): the file is gone — release the autosave hold
-          // and any deferred request (a save would only fail), and retire
-          // the shown conflict action.
+          // FIX-024 (round 5+6): the file is gone — invalidate any in-flight
+          // content probe (a stale read must not classify after a removal),
+          // release the autosave hold and any deferred request (a save
+          // would only fail), and retire the shown conflict action.
+          probeTokens.delete(pathname)
           heldAutoSaveProbes.delete(pathname)
           pendingAutoSaveRequests.delete(pathname)
           conflictActionTokens.delete(pathname)
@@ -2706,6 +2712,13 @@ export const useEditorStore = defineStore('editor', {
               }
               return false
             }
+            // Round-6 P1: a read is only trustworthy while the event is
+            // still the latest for the path AND the tab object still owns
+            // that path.
+            const isProbeCurrent = () =>
+              probeTokens.get(pathname) === probeToken &&
+              this.tabs.includes(tab) &&
+              tab.pathname === pathname
             const readDiskOnce = async () => {
               try {
                 return await ipcFs.read(pathname)
@@ -2715,22 +2728,28 @@ export const useEditorStore = defineStore('editor', {
             }
             let diskText
             let probeCount = 0
+            let lastReadDrifted = false
             for (;;) {
               // Round-5 P2: the baseline belongs to THIS read — captured
               // immediately before it and checked right after.
               const baselineText = tab.savedMarkdown
               const baselineFormat = tab.savedFormat
               diskText = await readDiskOnce()
-              if (probeTokens.get(pathname) !== probeToken) {
+              if (!isProbeCurrent()) {
                 releaseHoldIfOurs() // superseded: stay dead, release own hold only
                 return
               }
               probeCount += 1
-              if (diskText === null || probeCount >= 3 ||
-                (tab.savedMarkdown === baselineText && tab.savedFormat === baselineFormat)) break
+              lastReadDrifted = tab.savedMarkdown !== baselineText ||
+                tab.savedFormat !== baselineFormat
+              if (diskText === null || probeCount >= 3 || !lastReadDrifted) break
             }
             const serialized = serializedSavedText(tab)
-            if (diskText !== null && serialized !== null && diskText === serialized) {
+            // Round-6 P2: the bound exit may carry a read whose snapshot
+            // moved during the read — such a result never classifies; the
+            // event falls to the legacy flow instead (over-prompt, never a
+            // wrongful drop).
+            if (diskText !== null && !lastReadDrifted && serialized !== null && diskText === serialized) {
               // The file is back to the content we last saved — clear the
               // passive removal banner only (unlink pushes showConfirm:
               // false); a confirmable conflict choice from a real earlier
@@ -3069,7 +3088,14 @@ export const useEditorStore = defineStore('editor', {
 //     refuses to arm a held path, so typing during the probe cannot write
 //     mid-probe; the drift loop is bounded; and the per-file watcher
 //     routes create like modify, so a bare-create restore can clear the
-//     removal banner. The probe runs
+//     removal banner. Review round 6: unlink invalidates the in-flight
+//     probe (a stale read cannot classify a removal back into an echo
+//     and clear the fresh banner); every read is liveness-checked
+//     against the probe token, the tab object and its path; a bound exit
+//     whose last read drifted never classifies that read; and the
+//     confirmed reload refuses to replace when the disk reverted to the
+//     saved serialization (it re-classifies instead, so local edits are
+//     never dropped for nothing). The probe runs
 //     through the same ipcFs.read, returns silently when the generation
 //     is superseded, and unreadable files, mixed-EOL policies and
 //     genuinely different content keep the legacy flow; the automatic

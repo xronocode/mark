@@ -1300,5 +1300,102 @@ describe('store/editor — M-032 live-reload', () => {
       expect(saveSpy).not.toHaveBeenCalled()
       saveSpy.mockRestore()
     })
+
+    it('keeps the removal banner when a stale probe read resolves after unlink', async () => {
+      // Round-6 P1: unlink invalidates the in-flight probe — its stale
+      // read must not classify the removal back into a harmless echo and
+      // clear the fresh banner.
+      __preferencesStub.liveReload = true
+      __preferencesStub.autoSave = true
+      const tab = seedTab({
+        isSaved: false,
+        markdown: '# dirty tail',
+        savedMarkdown: '# original',
+        savedFormat: { encoding: 'utf8', isBom: false, lineEnding: 'lf', finalNewline: 3 }
+      })
+      let resolveStaleRead
+      __ipcFsMock.read.mockImplementationOnce(() => new Promise((resolve) => { resolveStaleRead = resolve }))
+      const stale = editor.APPLY_FILE_CHANGE('change', { pathname: '/tmp/test.md' })
+
+      editor.APPLY_FILE_CHANGE('unlink', { pathname: '/tmp/test.md' })
+      expect(tab.notifications).toHaveLength(1)
+
+      __ipcFsMock.read.mockResolvedValue('# original')
+      resolveStaleRead('# original')
+      await vi.advanceTimersByTimeAsync(150)
+      await stale
+
+      expect(tab.notifications).toHaveLength(1)
+      expect(tab.notifications[0].showConfirm).toBe(false)
+      expect(tab.isSaved).toBe(false)
+      expect(tab.markdown).toBe('# dirty tail')
+    })
+
+    it('does not overwrite local edits when the disk reverted before confirmation', async () => {
+      // Round-6 P1: the confirmation covered an external change — if the
+      // disk reverted to the saved version meanwhile, replacing would drop
+      // local edits for nothing; the event re-classifies instead.
+      __preferencesStub.liveReload = true
+      __preferencesStub.autoSave = true
+      seedTab({ isSaved: false, markdown: '# dirty tail', savedMarkdown: '# saved version' })
+      __ipcFsMock.read.mockResolvedValue('# external v1')
+      editor.APPLY_FILE_CHANGE('change', { pathname: '/tmp/test.md' })
+      await vi.advanceTimersByTimeAsync(150)
+
+      const action = editor.tabs[0].notifications[0].action
+      __ipcFsMock.read.mockResolvedValue('# saved version')
+      editor.APPLY_FILE_CHANGE('change', { pathname: '/tmp/test.md' })
+      await vi.advanceTimersByTimeAsync(150)
+      expect(editor.tabs[0].notifications).toHaveLength(1)
+
+      __ipcFsMock.read.mockResolvedValue('# saved version')
+      const confirmed = action(true)
+      await vi.advanceTimersByTimeAsync(250)
+      await confirmed
+
+      expect(editor.tabs[0].markdown).toBe('# dirty tail')
+      expect(editor.tabs[0].isSaved).toBe(false)
+    })
+
+    it('falls through to the dialog when the snapshot still drifted on the last bounded probe', async () => {
+      // Round-6 P2: the bound exit never classifies a read whose snapshot
+      // moved during that read — even when the bytes would match an echo.
+      __preferencesStub.liveReload = true
+      __preferencesStub.autoSave = true
+      seedTab({
+        isSaved: false,
+        markdown: '# dirty tail',
+        savedMarkdown: '# saved\n',
+        savedFormat: { encoding: 'utf8', isBom: false, lineEnding: 'lf', finalNewline: 3 }
+      })
+      let r1
+      let r2
+      let r3
+      __ipcFsMock.read.mockImplementationOnce(() => new Promise((resolve) => { r1 = resolve }))
+      const dispatch = editor.APPLY_FILE_CHANGE('change', { pathname: '/tmp/test.md' })
+
+      // Drift during read #1 (format-only save).
+      editor.tabs[0].savedFormat = { encoding: 'utf8', isBom: false, lineEnding: 'crlf', finalNewline: 3 }
+      __ipcFsMock.read.mockImplementationOnce(() => new Promise((resolve) => { r2 = resolve }))
+      r1('# stale')
+      await vi.advanceTimersByTimeAsync(1)
+
+      // Drift during read #2 (format back to LF, new snapshot object).
+      editor.tabs[0].savedFormat = { encoding: 'utf8', isBom: false, lineEnding: 'lf', finalNewline: 3 }
+      __ipcFsMock.read.mockImplementationOnce(() => new Promise((resolve) => { r3 = resolve }))
+      r2('# stale')
+      await vi.advanceTimersByTimeAsync(1)
+
+      // Drift during read #3 — the bounded exit carries a drifted read.
+      editor.tabs[0].savedFormat = { encoding: 'utf8', isBom: false, lineEnding: 'crlf', finalNewline: 3 }
+      __ipcFsMock.read.mockResolvedValue('# saved\r\n')
+      r3('# saved\r\n')
+      await vi.advanceTimersByTimeAsync(150)
+      await dispatch
+
+      expect(editor.tabs[0].notifications).toHaveLength(1)
+      expect(editor.tabs[0].notifications[0].showConfirm).toBe(true)
+      expect(editor.tabs[0].markdown).toBe('# dirty tail')
+    })
   })
 })

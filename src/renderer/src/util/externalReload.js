@@ -2,7 +2,7 @@
 // VERSION: 1.0.0
 // START_MODULE_CONTRACT
 //   PURPOSE: Single owner of external-file-change reload admission, the one 100ms settle + disk read with liveness revalidation, and the explicit replacement-state manifest plus synchronous commit boundary for editor tabs.
-//   SCOPE: Permission-aware admission (automatic clean-tab reloads skip equal text without replacement, snapshot or announcement; explicitly confirmed reloads replace even on equal text and snapshot only unequal content), one read/settle mechanism bound to a dispatch attempt (generation + exact live tab object + path), one replacement manifest built once over the injected getSingleFileState fresh state, and one commit stage recording the pre-reload snapshot, the opened snapshot, the eligible non-unified history surgery, the stale muya blocks drop, the mixed-line-ending notice, the contentReloaded stamp and the current-tab file-changed announcement. No stores, components, window, notification or i18n imports — every external effect is injected.
+//   SCOPE: Permission-aware admission (automatic clean-tab reloads skip equal text without replacement, snapshot or announcement; explicitly confirmed reloads replace even on equal text and snapshot only unequal content, and refuse to replace when the injected saved-serialization mirror shows the disk reverted to the saved view), one read/settle mechanism bound to a dispatch attempt (generation + exact live tab object + path) with the confirmable conflict choice liveness-bound to a store-injected dialog token instead of the generation (FIX-024 round 5), one replacement manifest built once over the injected getSingleFileState fresh state, and one commit stage recording the pre-reload snapshot, the opened snapshot, the eligible non-unified history surgery, the stale muya blocks drop, the mixed-line-ending notice, the contentReloaded stamp and the current-tab file-changed announcement. No stores, components, window, notification or i18n imports — every external effect is injected.
 //   DEPENDS: injected read/schedule/log/bus/isSamePath/buildSingleFileState/recordPreReloadSnapshot/recordOpenedSnapshot/notify/t (wired once from store/editor.js; all bindings call-time).
 //   LINKS: .grace/changes/archive/C-EXTERNAL-RELOAD-OPERATION; store/editor.js (thin adapters APPLY_FILE_CHANGE/loadChange); store/help.js getSingleFileState (injected builder); store/diffSnapshots.js recordSnapshot/recordOpenedSnapshot (injected recorders).
 //   ROLE: RUNTIME
@@ -288,6 +288,17 @@ export function createExternalReloadController(deps) {
         (tab.contentRevision || 0) !== confirmedRevision) {
         // Confirmation covers only the local content the user chose to
         // replace, not edits made while the read waited.
+        store.APPLY_FILE_CHANGE(type, change)
+        return
+      }
+      // FIX-024 (round 6): the confirmation covered an EXTERNAL change —
+      // if the disk meanwhile reverted to the saved serialization,
+      // replacing would drop local edits for nothing. Re-classify instead
+      // (the echo arm swallows the reverted disk) and leave the buffer
+      // untouched. Absent the injected mirror the check cannot prove
+      // reverting, so the legacy replacement runs.
+      const serializedNow = deps.serializedSavedText ? deps.serializedSavedText(tab) : null
+      if (serializedNow !== null && markdown === serializedNow) {
         store.APPLY_FILE_CHANGE(type, change)
         return
       }
