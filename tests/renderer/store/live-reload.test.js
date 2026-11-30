@@ -1260,5 +1260,45 @@ describe('store/editor — M-032 live-reload', () => {
       expect(applySpy).toHaveBeenCalledWith('change', { pathname: '/tmp/test.md' })
       applySpy.mockRestore()
     })
+
+    it('keeps a superseded probe dead when a later echo classifies', async () => {
+      // Round-5 P1: probe ids are unique and never restored — an older
+      // probe waiting on a read cannot be resurrected by a newer echo and
+      // must not open a false conflict with its stale result.
+      __preferencesStub.liveReload = true
+      __preferencesStub.autoSave = true
+      seedTab({ isSaved: false, markdown: '# dirty tail', savedMarkdown: '# saved version' })
+      let resolveStaleRead
+      __ipcFsMock.read.mockImplementationOnce(() => new Promise((resolve) => { resolveStaleRead = resolve }))
+      const stale = editor.APPLY_FILE_CHANGE('change', { pathname: '/tmp/test.md' })
+
+      __ipcFsMock.read.mockResolvedValue('# saved version')
+      const fresh = editor.APPLY_FILE_CHANGE('change', { pathname: '/tmp/test.md' })
+
+      resolveStaleRead('# genuinely external')
+      await vi.advanceTimersByTimeAsync(150)
+      await Promise.all([stale, fresh])
+
+      expect(editor.tabs[0].notifications).toHaveLength(0)
+      expect(editor.tabs[0].markdown).toBe('# dirty tail')
+    })
+
+    it('does not re-arm an autosave that was never pending', async () => {
+      // Round-5 P2: the hold alone must not arm a timer — an echo without
+      // a cancelled autosave and without mid-probe input re-arms nothing.
+      __preferencesStub.liveReload = true
+      __preferencesStub.autoSave = true
+      seedTab({ isSaved: false, markdown: '# dirty tail', savedMarkdown: '# saved version' })
+      const saveSpy = vi.spyOn(editor._documentOperations(), 'save').mockResolvedValue({ status: 'completed' })
+      __ipcFsMock.read.mockResolvedValue('# saved version')
+
+      editor.APPLY_FILE_CHANGE('change', { pathname: '/tmp/test.md' })
+      await vi.advanceTimersByTimeAsync(150)
+      await vi.advanceTimersByTimeAsync(5000)
+
+      expect(editor.tabs[0].notifications).toHaveLength(0)
+      expect(saveSpy).not.toHaveBeenCalled()
+      saveSpy.mockRestore()
+    })
   })
 })

@@ -20,8 +20,14 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - 2026-11-30 FIX-024 (C-FIX-024-SAVE-ECHO-SUPPRESSION, round 5):
+//     buildConflictAction liveness is dialog-token-based — the store's
+//     attempt injects mintConflictAction/isConflictActionLive and the
+//     disk confirmation's read follows the token — so file events that
+//     classify as echoes cannot kill the shown choice; attempts without
+//     the hooks keep the legacy generation-based liveness.
 //   - 2026-11-21 C-DOCS-SYNC: C-EXTERNAL-RELOAD-OPERATION link repointed to .grace/changes/archive/ (the change archived); no behavior change.
-//   LAST_CHANGE: 1.0.0 - 2026-11-20 C-EXTERNAL-RELOAD-OPERATION: extraction of the duplicated APPLY_FILE_CHANGE read/settle/snapshot/replacement sequencing and the loadChange replacement body into this one owned boundary; permissions, timing, identity, history and snapshot behavior preserved.
+//   LAST_CHANGE: 1.0.0 - 2026-11-30 FIX-024 dialog-token conflict liveness; the extraction boundary is otherwise unchanged.
 // END_CHANGE_SUMMARY
 
 // The admission policy in one boundary. `currentText` is the live
@@ -227,15 +233,22 @@ export async function readWithSettle({ pathname, attempt, deps }) {
 }
 
 export function createExternalReloadController(deps) {
-  // The one-shot, generation-bound conflict choice for a dirty tab. The
-  // action is truthy-status: a declined or stale call returns BEFORE the
-  // consume flip, so the notification stays actionable exactly as the
-  // legacy reloadConfirmed flag kept it, and only the successful
-  // truthy+live path consumes it.
+  // The one-shot, dialog-token-bound conflict choice for a dirty tab
+  // (FIX-024 round 5): liveness comes from the store's dialog token, not
+  // the generation — file events that classify as echoes must not kill the
+  // shown choice, and the generation never rolls back. Attempts without
+  // the token hooks (injected test fakes) keep the legacy
+  // generation-based liveness. The action is truthy-status: a declined or
+  // stale call returns BEFORE the consume flip, so the notification stays
+  // actionable exactly as the legacy reloadConfirmed flag kept it, and
+  // only the successful truthy+live path consumes it.
   const buildConflictAction = ({ type, change, tab, store, attempt }) => {
     let consumed = false
+    const mintToken = attempt.mintConflictAction || (() => 0)
+    const isActionLive = attempt.isConflictActionLive || (() => attempt.isLive())
+    const actionToken = mintToken()
     return async (status) => {
-      if (!status || consumed || !attempt.isLive()) return
+      if (!status || consumed || !isActionLive(actionToken)) return
       consumed = true
       if (change.data) {
         // Ready-data confirmation stays synchronous: decideAdmission and
@@ -261,10 +274,15 @@ export function createExternalReloadController(deps) {
       // choice — not at dispatch. Edits made during the settle delay or
       // while the read waited require fresh resolution, so the stale
       // result dead-ends into the current conflict flow instead of
-      // applying over content the user never agreed to replace.
+      // applying over content the user never agreed to replace. The read
+      // liveness follows the dialog token, not the generation.
       const confirmedMarkdown = tab.markdown
       const confirmedRevision = tab.contentRevision || 0
-      const markdown = await readWithSettle({ pathname: attempt.pathname, attempt, deps })
+      const markdown = await readWithSettle({
+        pathname: attempt.pathname,
+        attempt: { ...attempt, isLive: () => isActionLive(actionToken) },
+        deps
+      })
       if (markdown === null) return
       if (tab.markdown !== confirmedMarkdown ||
         (tab.contentRevision || 0) !== confirmedRevision) {
