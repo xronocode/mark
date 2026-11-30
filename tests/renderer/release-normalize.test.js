@@ -291,10 +291,8 @@ describe('release normalization', () => {
     try {
       runReleaseNormalize(process.cwd())
     } catch (error) {
-      // From Frozen on the payload is pinned and normalization must refuse:
-      // the fail-closed code depends on which gate fires first (the ledger
-      // template at Frozen, the lifecycle guard at Ready).
-      expect(['MT_RELEASE_NORMALIZE_LEDGER_INVALID', 'MT_RELEASE_NORMALIZE_LIFECYCLE_INVALID']).toContain(error.code)
+      // From Frozen on the payload is pinned and normalization must refuse.
+      expect(error.code).toBe('MT_RELEASE_NORMALIZE_LEDGER_INVALID')
     }
     expect(readFileSync(resolve('package.json'), 'utf8')).toBe(before)
   })
