@@ -57,6 +57,13 @@ const documentCoordinators = new WeakMap()
 const autoSaveTimers = new Map()
 const fileWatchDisposers = new Map()
 const liveReloadGenerations = new Map()
+// FIX-024 (review round 4): pathname → generation currently holding
+// autosaves during a save-echo classification. HANDLE_AUTO_SAVE refuses
+// to arm while its path is held, so timers armed mid-probe cannot write
+// over the external content; the owning classification releases the hold
+// (re-arming on a dropped echo), and a superseded generation releases
+// only its own entry.
+const heldAutoSaveGenerations = new Map()
 // C-4: pathname → expiry (ms) of the watcher echo of our own sidebar rename.
 // After the tabs moved the watcher reports the new path — as 'create' or, on
 // macOS (FSEvents rename = notify Modify(Name)), as 'modify' → 'change', and
@@ -2109,6 +2116,11 @@ export const useEditorStore = defineStore('editor', {
       if (!id || !pathname) {
         throw new Error('HANDLE_AUTO_SAVE: Invalid tab.')
       }
+      // FIX-024 (review round 4): a save-echo classification in flight
+      // holds this path — a timer armed now could fire mid-probe and write
+      // the local buffer over the external content. The owning
+      // classification re-arms the pending autosave when it drops the echo.
+      if (heldAutoSaveGenerations.has(pathname)) return
 
       const preferencesStore = usePreferencesStore()
       const projectStore = useProjectStore()
@@ -2617,15 +2629,12 @@ export const useEditorStore = defineStore('editor', {
           // legacy autoSave-timer cancel still runs FIRST — with the timer
           // alive a fire during the probe read could write the local buffer
           // over the external content and turn a real change into a fake
-          // echo (round-3 P1). The pending autosave is not lost: a dropped
-          // echo re-arms it below; every classified-real dispatch keeps the
+          // echo (round-3 P1). Every classified-real dispatch keeps the
           // cancel exactly as before, because a reload or the conflict
           // dialog is imminent.
-          let rearmAutoSaveAfterEcho = false
           if (flagsGrantReload && autoSaveTimers.has(id)) {
             clearTimeout(autoSaveTimers.get(id))
             autoSaveTimers.delete(id)
-            rearmAutoSaveAfterEcho = true
           }
           // A dirty tab receiving a change/add event is looking at our own
           // completed save when the disk still carries the text that
@@ -2636,20 +2645,39 @@ export const useEditorStore = defineStore('editor', {
           // save's policy, round-3 P1; a tab not yet saved in this session
           // falls back to its load-verified format), so a post-save
           // line-ending switch can neither disguise an echo nor swallow a
-          // converted external edit. A save completing while the read is in
-          // flight drifts the saved snapshot — text OR format-only
-          // (round-3 P2) — and invalidates that read: one bounded re-probe
-          // runs before any dialog. An event carrying the saved content
-          // back also clears the stale removal warning (both change and add
-          // reach it: the per-file watcher never emits add and macOS can
-          // deliver a restore as modify, round-3 P2) and re-saves a clean
-          // tab; the confirmable conflict choice is never touched.
-          // Unreadable files, mixed-EOL policies and genuinely different
-          // content fall through to the legacy flow below; the automatic
-          // (clean-tab) arm is untouched — its equal-text skip already
-          // silences echoes.
+          // converted external edit. A save completing while a read is in
+          // flight drifts the saved snapshot — text OR format-only — and
+          // invalidates that read; the re-probe re-checks the snapshot
+          // after EVERY read (bounded at three, round-4 P2), so a second
+          // save completing during the re-probe cannot open a false
+          // dialog. An event carrying the saved content back also clears
+          // the stale removal warning (both change and add reach it: the
+          // per-file watcher never emits add and macOS can deliver a
+          // restore as modify, round-3 P2) and re-saves a clean tab; the
+          // confirmable conflict choice is never touched — and stays
+          // ACTIONABLE, because a dropped echo restores the pre-dispatch
+          // generation instead of invalidating the waiting action
+          // (round-4 P2). Unreadable files, mixed-EOL policies and
+          // genuinely different content fall through to the legacy flow
+          // below; the automatic (clean-tab) arm is untouched — its
+          // equal-text skip already silences echoes.
           if ((type === 'change' || type === 'add') && !tab.isSaved &&
             typeof tab.savedMarkdown === 'string') {
+            // Round-4 P1: the hold is generation-bound and path-scoped, so
+            // it survives supersession — a second overlapping echo sees the
+            // hold (HANDLE_AUTO_SAVE refuses to arm while it stands) and
+            // the first event's silent exit cannot orphan the pending
+            // autosave. The newer classification owns the hold and resolves
+            // it; an abandoned older generation releases only its own
+            // entry.
+            heldAutoSaveGenerations.set(pathname, generation)
+            const releaseHoldIfOurs = () => {
+              if (heldAutoSaveGenerations.get(pathname) === generation) {
+                heldAutoSaveGenerations.delete(pathname)
+                return true
+              }
+              return false
+            }
             const readDiskOnce = async () => {
               try {
                 return await ipcFs.read(pathname)
@@ -2659,20 +2687,29 @@ export const useEditorStore = defineStore('editor', {
             }
             const baselineText = tab.savedMarkdown
             const baselineFormat = tab.savedFormat
+            const savedSnapshotIsCurrent = () =>
+              tab.savedMarkdown === baselineText && tab.savedFormat === baselineFormat
             let diskText = await readDiskOnce()
-            if (!isCurrentReload()) return // superseded while probing
-            if (diskText !== null &&
-              (tab.savedMarkdown !== baselineText || tab.savedFormat !== baselineFormat)) {
-              // A save (text or format-only) completed during the read;
-              // this read may predate the completed write — probe once
-              // against the new snapshot before any dialog.
+            if (!isCurrentReload()) {
+              releaseHoldIfOurs() // superseded while probing
+              return
+            }
+            // Every read re-checks the saved snapshot (round-4 P2): a save
+            // completing during any read invalidates that read, bounded at
+            // three probes; a snapshot still drifting after the bound
+            // resolves through the legacy dialog (over-prompt, never a
+            // wrongful drop).
+            for (let probe = 1; probe < 3 && diskText !== null && !savedSnapshotIsCurrent(); probe += 1) {
               diskText = await readDiskOnce()
-              if (!isCurrentReload()) return
+              if (!isCurrentReload()) {
+                releaseHoldIfOurs()
+                return
+              }
             }
             const serialized = serializedSavedText(tab)
             if (diskText !== null && serialized !== null && diskText === serialized) {
-              // P2: the file is back to the content we last saved — clear
-              // the passive removal banner only (unlink pushes showConfirm:
+              // The file is back to the content we last saved — clear the
+              // passive removal banner only (unlink pushes showConfirm:
               // false); a confirmable conflict choice from a real earlier
               // change stays actionable. A clean tab is saved again, local
               // edits stay dirty.
@@ -2683,11 +2720,12 @@ export const useEditorStore = defineStore('editor', {
                 tab.notifications = keptNotifications
               }
               recomputeDocumentSaved(tab)
-              if (rearmAutoSaveAfterEcho) {
-                // The classification cancelled a pending autosave — re-arm
-                // it so the user's newer typing still saves. The fire
-                // callback re-reads the live tab, so fresh fields are
-                // faithful.
+              const holdWasOurs = releaseHoldIfOurs()
+              if (holdWasOurs) {
+                // The classification held autosaves for this path — re-arm
+                // the pending autosave so the user's newer typing still
+                // saves (the fire callback re-reads the live tab, so fresh
+                // fields are faithful).
                 this.HANDLE_AUTO_SAVE({
                   id,
                   filename,
@@ -2697,9 +2735,17 @@ export const useEditorStore = defineStore('editor', {
                   options: getOptionsFromState(tab)
                 })
               }
+              // Round-4 P2: a dropped echo must not invalidate a waiting
+              // conflict action — restore the pre-dispatch generation so
+              // the pending attempt stays live (a newer dispatch keeping
+              // its own generation is left alone).
+              if (liveReloadGenerations.get(pathname) === generation) {
+                liveReloadGenerations.set(pathname, generation - 1)
+              }
               console.debug(`[editor][live_reload][BLOCK_SAVE_ECHO_IGNORED path=${filename} type=${type}]`)
               return
             }
+            releaseHoldIfOurs() // classified real: reload or dialog is imminent
           }
           // The attempt binds one dispatch: generation, exact path, the
           // dispatch-time filename for byte-exact log markers, the
@@ -2750,7 +2796,11 @@ export const useEditorStore = defineStore('editor', {
           if (!Array.isArray(paths)) return
           for (const p of paths) {
             if (window.path.basename(p) !== basename) continue
-            if (kind === 'modify') {
+            if (kind === 'modify' || kind === 'create') {
+              // FIX-024 (review round 4): a restored file can arrive as a
+              // bare create after the unlink — routing it through 'change'
+              // lets the echo classification clear the stale removal
+              // banner instead of leaving the tab flagged deleted.
               this.APPLY_FILE_CHANGE('change', { pathname })
             } else if (kind === 'remove') {
               this.APPLY_FILE_CHANGE('unlink', { pathname })
@@ -2785,6 +2835,9 @@ export const useEditorStore = defineStore('editor', {
       // NOT depend on a watcher entry existing: files inside project
       // trees have no per-file watch (the root watcher covers them).
       liveReloadGenerations.delete(pathname)
+      // FIX-024 (round 4): the closed tab cannot re-arm a pending autosave
+      // — drop the classification hold with the generation.
+      heldAutoSaveGenerations.delete(pathname)
       const entry = fileWatchDisposers.get(pathname)
       if (!entry) return
       fileWatchDisposers.delete(pathname)
@@ -2970,7 +3023,16 @@ export const useEditorStore = defineStore('editor', {
 //     check watches the full saved snapshot (text OR format-only saves);
 //     the resurrection reaches both change and add (the per-file watcher
 //     never emits add) and clears only the passive removal banner,
-//     keeping a confirmable conflict choice actionable. The probe runs
+//     keeping a confirmable conflict choice actionable. Review round 4:
+//     the autosave hold is generation-bound on the path and survives
+//     supersession (a second overlapping echo still re-arms the pending
+//     autosave; a superseded generation releases only its own entry);
+//     HANDLE_AUTO_SAVE refuses to arm a held path, so typing during the
+//     probe cannot write mid-probe; every read re-checks the full saved
+//     snapshot (bounded at three probes); a dropped echo restores the
+//     pre-dispatch generation so the waiting conflict action stays
+//     actionable; and the per-file watcher routes create like modify, so
+//     a bare-create restore can clear the removal banner. The probe runs
 //     through the same ipcFs.read, returns silently when the generation
 //     is superseded, and unreadable files, mixed-EOL policies and
 //     genuinely different content keep the legacy flow; the automatic
