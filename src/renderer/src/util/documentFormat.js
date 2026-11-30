@@ -1,7 +1,7 @@
 // FILE: src/renderer/src/util/documentFormat.js
 // START_MODULE_CONTRACT
 //   PURPOSE: Capture and compare the complete immutable document byte policy.
-//   SCOPE: Exact supported UI codec, BOM, EOL and final-newline validation.
+//   SCOPE: Exact supported UI codec, BOM, EOL and final-newline validation; the m014 encode mirror (serializedSavedText) over the saved snapshot for FIX-024 echo comparison.
 //   DEPENDS: common/encoding capability catalog.
 //   LINKS: M-011, M-014; C-METADATA-SAVE-SAFETY T-001/T-002.
 //   ROLE: RUNTIME
@@ -24,6 +24,11 @@
 //     final-newline policy, CRLF re-expansion; null for mixed EOL where
 //     the backend refuses to write) so the save-echo probe compares
 //     against the text actually written to disk, not the raw buffer.
+//     Review round 3: the policy reads tab.savedFormat — the last
+//     successful save — falling back to the captured (load-verified)
+//     format for tabs not yet saved in this session, so a post-save
+//     line-ending switch can neither disguise an echo nor swallow a
+//     converted external edit.
 //   LAST_CHANGE: 2026-11-30 FIX-024 serializedSavedText.
 // END_CHANGE_SUMMARY
 import { getEncodingCapability } from 'common/encoding'
@@ -62,18 +67,25 @@ export const recomputeDocumentSaved = tab => {
 }
 
 // FIX-024 (C-FIX-024-SAVE-ECHO-SUPPRESSION): the exact text the backend
-// (m014 encode_document) writes for tab.savedMarkdown under this tab's
-// format — EOL normalization (CRLF and lone CR to LF), the final-newline
-// policy (0 strips the ending, 1 leaves exactly one, 3 keeps it) and the
-// CRLF re-expansion. Review P1-2: comparing the raw saved buffer would
-// mistake a converted save for an external edit (and an external
-// final-newline change for an echo), so the save-echo probe must compare
-// against this serialization. Null when equality cannot be proven — a
-// mixed-EOL tab (encode_document refuses to write, so no echo can exist)
-// or an invalid policy — and the caller keeps its legacy flow.
+// (m014 encode_document) writes for tab.savedMarkdown under the byte
+// policy of the LAST SUCCESSFUL SAVE — EOL normalization (CRLF and lone
+// CR to LF), the final-newline policy (0 strips the ending, 1 leaves
+// exactly one, 3 keeps it) and the CRLF re-expansion. Review round 2:
+// comparing the raw saved buffer would mistake a converted save for an
+// external edit (and an external final-newline change for an echo).
+// Review round 3: the policy comes from tab.savedFormat, not the tab's
+// current selection — a post-save switch to LF must not drop a real
+// external LF conversion nor dialog on a late CRLF echo. A tab that has
+// not saved in this session falls back to its captured format: decode
+// verified these exact bytes at load. Null when equality cannot be
+// proven — a mixed-EOL policy (encode_document refuses to write, so no
+// echo can exist) or an invalid one — and the caller keeps its legacy
+// flow.
 export const serializedSavedText = tab => {
   try {
-    const format = captureDocumentFormat(tab)
+    const format = tab?.savedFormat
+      ? captureDocumentFormat(tab.savedFormat)
+      : captureDocumentFormat(tab)
     if (format.lineEnding === 'mixed') return null
     let text = String(tab.savedMarkdown).replace(/\r\n/g, '\n').replace(/\r/g, '\n')
     if (format.finalNewline !== 3) {
