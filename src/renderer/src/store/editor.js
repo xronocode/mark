@@ -2557,7 +2557,10 @@ export const useEditorStore = defineStore('editor', {
       bus.on('mt::set-final-newline', value => this.SET_FINAL_NEWLINE(value))
     },
 
-    APPLY_FILE_CHANGE(type, change) {
+    async APPLY_FILE_CHANGE(type, change) {
+      // FIX-024: async since the save-echo probe; every pre-probe path
+      // (unlink, clean-tab automatic, direct-data) still runs synchronously
+      // up to its first await, so caller semantics are unchanged.
       const preferencesStore = usePreferencesStore()
       const { tabs } = this
       const { pathname } = change || {}
@@ -2614,6 +2617,31 @@ export const useEditorStore = defineStore('editor', {
             if (autoSaveTimers.has(id)) {
               clearTimeout(autoSaveTimers.get(id))
               autoSaveTimers.delete(id)
+            }
+          }
+          // FIX-024 (C-FIX-024-SAVE-ECHO-SUPPRESSION): a dirty tab receiving
+          // a change/add event whose disk content still equals
+          // tab.savedMarkdown is looking at our own completed save (the
+          // autosave echo) or a content-identical cloud-storage touch —
+          // neither carries anything to reload, and the legacy dialog
+          // followed by OK would replace the tab with the saved content and
+          // visibly drop the unsaved tail. Probe once through the same
+          // ipcFs.read the reload path uses and drop the echo before any
+          // dialog. Unreadable files and genuinely different content fall
+          // through to the legacy flow below; the automatic (clean-tab) arm
+          // is untouched — its equal-text skip already silences echoes.
+          if ((type === 'change' || type === 'add') && !tab.isSaved &&
+            typeof tab.savedMarkdown === 'string') {
+            let diskText = null
+            try {
+              diskText = await ipcFs.read(pathname)
+            } catch {
+              diskText = null // unreadable (e.g. evicted/materializing) — keep legacy flow
+            }
+            if (!isCurrentReload()) return // superseded while probing
+            if (diskText !== null && diskText === tab.savedMarkdown) {
+              console.debug(`[editor][live_reload][BLOCK_SAVE_ECHO_IGNORED path=${filename} type=${type}]`)
+              return
             }
           }
           // The attempt binds one dispatch: generation, exact path, the
@@ -2896,6 +2924,17 @@ export const useEditorStore = defineStore('editor', {
 // END_CHANGE_SUMMARY
 //
 // CHANGE_SUMMARY:
+//   - 2026-11-30 FIX-024 (C-FIX-024-SAVE-ECHO-SUPPRESSION): the confirmed
+//     add/change arm probes the disk once when the tab is dirty and
+//     tab.savedMarkdown is a string; a read equal to the last-saved
+//     markdown drops the event before any dialog (BLOCK_SAVE_ECHO_IGNORED)
+//     — the autosave echo and content-identical cloud touches can no
+//     longer open the fileChangedOnDisk prompt whose OK rolled the tab
+//     back to the saved content (field-reported iCloud rollback). The
+//     probe runs through the same ipcFs.read, returns silently when the
+//     generation is superseded, and unreadable/different content keeps
+//     the legacy flow; APPLY_FILE_CHANGE is async now, with every
+//     pre-probe path still synchronous up to its first await.
 //   - 2026-11-20 C-EXTERNAL-RELOAD-OPERATION: the four duplicated
 //     APPLY_FILE_CHANGE apply paths (ready data, watcher disk read and
 //     both conflict-confirm branches) converge on one owner —

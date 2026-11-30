@@ -827,4 +827,55 @@ describe('store/editor — M-032 live-reload', () => {
       expect(editor.tabs[0].notifications).toHaveLength(0)
     })
   })
+
+  // ─── FIX-024 save-echo suppression ───────────────────────────────
+  // Mark's own autosave write (and a content-identical cloud-storage
+  // touch) arrives back as a watcher change event. A dirty tab used to
+  // get the fileChangedOnDisk dialog for it, and OK replaced the tab
+  // with the last saved content — the field-reported rollback.
+
+  describe('APPLY_FILE_CHANGE — FIX-024 save-echo suppression', () => {
+    it('ignores a change event whose disk content equals the last-saved markdown', async () => {
+      __preferencesStub.liveReload = true
+      __preferencesStub.autoSave = true
+      seedTab({ isSaved: false, markdown: '# dirty tail', savedMarkdown: '# saved version' })
+      __ipcFsMock.read.mockResolvedValue('# saved version')
+
+      editor.APPLY_FILE_CHANGE('change', { pathname: '/tmp/test.md' })
+      await vi.advanceTimersByTimeAsync(150)
+
+      expect(editor.tabs[0].notifications).toHaveLength(0)
+      expect(editor.tabs[0].markdown).toBe('# dirty tail')
+      expect(editor.tabs[0].isSaved).toBe(false)
+      expect(bus.emit).not.toHaveBeenCalledWith('file-changed', expect.anything())
+    })
+
+    it('keeps the conflict dialog when disk content differs from the last-saved markdown', async () => {
+      __preferencesStub.liveReload = true
+      __preferencesStub.autoSave = true
+      seedTab({ isSaved: false, markdown: '# dirty tail', savedMarkdown: '# saved version' })
+      __ipcFsMock.read.mockResolvedValue('# genuinely external')
+
+      editor.APPLY_FILE_CHANGE('change', { pathname: '/tmp/test.md' })
+      await vi.advanceTimersByTimeAsync(150)
+
+      expect(editor.tabs[0].notifications).toHaveLength(1)
+      expect(editor.tabs[0].notifications[0].showConfirm).toBe(true)
+      expect(editor.tabs[0].notifications[0].exclusiveType).toBe('file_changed')
+      expect(editor.tabs[0].markdown).toBe('# dirty tail')
+    })
+
+    it('keeps the echo drop for add events with identical disk content', async () => {
+      __preferencesStub.liveReload = true
+      __preferencesStub.autoSave = true
+      seedTab({ isSaved: false, markdown: '# dirty tail', savedMarkdown: '# saved version' })
+      __ipcFsMock.read.mockResolvedValue('# saved version')
+
+      editor.APPLY_FILE_CHANGE('add', { pathname: '/tmp/test.md' })
+      await vi.advanceTimersByTimeAsync(150)
+
+      expect(editor.tabs[0].notifications).toHaveLength(0)
+      expect(editor.tabs[0].markdown).toBe('# dirty tail')
+    })
+  })
 })
