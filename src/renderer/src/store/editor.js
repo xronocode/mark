@@ -13,7 +13,7 @@ import {
 import notice from '../services/notification'
 import { documentOwner, captureDocumentSnapshot, inspectDocumentComposition } from '../util/documentSnapshot'
 import { createDocumentOperations } from '../util/documentOperations'
-import { recomputeDocumentSaved, applyDocumentFormat, captureFormatChoice, captureRestoredFormat, captureSessionFormats, captureDocumentFormat } from '../util/documentFormat'
+import { recomputeDocumentSaved, applyDocumentFormat, captureFormatChoice, captureRestoredFormat, captureSessionFormats, captureDocumentFormat, serializedSavedText } from '../util/documentFormat'
 import { ipcDocumentSave } from '../ipc/runtime/documentSave'
 import { useRecentlyClosedStore } from './recentlyClosed'
 import {
@@ -2613,35 +2613,65 @@ export const useEditorStore = defineStore('editor', {
           const { autoSave, liveReload } = preferencesStore
           const readOnlyReload = tab.previewMode
           const flagsGrantReload = autoSave || liveReload || readOnlyReload || tab.watchMode
+          // FIX-024 (C-FIX-024-SAVE-ECHO-SUPPRESSION, review round 2): the
+          // save-echo probe runs BEFORE the autoSave-timer cancel below so a
+          // dropped echo can never cancel a pending autosave (P1-1). A dirty
+          // tab receiving a change/add event is looking at our own completed
+          // save when the disk still carries the text that serializes from
+          // tab.savedMarkdown — the autosave echo or a content-identical
+          // cloud-storage touch. The comparison mirrors m014
+          // encode_document (EOL normalization plus the final-newline
+          // policy) through serializedSavedText, so save-option conversions
+          // can neither disguise an echo nor swallow a real external edit
+          // (P1-2). A save completing while the read is in flight drifts
+          // savedMarkdown and invalidates that read — one bounded re-probe
+          // (P2-3). An add carrying the saved content back also clears the
+          // stale removal warning and re-saves a clean tab (P2-4).
+          // Unreadable files, mixed-EOL tabs and genuinely different
+          // content fall through to the legacy flow below; the automatic
+          // (clean-tab) arm is untouched — its equal-text skip already
+          // silences echoes.
+          if ((type === 'change' || type === 'add') && !tab.isSaved &&
+            typeof tab.savedMarkdown === 'string') {
+            const readDiskOnce = async () => {
+              try {
+                return await ipcFs.read(pathname)
+              } catch {
+                return null // unreadable (e.g. evicted/materializing) — keep legacy flow
+              }
+            }
+            const baselineAtProbe = tab.savedMarkdown
+            let diskText = await readDiskOnce()
+            if (!isCurrentReload()) return // superseded while probing
+            if (diskText !== null && tab.savedMarkdown !== baselineAtProbe) {
+              // P2-3: a save completed during the read; this read may
+              // predate the completed write — probe once against the new
+              // baseline before any dialog.
+              diskText = await readDiskOnce()
+              if (!isCurrentReload()) return
+            }
+            const serialized = serializedSavedText(tab)
+            if (diskText !== null && serialized !== null && diskText === serialized) {
+              if (type === 'add') {
+                // P2-4: the file is back with the content we last saved —
+                // clear the stale removal warning; a clean tab is saved
+                // again, local edits stay dirty.
+                const keptNotifications = (tab.notifications || []).filter(
+                  (n) => n.exclusiveType !== 'file_changed'
+                )
+                if (keptNotifications.length !== (tab.notifications || []).length) {
+                  tab.notifications = keptNotifications
+                }
+                recomputeDocumentSaved(tab)
+              }
+              console.debug(`[editor][live_reload][BLOCK_SAVE_ECHO_IGNORED path=${filename} type=${type}]`)
+              return
+            }
+          }
           if (flagsGrantReload) {
             if (autoSaveTimers.has(id)) {
               clearTimeout(autoSaveTimers.get(id))
               autoSaveTimers.delete(id)
-            }
-          }
-          // FIX-024 (C-FIX-024-SAVE-ECHO-SUPPRESSION): a dirty tab receiving
-          // a change/add event whose disk content still equals
-          // tab.savedMarkdown is looking at our own completed save (the
-          // autosave echo) or a content-identical cloud-storage touch —
-          // neither carries anything to reload, and the legacy dialog
-          // followed by OK would replace the tab with the saved content and
-          // visibly drop the unsaved tail. Probe once through the same
-          // ipcFs.read the reload path uses and drop the echo before any
-          // dialog. Unreadable files and genuinely different content fall
-          // through to the legacy flow below; the automatic (clean-tab) arm
-          // is untouched — its equal-text skip already silences echoes.
-          if ((type === 'change' || type === 'add') && !tab.isSaved &&
-            typeof tab.savedMarkdown === 'string') {
-            let diskText = null
-            try {
-              diskText = await ipcFs.read(pathname)
-            } catch {
-              diskText = null // unreadable (e.g. evicted/materializing) — keep legacy flow
-            }
-            if (!isCurrentReload()) return // superseded while probing
-            if (diskText !== null && diskText === tab.savedMarkdown) {
-              console.debug(`[editor][live_reload][BLOCK_SAVE_ECHO_IGNORED path=${filename} type=${type}]`)
-              return
             }
           }
           // The attempt binds one dispatch: generation, exact path, the
@@ -2892,6 +2922,23 @@ export const useEditorStore = defineStore('editor', {
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - 2026-11-30 FIX-024 (C-FIX-024-SAVE-ECHO-SUPPRESSION): the confirmed
+//     add/change arm probes the disk once when the tab is dirty and
+//     tab.savedMarkdown is a string, BEFORE the autoSave-timer cancel; a
+//     read equal to serializedSavedText(tab) — the m014 encode_document
+//     mirror over the last-saved markdown (EOL normalization plus the
+//     final-newline policy) — drops the event before any dialog
+//     (BLOCK_SAVE_ECHO_IGNORED): the autosave echo and content-identical
+//     cloud touches can no longer open the fileChangedOnDisk prompt whose
+//     OK rolled the tab back (field-reported iCloud rollback), a pending
+//     autosave survives the drop, a save completing mid-probe forces one
+//     bounded re-probe, and an add carrying the saved content back clears
+//     the stale removal warning and re-saves a clean tab. The probe runs
+//     through the same ipcFs.read, returns silently when the generation
+//     is superseded, and unreadable files, mixed-EOL tabs and genuinely
+//     different content keep the legacy flow; APPLY_FILE_CHANGE is async
+//     now, with every pre-probe path still synchronous up to its first
+//     await.
 //   2026-11-24 C-SURFACE-OWNERSHIP: one live-document closure volume —
 //   the store-internal _deactivateLiveDocument path flips the binding
 //   inactive and logs the count-only [editor][live][BLOCK_LIVE_BINDING_DEACTIVATED]
@@ -2924,17 +2971,6 @@ export const useEditorStore = defineStore('editor', {
 // END_CHANGE_SUMMARY
 //
 // CHANGE_SUMMARY:
-//   - 2026-11-30 FIX-024 (C-FIX-024-SAVE-ECHO-SUPPRESSION): the confirmed
-//     add/change arm probes the disk once when the tab is dirty and
-//     tab.savedMarkdown is a string; a read equal to the last-saved
-//     markdown drops the event before any dialog (BLOCK_SAVE_ECHO_IGNORED)
-//     — the autosave echo and content-identical cloud touches can no
-//     longer open the fileChangedOnDisk prompt whose OK rolled the tab
-//     back to the saved content (field-reported iCloud rollback). The
-//     probe runs through the same ipcFs.read, returns silently when the
-//     generation is superseded, and unreadable/different content keeps
-//     the legacy flow; APPLY_FILE_CHANGE is async now, with every
-//     pre-probe path still synchronous up to its first await.
 //   - 2026-11-20 C-EXTERNAL-RELOAD-OPERATION: the four duplicated
 //     APPLY_FILE_CHANGE apply paths (ready data, watcher disk read and
 //     both conflict-confirm branches) converge on one owner —

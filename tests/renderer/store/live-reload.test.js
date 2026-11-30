@@ -877,5 +877,112 @@ describe('store/editor — M-032 live-reload', () => {
       expect(editor.tabs[0].notifications).toHaveLength(0)
       expect(editor.tabs[0].markdown).toBe('# dirty tail')
     })
+
+    it('keeps a pending autosave timer when the event is dropped as an echo', async () => {
+      // P1-1: the probe runs before the autoSave-timer cancel; a stale echo
+      // event must not cancel the autosave the user's newer typing armed.
+      __preferencesStub.liveReload = true
+      __preferencesStub.autoSave = true
+      const tab = seedTab({ isSaved: false, markdown: '# dirty tail', savedMarkdown: '# saved version' })
+      editor.HANDLE_AUTO_SAVE({ id: tab.id, filename: tab.filename, pathname: tab.pathname, markdown: tab.markdown, revision: tab.contentRevision || 0 })
+      const clearTimeoutSpy = vi.spyOn(globalThis, 'clearTimeout')
+      __ipcFsMock.read.mockResolvedValue('# saved version')
+
+      editor.APPLY_FILE_CHANGE('change', { pathname: '/tmp/test.md' })
+      await vi.advanceTimersByTimeAsync(150)
+      clearTimeoutSpy.mockRestore()
+
+      expect(editor.tabs[0].notifications).toHaveLength(0)
+      expect(clearTimeoutSpy).not.toHaveBeenCalled()
+    })
+
+    it('still drops the echo when save options normalize line endings and final newline', async () => {
+      // P1-2: the disk holds the serialized view (CRLF + ensured final
+      // newline), not the raw savedMarkdown buffer — compare the mirror.
+      __preferencesStub.liveReload = true
+      __preferencesStub.autoSave = true
+      seedTab({
+        isSaved: false,
+        markdown: '# dirty tail',
+        savedMarkdown: 'text',
+        lineEnding: 'crlf',
+        adjustLineEndingOnSave: true,
+        trimTrailingNewline: 1
+      })
+      __ipcFsMock.read.mockResolvedValue('text\r\n')
+
+      editor.APPLY_FILE_CHANGE('change', { pathname: '/tmp/test.md' })
+      await vi.advanceTimersByTimeAsync(150)
+
+      expect(editor.tabs[0].notifications).toHaveLength(0)
+      expect(editor.tabs[0].markdown).toBe('# dirty tail')
+    })
+
+    it('opens the dialog when an external edit only changes the final newline', async () => {
+      // P1-2, the mirrored leg: an external final-newline removal differs
+      // from the serialized saved view and must keep the conflict dialog.
+      __preferencesStub.liveReload = true
+      __preferencesStub.autoSave = true
+      seedTab({
+        isSaved: false,
+        markdown: '# dirty tail',
+        savedMarkdown: 'text\n',
+        lineEnding: 'lf',
+        trimTrailingNewline: 1
+      })
+      __ipcFsMock.read.mockResolvedValue('text')
+
+      editor.APPLY_FILE_CHANGE('change', { pathname: '/tmp/test.md' })
+      await vi.advanceTimersByTimeAsync(150)
+
+      expect(editor.tabs[0].notifications).toHaveLength(1)
+      expect(editor.tabs[0].notifications[0].showConfirm).toBe(true)
+    })
+
+    it('re-probes when a save completes while the echo read is in flight', async () => {
+      // P2-3: the first read may predate a save that completed during the
+      // read; one bounded re-probe compares against the drifted baseline.
+      __preferencesStub.liveReload = true
+      __preferencesStub.autoSave = true
+      seedTab({ isSaved: false, markdown: '# dirty tail', savedMarkdown: '# old saved' })
+      let resolveStaleRead
+      __ipcFsMock.read.mockImplementationOnce(() => new Promise((resolve) => { resolveStaleRead = resolve }))
+      const dispatch = editor.APPLY_FILE_CHANGE('change', { pathname: '/tmp/test.md' })
+
+      // The save completes in the meanwhile: the baseline drifts.
+      editor.tabs[0].savedMarkdown = '# new saved'
+      __ipcFsMock.read.mockResolvedValue('# new saved')
+      resolveStaleRead('# stale pre-save disk')
+      await vi.advanceTimersByTimeAsync(150)
+      await dispatch
+
+      expect(editor.tabs[0].notifications).toHaveLength(0)
+      expect(editor.tabs[0].markdown).toBe('# dirty tail')
+    })
+
+    it('clears the removal state when the file is back with the saved content', async () => {
+      // P2-4: unlink flagged the tab as unsaved with a removal warning; the
+      // add echo of the restored file must clear both for a clean tab.
+      __preferencesStub.liveReload = true
+      __preferencesStub.autoSave = true
+      const tab = seedTab({
+        isSaved: true,
+        markdown: '# original',
+        savedMarkdown: '# original',
+        savedFormat: { encoding: 'utf8', isBom: false, lineEnding: 'lf', finalNewline: 3 }
+      })
+      __ipcFsMock.read.mockResolvedValue('# original')
+
+      editor.APPLY_FILE_CHANGE('unlink', { pathname: '/tmp/test.md' })
+      expect(tab.isSaved).toBe(false)
+      expect(tab.notifications).toHaveLength(1)
+
+      editor.APPLY_FILE_CHANGE('add', { pathname: '/tmp/test.md' })
+      await vi.advanceTimersByTimeAsync(150)
+
+      expect(tab.notifications).toHaveLength(0)
+      expect(tab.isSaved).toBe(true)
+      expect(tab.markdown).toBe('# original')
+    })
   })
 })
