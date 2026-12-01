@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1.0.0",
   "releaseVersion": "2.9.0",
-  "payloadSha": "174628ba784c84a20ba1e9693c557b8338b7f6cb",
+  "payloadSha": null,
   "captureCommand": "README_SHOTS=1 npx playwright test tests/e2e/readme-shots.spec.ts --project=chromium",
   "captureState": "fresh-reviewed",
   "review": {
