@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1.0.0",
   "trainId": "2.9.x-next",
-  "state": "Preparing",
+  "state": "Frozen",
   "previousRelease": {
     "tag": "v2.8.2",
     "commit": "3b6d49e4e4a15452aced6cb25793446edf8d1c7e",
@@ -98,7 +98,7 @@
     }
   },
   "computedVersion": "2.9.0",
-  "payloadSha": null,
+  "payloadSha": "fd496e665474778ac0e37d723e5964ffdeadb79b",
   "sealSha": null,
   "releaseAuthorization": null,
   "items": {
@@ -5169,6 +5169,7 @@
           "31bee13ae6a058691f55e0c8a2a88b467b7e14eb",
           "388b666915ba675d9f5728b1f3f5f0392697f937",
           "3e62bc7105fbee88e48d44c5d6377ca1d9af7720",
+          "3e95e5bbe09f63c1be75193ef688e78788c526cd",
           "3f1e41c6017998e5c2ad5e8a39b2b68c894bdbda",
           "43399cc4b04df97aa2c0c9ea459c6df3199cf7ed",
           "486275c7f99c95965891528a29c30f2a44825e32",
@@ -5295,6 +5296,7 @@
           "fc0d1fb4ce067e614662e1090d32aabcb428a1b0",
           "fc2f5c65811614679885a4f542c6e5d9207fbc54",
           "fcb0a02029cb77ef740fff6693bbd3c3b042c821",
+          "fd496e665474778ac0e37d723e5964ffdeadb79b",
           "fe3afe1cdb8aa6850cd3ea0fe3ea69c8221fcb5b"
         ],
         "pullRequest": null,
@@ -7429,9 +7431,23 @@
         "itemIds": [
           "TRAIN-BOOKKEEPING"
         ]
+      },
+      {
+        "sha": "3e95e5bbe09f63c1be75193ef688e78788c526cd",
+        "classification": "operational",
+        "itemIds": [
+          "TRAIN-BOOKKEEPING"
+        ]
+      },
+      {
+        "sha": "fd496e665474778ac0e37d723e5964ffdeadb79b",
+        "classification": "operational",
+        "itemIds": [
+          "TRAIN-BOOKKEEPING"
+        ]
       }
     ],
-    "throughInclusive": "495f7baf92f228ba59e7898c52124ae121c7925f"
+    "throughInclusive": "fd496e665474778ac0e37d723e5964ffdeadb79b"
   },
   "requiredChecks": [
     {
@@ -7454,7 +7470,7 @@
     }
   ],
   "materials": {
-    "status": "pending",
+    "status": "ready",
     "screenshotManifest": "docs/assets/readme/2.9.0.manifest.json",
     "readme": "README.md",
     "changelog": "CHANGELOG.md",
@@ -7576,6 +7592,12 @@
       "date": "2026-12-01",
       "actor": "release-normalize",
       "evidence": "Preparation set 2.9.0; no tag or publication was created."
+    },
+    {
+      "state": "Frozen",
+      "date": "2026-12-01",
+      "actor": "agent (owner-directed release preparation)",
+      "evidence": "2.9.0 payload fd496e665474778ac0e37d723e5964ffdeadb79b includes FIX-024, its admission and the 2.9.0 preparation PR. All 294 commits since the current-history release boundary are classified. Dispatch-build owner acceptance is pending."
     }
   ]
 }
