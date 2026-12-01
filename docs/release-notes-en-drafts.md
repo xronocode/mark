@@ -131,17 +131,14 @@ the section to the live release as described in the
 
 ## Release status
 
-Rides the 2.9.x-next release train (71 user-facing and 43 operational items
-admitted). The train is Collecting; the release is not scheduled yet, and this
-draft is pending owner review. Publication is separately authorized.
+Rides the 2.9.x-next release train. The train is Preparing 2.9.0 and
+publication is separately authorized.
 
 ## References
 
-- Change bundle ids: the CHANGELOG 2.9.0 entry's References section lists all
-  71 user-facing ids per category; the 43 operational ids live in the train's
-  machine-readable manifest.
-- Acceptance registry: per-item owner acceptance records are kept with the
-  train ledger.
+- The 2.9.0 changelog and the train's machine-readable manifest record the
+  admitted changes.
+- The acceptance registry records owner verdicts on the dispatch build.
 ```
 
 ## v2.8.2
