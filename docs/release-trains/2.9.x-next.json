@@ -5141,6 +5141,7 @@
           "10bfdc94a5712d9237a5841cb6285de2d586bd78",
           "1687d4c81bb7af2d51b3e712376cc19a7d8fcced",
           "16a4a47ed723740e330e44cf448bcbada766882c",
+          "174628ba784c84a20ba1e9693c557b8338b7f6cb",
           "17782937c8832f77691ff104582746a2c09de3ea",
           "197a9d0e22c78a4bb5462c844c99eb81693e3ee1",
           "1a720d53ec822892e82eda4c1a6a3b97dd9b56cf",
@@ -5172,6 +5173,7 @@
           "43399cc4b04df97aa2c0c9ea459c6df3199cf7ed",
           "486275c7f99c95965891528a29c30f2a44825e32",
           "48820f90cc8686b24d1128e009438547e898e425",
+          "495f7baf92f228ba59e7898c52124ae121c7925f",
           "4b68982347e2b1838787740317208221e44ac5b9",
           "4b748458100d9715f7f0465a969f5a3349295ecc",
           "4c645fb22d9b7afbe19450ee17cd79865c138b97",
@@ -5206,8 +5208,10 @@
           "79145f398f7b7c4172d762f5e5987a74bca4dce8",
           "7a050dcc3911cdd04589cb84eb9ac466ed78d200",
           "7a384edcf87bb91096dfa3b33bd12cecf4fe2699",
+          "7dc2050aa9e3bc98f5e2e6215f25b4c3de30f908",
           "81a768c93c17cb5f6af61b0aa3a575f37a9b2a46",
           "8380798ce4035248dd874aaaf360f15d03ec58ea",
+          "83b496b1c4bd626a9a7ec43119118840be3634c1",
           "8461c4e58a36152c1b70639cd7a37bd85d0c23c1",
           "84680fb8936f62c199a16059936c6e72ee01c82e",
           "849cffa9cb93a71cc387d64d87303830a00a7eef",
@@ -5236,6 +5240,7 @@
           "a4e9d99293b980f0616acd5e5f43e389dd5a1096",
           "aa0b4e84a7a8375a0842d2d59fa125b12e1488ae",
           "ab46cdfa32e8ffafe6a3f539dd52aabab7681e2a",
+          "ac580911121bbed9bb22fa5dd3b1530a3a6a54fa",
           "aee9bfc4478f7b05f9fdbaf002d5a46c452c4f53",
           "b0b8496e2319ed9e39d734c8ad7b845762711df9",
           "b0cb62d8a1633523638f1bcb94162d97b5732519",
@@ -5305,6 +5310,42 @@
           ],
           "manual": [],
           "intentionallyUnverified": []
+        },
+        "acceptance": {
+          "status": "pending"
+        }
+      },
+      {
+        "id": "FIX-024",
+        "summary": "Autosaving a Markdown file in iCloud Drive no longer opens a reload dialog in response to Mark’s own write. Divergent external changes continue through the external reload flow.",
+        "state": "queued",
+        "commits": [
+          "73f95c8e862f6f8c6584bf8cb07036bda43f32ac"
+        ],
+        "pullRequest": {
+          "number": 384,
+          "headSha": "a24ff7cbea416c1531ab9fa9620d546d0b10e3e9",
+          "mergeSha": "73f95c8e862f6f8c6584bf8cb07036bda43f32ac",
+          "checksEvidence": "https://github.com/xronocode/mark/pull/384/checks"
+        },
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "Renderer store suite and WebKit metadata/external characterization",
+              "result": "1,164 renderer store tests and 20 WebKit tests passed. PR checks reported 21 successes and one skipped check.",
+              "date": "2026-12-01",
+              "build": "a24ff7cbea416c1531ab9fa9620d546d0b10e3e9",
+              "evidence": "https://github.com/xronocode/mark/pull/384/checks"
+            }
+          ],
+          "manual": [],
+          "intentionallyUnverified": [
+            {
+              "section": "manual",
+              "scenario": "Autosave and divergent external edits in a real iCloud Drive folder",
+              "reason": "Deferred to acceptance on the identified 2.9.0 dispatch build."
+            }
+          ]
         },
         "acceptance": {
           "status": "pending"
@@ -7346,9 +7387,51 @@
         "itemIds": [
           "TRAIN-BOOKKEEPING"
         ]
+      },
+      {
+        "sha": "7dc2050aa9e3bc98f5e2e6215f25b4c3de30f908",
+        "classification": "operational",
+        "itemIds": [
+          "TRAIN-BOOKKEEPING"
+        ]
+      },
+      {
+        "sha": "ac580911121bbed9bb22fa5dd3b1530a3a6a54fa",
+        "classification": "operational",
+        "itemIds": [
+          "TRAIN-BOOKKEEPING"
+        ]
+      },
+      {
+        "sha": "174628ba784c84a20ba1e9693c557b8338b7f6cb",
+        "classification": "operational",
+        "itemIds": [
+          "TRAIN-BOOKKEEPING"
+        ]
+      },
+      {
+        "sha": "73f95c8e862f6f8c6584bf8cb07036bda43f32ac",
+        "classification": "operational",
+        "itemIds": [
+          "FIX-024"
+        ]
+      },
+      {
+        "sha": "83b496b1c4bd626a9a7ec43119118840be3634c1",
+        "classification": "operational",
+        "itemIds": [
+          "TRAIN-BOOKKEEPING"
+        ]
+      },
+      {
+        "sha": "495f7baf92f228ba59e7898c52124ae121c7925f",
+        "classification": "operational",
+        "itemIds": [
+          "TRAIN-BOOKKEEPING"
+        ]
       }
     ],
-    "throughInclusive": "2a66b89ea432f5bee07c92869a03c810234573a1"
+    "throughInclusive": "495f7baf92f228ba59e7898c52124ae121c7925f"
   },
   "requiredChecks": [
     {
