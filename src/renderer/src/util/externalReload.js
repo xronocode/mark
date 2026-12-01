@@ -20,6 +20,12 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - 2026-12-01 FIX-024 (C-FIX-024-SAVE-ECHO-SUPPRESSION, round 8):
+//     the disk confirmation re-awaits the newest classification and
+//     re-checks the dialog token immediately before replacing the buffer
+//     — events can arrive during the confirmation's own read, and the
+//     replacement must reflect the newest decision (a real newer event
+//     retires the older dialog and shows its own conflict).
 //   - 2026-12-01 FIX-024 (C-FIX-024-SAVE-ECHO-SUPPRESSION, round 7):
 //     before applying, the disk confirmation awaits the settlement of any
 //     newer classification (attempt.awaitProbeSettled) and re-checks the
@@ -296,6 +302,14 @@ export function createExternalReloadController(deps) {
         deps
       })
       if (markdown === null) return
+      // FIX-024 (round 8): events may have arrived DURING the read — let
+      // the newest classification decide immediately before the buffer is
+      // replaced. A real newer event retires this dialog (token) and shows
+      // its own conflict; an echo leaves the revert refusal below in
+      // charge. After the wait the remaining checks and the commit run in
+      // one synchronous slice, so nothing can slip between them.
+      if (attempt.awaitProbeSettled) await attempt.awaitProbeSettled()
+      if (!isActionLive(actionToken)) return
       if (tab.markdown !== confirmedMarkdown ||
         (tab.contentRevision || 0) !== confirmedRevision) {
         // Confirmation covers only the local content the user chose to

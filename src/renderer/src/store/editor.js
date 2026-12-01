@@ -2749,8 +2749,17 @@ export const useEditorStore = defineStore('editor', {
               const baselineFormat = tab.savedFormat
               diskText = await readDiskOnce()
               if (!isProbeCurrent()) {
-                releaseHoldIfOurs() // superseded: stay dead, release own hold only
                 finishClassification()
+                // Round-8 P1: supersession ENDS the hold. If this probe
+                // owned it and no newer classification re-held the path,
+                // a request deferred under our hold would be orphaned with
+                // no timer — re-arm it now (the hold is over).
+                const holdWasOurs = releaseHoldIfOurs()
+                if (holdWasOurs && !heldAutoSaveProbes.has(pathname)) {
+                  const orphanedRequest = pendingAutoSaveRequests.get(pathname)
+                  pendingAutoSaveRequests.delete(pathname)
+                  if (orphanedRequest) this.HANDLE_AUTO_SAVE(orphanedRequest)
+                }
                 return
               }
               probeCount += 1
@@ -3129,7 +3138,12 @@ export const useEditorStore = defineStore('editor', {
 //     probe, so a stale probe cannot re-dirty a freshly reloaded tab —
 //     and the action of an older dialog awaits the settlement promise of
 //     a newer in-flight classification before applying (a real newer
-//     event retires the older dialog and shows its own conflict). The
+//     event retires the older dialog and shows its own conflict).
+//     Review round 8: supersession ends the autosave hold — a request
+//     deferred under a superseded probe's hold re-arms immediately when
+//     no newer classification re-held the path — and the confirmation
+//     re-awaits the newest classification immediately before replacing
+//     the buffer, since events can arrive during its own read. The
 //     probe runs
 //     through the same ipcFs.read, returns silently when the generation
 //     is superseded, and unreadable files, mixed-EOL policies and

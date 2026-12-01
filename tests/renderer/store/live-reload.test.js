@@ -1461,5 +1461,72 @@ describe('store/editor — M-032 live-reload', () => {
       expect(tab.isSaved).toBe(true)
       expect(tab.notifications).toHaveLength(0)
     })
+
+    it('does not apply a newer external version that arrived during the confirmation read', async () => {
+      // Round-8 P1: events can arrive while the confirmation's own read is
+      // in flight — immediately before the buffer is replaced the action
+      // re-awaits the newest classification and re-checks its token; a
+      // real newer event retires the older dialog and shows its own.
+      __preferencesStub.liveReload = true
+      __preferencesStub.autoSave = true
+      seedTab({ isSaved: false, markdown: '# dirty tail', savedMarkdown: '# saved version' })
+      __ipcFsMock.read.mockResolvedValueOnce('# external X')
+      editor.APPLY_FILE_CHANGE('change', { pathname: '/tmp/test.md' })
+      await vi.advanceTimersByTimeAsync(150)
+
+      const action = editor.tabs[0].notifications[0].action
+      let resolveNewerProbe
+      __ipcFsMock.read.mockImplementationOnce(() => new Promise((resolve) => { resolveNewerProbe = resolve }))
+      __ipcFsMock.read.mockResolvedValueOnce('# external Y')
+      const newer = editor.APPLY_FILE_CHANGE('change', { pathname: '/tmp/test.md' })
+
+      const confirmed = action(true)
+      await vi.advanceTimersByTimeAsync(250)
+
+      __ipcFsMock.read.mockResolvedValue('# external Y')
+      resolveNewerProbe('# external Y')
+      await vi.advanceTimersByTimeAsync(250)
+      await Promise.all([confirmed, newer])
+
+      expect(editor.tabs[0].markdown).toBe('# dirty tail')
+      expect(editor.tabs[0].notifications).toHaveLength(1)
+      expect(editor.tabs[0].notifications[0].showConfirm).toBe(true)
+    })
+
+    it('re-arms the deferred autosave when a superseded probe releases its hold', async () => {
+      // Round-8 P1: supersession ends the hold. If no newer classification
+      // re-held the path, a request deferred under the stale probe's hold
+      // would be orphaned with no timer — it re-arms on the exit.
+      __preferencesStub.liveReload = true
+      __preferencesStub.autoSave = true
+      const tab = seedTab({ isSaved: false, markdown: '# dirty tail', savedMarkdown: '# saved version' })
+      const saveSpy = vi.spyOn(editor._documentOperations(), 'save').mockResolvedValue({ status: 'completed' })
+      let resolveStaleRead
+      __ipcFsMock.read.mockImplementationOnce(() => new Promise((resolve) => { resolveStaleRead = resolve }))
+      const stale = editor.APPLY_FILE_CHANGE('change', { pathname: '/tmp/test.md' })
+
+      // The save completes and a newer event takes the clean branch.
+      tab.markdown = '# saved version'
+      tab.savedMarkdown = '# saved version'
+      tab.isSaved = true
+      __ipcFsMock.read.mockResolvedValue('# saved version')
+      const newer = editor.APPLY_FILE_CHANGE('change', { pathname: '/tmp/test.md' })
+      await vi.advanceTimersByTimeAsync(150)
+
+      // Input while the stale probe still holds the path: the tab is
+      // dirty again and the request defers under the hold.
+      tab.markdown = '# dirty tail 2'
+      tab.isSaved = false
+      editor.HANDLE_AUTO_SAVE({ id: tab.id, filename: tab.filename, pathname: tab.pathname, markdown: tab.markdown, revision: (tab.contentRevision || 0) + 1 })
+
+      resolveStaleRead('# saved version')
+      await vi.advanceTimersByTimeAsync(150)
+      await Promise.all([stale, newer])
+      await vi.advanceTimersByTimeAsync(5000)
+
+      expect(tab.notifications).toHaveLength(0)
+      expect(saveSpy).toHaveBeenCalledTimes(1)
+      saveSpy.mockRestore()
+    })
   })
 })
