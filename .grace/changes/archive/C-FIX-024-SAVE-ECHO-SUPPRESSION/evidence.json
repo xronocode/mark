@@ -1,0 +1,33 @@
+{
+  "date": "2026-12-01",
+  "status": "applied and archived on owner confirmation 2026-12-01; squash-merged as PR #384 (commit 73f95c8e on main); train admission to 2.9.0 decided by the owner, publication pending",
+  "failingFirst": "The first regression pair failed as reported: a dirty tab receiving an autosave echo opened the fileChangedOnDisk conflict dialog (notifications 1 instead of 0) and a later echo still opened the dialog under overlapping classifications.",
+  "verification": {
+    "focused": "live-reload plus external-reload plus editor-deep2 plus editor.test.ts pass 324, fails 0; echo drop, held-and-re-armed autosave, saved-policy legs, drift re-probes, resurrection, confirmation bounds.",
+    "package": "npx vitest run tests/renderer/store — 62 files passed, 1164 tests; WebKit e2e characterization-metadata-external 20/20 with the one-classification-read expectation; full CI green on a24ff7cb (test, CI, release/governance, Code scanning).",
+    "grace": "Target/final assertion gates exited 0 with zero errors; M-032/V-M-032 and the M-011 runtime delta project the classification owner, the saved-policy comparison and the bounded confirmation."
+  },
+  "reviews": [
+    {
+      "pass": "1-4",
+      "verdict": "findings corrected each round",
+      "corrections": "Serialized comparison from the saved policy, probe-first then hold-first ordering, drift re-probes, type-free resurrection and the governed change-summary placement."
+    },
+    {
+      "pass": "5",
+      "verdict": "redesign adopted",
+      "corrections": "Coordination rebuilt from the overloaded generation counter into per-concern tokens."
+    },
+    {
+      "pass": "6-8",
+      "verdict": "findings corrected each round",
+      "corrections": "Unlink probe invalidation, revert-aware confirmation refusal, bounded drifted bound-exit, confirmation waiting for newer classifications, held-autosave release at supersession."
+    },
+    {
+      "pass": 9,
+      "verdict": "clean",
+      "corrections": "Owner redesign: one classification owner per path with transferred deferred requests and a bounded confirmation; final diff and full-suite rerun found no regression."
+    }
+  ],
+  "integration": "Renderer-only and platform-neutral; no packaging, train admission, release or publication performed. Named residuals documented in the spec: the confirmation's classification wait is bounded (three classifications, two seconds each) and the final checks commit in one synchronous slice."
+}
