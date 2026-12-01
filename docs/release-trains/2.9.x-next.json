@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1.0.0",
   "trainId": "2.9.x-next",
-  "state": "Collecting",
+  "state": "Preparing",
   "previousRelease": {
     "tag": "v2.8.2",
     "commit": "3b6d49e4e4a15452aced6cb25793446edf8d1c7e",
@@ -7570,6 +7570,12 @@
       "date": "2026-12-01",
       "actor": "agent (owner-directed release preparation)",
       "evidence": "Reopened the 2.9.0 train for admission of FIX-024 (73f95c8e). The prior v2.9.0 attempt at 81a768c9 failed before publication (run 46249638183). The historical attempt is retained. A new payload, materials review and acceptance are required."
+    },
+    {
+      "state": "Preparing",
+      "date": "2026-12-01",
+      "actor": "release-normalize",
+      "evidence": "Preparation set 2.9.0; no tag or publication was created."
     }
   ]
 }

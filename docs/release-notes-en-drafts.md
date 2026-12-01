@@ -66,6 +66,8 @@ the section to the live release as described in the
 - Pasting a plain-text table from a terminal converts it into a Markdown pipe
   table.
 - Autosave is on by default: every change reaches disk without Cmd+S.
+- Autosaving Markdown files in iCloud Drive no longer opens a reload dialog
+  for Mark’s own save. External changes can still trigger the usual prompt.
 - Files move between sidebar folders by drag-and-drop or cut and paste, and a
   multi-folder search delivers every folder's results before it reports
   complete.
