@@ -1397,5 +1397,69 @@ describe('store/editor — M-032 live-reload', () => {
       expect(editor.tabs[0].notifications[0].showConfirm).toBe(true)
       expect(editor.tabs[0].markdown).toBe('# dirty tail')
     })
+
+    it('does not apply the newer external version from an older dialog', async () => {
+      // Round-7 P1: the confirmation waits for the in-flight newer
+      // classification; when that classification is real, it retires the
+      // older dialog and shows its own conflict — the old action must not
+      // overwrite the buffer with the newer external version.
+      __preferencesStub.liveReload = true
+      __preferencesStub.autoSave = true
+      seedTab({ isSaved: false, markdown: '# dirty tail', savedMarkdown: '# saved version' })
+      __ipcFsMock.read.mockResolvedValue('# external X')
+      editor.APPLY_FILE_CHANGE('change', { pathname: '/tmp/test.md' })
+      await vi.advanceTimersByTimeAsync(150)
+
+      const action = editor.tabs[0].notifications[0].action
+      let resolveNewerRead
+      __ipcFsMock.read.mockImplementationOnce(() => new Promise((resolve) => { resolveNewerRead = resolve }))
+      const newer = editor.APPLY_FILE_CHANGE('change', { pathname: '/tmp/test.md' })
+
+      const confirmed = action(true)
+      await vi.advanceTimersByTimeAsync(1)
+
+      // The newer classification resolves as a real external change.
+      __ipcFsMock.read.mockResolvedValue('# external Y')
+      resolveNewerRead('# external Y')
+      await vi.advanceTimersByTimeAsync(250)
+      await Promise.all([confirmed, newer])
+
+      expect(editor.tabs[0].markdown).toBe('# dirty tail')
+      expect(editor.tabs[0].notifications).toHaveLength(1)
+      expect(editor.tabs[0].notifications[0].showConfirm).toBe(true)
+    })
+
+    it('does not let a stale dirty probe block an automatic reload', async () => {
+      // Round-7 P2: every dispatch advances the probe token — the event
+      // that takes the clean automatic branch also invalidates the
+      // in-flight dirty probe, so the stale probe cannot re-dirty the
+      // freshly reloaded tab with a false conflict.
+      __preferencesStub.liveReload = true
+      __preferencesStub.autoSave = true
+      const tab = seedTab({ isSaved: false, markdown: '# dirty tail', savedMarkdown: '# saved version' })
+      let resolveStaleRead
+      __ipcFsMock.read.mockImplementationOnce(() => new Promise((resolve) => { resolveStaleRead = resolve }))
+      const stale = editor.APPLY_FILE_CHANGE('change', { pathname: '/tmp/test.md' })
+
+      // The autosave completes: the tab becomes clean, and a newer event
+      // takes the automatic branch.
+      tab.markdown = '# saved version'
+      tab.savedMarkdown = '# saved version'
+      tab.isSaved = true
+      __ipcFsMock.read.mockResolvedValue('# saved version')
+      const newer = editor.APPLY_FILE_CHANGE('change', { pathname: '/tmp/test.md' })
+      await vi.advanceTimersByTimeAsync(150)
+
+      // The stale probe resolves with an old external read — it must stay
+      // dead instead of opening a conflict over the reloaded tab.
+      __ipcFsMock.read.mockResolvedValue('# external X')
+      resolveStaleRead('# external X')
+      await vi.advanceTimersByTimeAsync(150)
+      await Promise.all([stale, newer])
+
+      expect(tab.markdown).toBe('# saved version')
+      expect(tab.isSaved).toBe(true)
+      expect(tab.notifications).toHaveLength(0)
+    })
   })
 })

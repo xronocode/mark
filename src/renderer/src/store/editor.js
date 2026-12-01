@@ -70,6 +70,11 @@ let probeTokenSeq = 0
 const probeTokens = new Map()
 const heldAutoSaveProbes = new Map()
 const pendingAutoSaveRequests = new Map()
+// FIX-024 (review round 7): pathname → promise resolving when the
+// currently in-flight classification settles; the action of an older
+// dialog awaits it before applying anything, so a newer event decides
+// first (real → its own conflict; echo → the revert check).
+const classificationSettledPromises = new Map()
 let conflictActionSeq = 0
 const conflictActionTokens = new Map()
 // C-4: pathname → expiry (ms) of the watcher echo of our own sidebar rename.
@@ -2694,17 +2699,25 @@ export const useEditorStore = defineStore('editor', {
           // through to the legacy flow below; the automatic (clean-tab)
           // arm is untouched — its equal-text skip already silences
           // echoes.
+          // Round-7 P2: every dispatch advances the probe token BEFORE the
+          // branch — an event taking the clean automatic branch also
+          // invalidates an in-flight dirty probe, so the stale probe can
+          // never re-dirty a freshly reloaded tab.
+          const probeToken = ++probeTokenSeq
+          probeTokens.set(pathname, probeToken)
           if ((type === 'change' || type === 'add') && !tab.isSaved &&
             typeof tab.savedMarkdown === 'string') {
-            // Round-5 P1: probe ids are unique per dispatch and never
-            // restored — a superseded probe stays dead no matter what a
-            // later probe classifies.
-            const probeToken = ++probeTokenSeq
-            probeTokens.set(pathname, probeToken)
-            // The autosave hold is owned by THIS probe token (round-5 P1:
-            // a stale probe cannot drop a newer classification's hold, so
-            // a close/reopen generation collision is irrelevant).
+            // Round-5 P1: the classification holds autosaves under THIS
+            // token; a stale probe releases only its own entry.
             heldAutoSaveProbes.set(pathname, probeToken)
+            // Round-7 P1: publish the settlement promise — the action of an
+            // older dialog awaits it before applying anything, so a newer
+            // classification decides first (real → its own conflict dialog;
+            // echo → the revert check below stays in charge).
+            let settleClassification
+            const classificationSettled = new Promise((resolve) => { settleClassification = resolve })
+            classificationSettledPromises.set(pathname, classificationSettled)
+            const finishClassification = () => settleClassification()
             const releaseHoldIfOurs = () => {
               if (heldAutoSaveProbes.get(pathname) === probeToken) {
                 heldAutoSaveProbes.delete(pathname)
@@ -2737,6 +2750,7 @@ export const useEditorStore = defineStore('editor', {
               diskText = await readDiskOnce()
               if (!isProbeCurrent()) {
                 releaseHoldIfOurs() // superseded: stay dead, release own hold only
+                finishClassification()
                 return
               }
               probeCount += 1
@@ -2763,6 +2777,7 @@ export const useEditorStore = defineStore('editor', {
               }
               recomputeDocumentSaved(tab)
               releaseHoldIfOurs()
+              finishClassification()
               // Round-5 P2: re-arm only a genuinely deferred request — no
               // cancelled timer and no mid-probe input means nothing to
               // re-arm.
@@ -2773,12 +2788,17 @@ export const useEditorStore = defineStore('editor', {
               return
             }
             releaseHoldIfOurs()
+            finishClassification()
             // Classified real: reload or dialog is imminent — the legacy
             // cancel stands and the deferred request is dropped.
             pendingAutoSaveRequests.delete(pathname)
           } else {
             // Not classifying: nothing stays deferred.
             pendingAutoSaveRequests.delete(pathname)
+            // Round-7 P2: a non-classifying dispatch still retires any
+            // in-flight classification promise (its own probe work is
+            // none; the newer token already invalidated the older probe,
+            // whose exit settles its own promise).
           }
           // The attempt binds one dispatch: generation, exact path, the
           // dispatch-time filename for byte-exact log markers, the
@@ -2806,7 +2826,14 @@ export const useEditorStore = defineStore('editor', {
             isConflictActionLive: (token) =>
               conflictActionTokens.get(pathname) === token &&
               this.tabs.includes(tab) &&
-              tab.pathname === pathname
+              tab.pathname === pathname,
+            // FIX-024 (round 7): the conflict action awaits the settlement
+            // of any newer classification before applying — a real newer
+            // event retires this dialog (token) and shows its own conflict.
+            awaitProbeSettled: async () => {
+              const pendingClassification = classificationSettledPromises.get(pathname)
+              if (pendingClassification) await pendingClassification.catch(() => {})
+            }
           }
           return externalReload.handleFileChange({ type, change, tab, store: this, attempt })
         }
@@ -2881,13 +2908,14 @@ export const useEditorStore = defineStore('editor', {
       // NOT depend on a watcher entry existing: files inside project
       // trees have no per-file watch (the root watcher covers them).
       liveReloadGenerations.delete(pathname)
-      // FIX-024 (round 4+5): the closed tab cannot re-arm a pending
+      // FIX-024 (round 4+5+7): the closed tab cannot re-arm a pending
       // autosave and its dialog action is unreachable — drop the
-      // classification hold, the deferred request and the dialog token
-      // with the generation.
+      // classification hold, the deferred request, the dialog token and
+      // the settlement promise with the generation.
       heldAutoSaveProbes.delete(pathname)
       pendingAutoSaveRequests.delete(pathname)
       conflictActionTokens.delete(pathname)
+      classificationSettledPromises.delete(pathname)
       const entry = fileWatchDisposers.get(pathname)
       if (!entry) return
       fileWatchDisposers.delete(pathname)
@@ -3095,7 +3123,14 @@ export const useEditorStore = defineStore('editor', {
 //     whose last read drifted never classifies that read; and the
 //     confirmed reload refuses to replace when the disk reverted to the
 //     saved serialization (it re-classifies instead, so local edits are
-//     never dropped for nothing). The probe runs
+//     never dropped for nothing). Review round 7: every dispatch advances
+//     the probe token before the classification branch — an event taking
+//     the clean automatic branch also invalidates an in-flight dirty
+//     probe, so a stale probe cannot re-dirty a freshly reloaded tab —
+//     and the action of an older dialog awaits the settlement promise of
+//     a newer in-flight classification before applying (a real newer
+//     event retires the older dialog and shows its own conflict). The
+//     probe runs
 //     through the same ipcFs.read, returns silently when the generation
 //     is superseded, and unreadable files, mixed-EOL policies and
 //     genuinely different content keep the legacy flow; the automatic

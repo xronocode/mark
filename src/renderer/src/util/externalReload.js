@@ -20,6 +20,12 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - 2026-12-01 FIX-024 (C-FIX-024-SAVE-ECHO-SUPPRESSION, round 7):
+//     before applying, the disk confirmation awaits the settlement of any
+//     newer classification (attempt.awaitProbeSettled) and re-checks the
+//     dialog token — a real newer event retires the older dialog and
+//     shows its own conflict instead of letting the old confirmation
+//     overwrite the buffer with the newer external version.
 //   - 2026-11-30 FIX-024 (C-FIX-024-SAVE-ECHO-SUPPRESSION, round 5):
 //     buildConflictAction liveness is dialog-token-based — the store's
 //     attempt injects mintConflictAction/isConflictActionLive and the
@@ -27,7 +33,7 @@
 //     classify as echoes cannot kill the shown choice; attempts without
 //     the hooks keep the legacy generation-based liveness.
 //   - 2026-11-21 C-DOCS-SYNC: C-EXTERNAL-RELOAD-OPERATION link repointed to .grace/changes/archive/ (the change archived); no behavior change.
-//   LAST_CHANGE: 1.0.0 - 2026-11-30 FIX-024 dialog-token conflict liveness; the extraction boundary is otherwise unchanged.
+//   LAST_CHANGE: 1.0.0 - 2026-12-01 FIX-024 confirmation awaits newer classification.
 // END_CHANGE_SUMMARY
 
 // The admission policy in one boundary. `currentText` is the live
@@ -278,6 +284,12 @@ export function createExternalReloadController(deps) {
       // liveness follows the dialog token, not the generation.
       const confirmedMarkdown = tab.markdown
       const confirmedRevision = tab.contentRevision || 0
+      // FIX-024 (round 7): a NEWER classification may be in flight — let
+      // it decide before this confirmation applies anything. A real newer
+      // event retires this dialog through its own token and shows its own
+      // conflict; an echo leaves the revert check below in charge.
+      if (attempt.awaitProbeSettled) await attempt.awaitProbeSettled()
+      if (!isActionLive(actionToken)) return
       const markdown = await readWithSettle({
         pathname: attempt.pathname,
         attempt: { ...attempt, isLive: () => isActionLive(actionToken) },
