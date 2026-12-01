@@ -57,24 +57,18 @@ const documentCoordinators = new WeakMap()
 const autoSaveTimers = new Map()
 const fileWatchDisposers = new Map()
 const liveReloadGenerations = new Map()
-// FIX-024 (review round 5): the save-echo coordination tokens. Probe
-// tokens are unique per dispatch and never restored, so a superseded
-// probe stays dead no matter what later probes classify. The autosave
-// hold is owned by a probe token (a stale probe cannot drop a newer
-// classification's hold, even after a close/reopen generation
-// collision). Deferred autosave requests live separately from the hold —
-// an echo re-arms only a genuinely deferred request. And the confirmable
-// conflict dialog carries its own token, so harmless file events cannot
-// kill its action while the generation keeps moving forward.
-let probeTokenSeq = 0
-const probeTokens = new Map()
-const heldAutoSaveProbes = new Map()
-const pendingAutoSaveRequests = new Map()
-// FIX-024 (review round 7): pathname → promise resolving when the
-// currently in-flight classification settles; the action of an older
-// dialog awaits it before applying anything, so a newer event decides
-// first (real → its own conflict; echo → the revert check).
-const classificationSettledPromises = new Map()
+let liveReloadSequence = 0
+// The current classification owns the autosave hold and any deferred request.
+const activeClassifications = new Map()
+
+const retireClassification = (pathname) => {
+  const classification = activeClassifications.get(pathname)
+  if (!classification) return
+  activeClassifications.delete(pathname)
+  classification.settle()
+  return classification.deferredSave
+}
+
 let conflictActionSeq = 0
 const conflictActionTokens = new Map()
 // C-4: pathname → expiry (ms) of the watcher echo of our own sidebar rename.
@@ -2133,14 +2127,9 @@ export const useEditorStore = defineStore('editor', {
       if (!id || !pathname) {
         throw new Error('HANDLE_AUTO_SAVE: Invalid tab.')
       }
-      // FIX-024 (review round 4+5): a save-echo classification in flight
-      // holds this path — a timer armed now could fire mid-probe and write
-      // the local buffer over the external content. The request is DEFERRED
-      // (stored separately from the hold, round-5 P2): the owning
-      // classification re-arms it when it drops an echo, and drops it when
-      // the event is real.
-      if (heldAutoSaveProbes.has(pathname)) {
-        pendingAutoSaveRequests.set(pathname, { id, filename, pathname, markdown, options, revision: requestedRevision })
+      const classification = activeClassifications.get(pathname)
+      if (classification) {
+        classification.deferredSave = { id, filename, pathname, markdown, options, revision: requestedRevision }
         return
       }
 
@@ -2597,13 +2586,14 @@ export const useEditorStore = defineStore('editor', {
       // up to its first await, so caller semantics are unchanged.
       const preferencesStore = usePreferencesStore()
       const { tabs } = this
-      const { pathname } = change || {}
-      if (!pathname) return
-      const tab = tabs.find((t) => window.fileUtils.isSamePathSync(t.pathname, pathname))
+      const eventPath = change?.pathname
+      if (!eventPath) return
+      const tab = tabs.find((t) => window.fileUtils.isSamePathSync(t.pathname, eventPath))
       if (!tab) {
-        console.error(`APPLY_FILE_CHANGE: Cannot find tab for path "${pathname}".`)
+        console.error(`APPLY_FILE_CHANGE: Cannot find tab for path "${eventPath}".`)
         return
       }
+      const { pathname } = tab
       const { id, isSaved, filename } = tab
       const until = type === 'unlink' ? undefined : renameEchoUntil.get(tab.pathname)
       if (until !== undefined) {
@@ -2613,25 +2603,19 @@ export const useEditorStore = defineStore('editor', {
         }
         renameEchoUntil.delete(tab.pathname)
       }
-      const generation = (liveReloadGenerations.get(pathname) || 0) + 1
+      const generation = ++liveReloadSequence
       liveReloadGenerations.set(pathname, generation)
-      // A generation can be reused after close/reopen; also bind the
-      // original tab object and path so an old read cannot target its successor.
       const isCurrentReload = () => liveReloadGenerations.get(pathname) === generation &&
         this.tabs.includes(tab) && tab.pathname === pathname
+      const deferredSave = retireClassification(pathname)
       const reloadMarkdown = tab.markdown
       const reloadRevision = tab.contentRevision || 0
       const localContentChanged = () => tab.markdown !== reloadMarkdown ||
         (tab.contentRevision || 0) !== reloadRevision
       switch (type) {
         case 'unlink':
-          // FIX-024 (round 5+6): the file is gone — invalidate any in-flight
-          // content probe (a stale read must not classify after a removal),
-          // release the autosave hold and any deferred request (a save
-          // would only fail), and retire the shown conflict action.
-          probeTokens.delete(pathname)
-          heldAutoSaveProbes.delete(pathname)
-          pendingAutoSaveRequests.delete(pathname)
+          clearTimeout(autoSaveTimers.get(id))
+          autoSaveTimers.delete(id)
           conflictActionTokens.delete(pathname)
           tab.isSaved = false
           this.pushTabNotification({
@@ -2655,159 +2639,50 @@ export const useEditorStore = defineStore('editor', {
           const { autoSave, liveReload } = preferencesStore
           const readOnlyReload = tab.previewMode
           const flagsGrantReload = autoSave || liveReload || readOnlyReload || tab.watchMode
-          // FIX-024 (C-FIX-024-SAVE-ECHO-SUPPRESSION, review round 3): the
-          // legacy autoSave-timer cancel still runs FIRST — with the timer
-          // alive a fire during the probe read could write the local buffer
-          // over the external content and turn a real change into a fake
-          // echo (round-3 P1). The cancelled save becomes a DEFERRED
-          // REQUEST (round-5 P2), stored separately from the classification
-          // hold — an echo re-arms only this, never an imaginary timer.
-          if (flagsGrantReload && autoSaveTimers.has(id)) {
+          let pendingSave = deferredSave
+          if (autoSaveTimers.has(id)) {
             clearTimeout(autoSaveTimers.get(id))
             autoSaveTimers.delete(id)
-            pendingAutoSaveRequests.set(pathname, {
-              id,
-              filename,
-              pathname,
-              markdown: tab.markdown,
-              revision: tab.contentRevision || 0,
-              options: getOptionsFromState(tab)
-            })
+            pendingSave = { id, pathname }
           }
-          // A dirty tab receiving a change/add event is looking at our own
-          // completed save when the disk still carries the text that
-          // serializes from tab.savedMarkdown under the SAVED byte policy —
-          // the autosave echo or a content-identical cloud-storage touch.
-          // The comparison mirrors m014 encode_document through
-          // serializedSavedText from tab.savedFormat (the last successful
-          // save's policy, round-3 P1; a tab not yet saved in this session
-          // falls back to its load-verified format), so a post-save
-          // line-ending switch can neither disguise an echo nor swallow a
-          // converted external edit. The probe baseline is re-captured
-          // before EVERY read (round-5 P2) — a save completing during any
-          // read, text or format-only, invalidates that read; the loop is
-          // bounded at three probes and a still-drifting snapshot falls to
-          // the legacy dialog (over-prompt, never a wrongful drop). An
-          // event carrying the saved content back also clears the stale
-          // removal warning (both change and add reach it: the per-file
-          // watcher never emits add and macOS can deliver a restore as
-          // modify, round-3 P2) and re-saves a clean tab; the confirmable
-          // conflict choice stays ACTIONABLE through its own token
-          // (round-5 P1) — the generation is never rolled back, so a
-          // superseded probe cannot resurrect either. Unreadable files,
-          // mixed-EOL policies and genuinely different content fall
-          // through to the legacy flow below; the automatic (clean-tab)
-          // arm is untouched — its equal-text skip already silences
-          // echoes.
-          // Round-7 P2: every dispatch advances the probe token BEFORE the
-          // branch — an event taking the clean automatic branch also
-          // invalidates an in-flight dirty probe, so the stale probe can
-          // never re-dirty a freshly reloaded tab.
-          const probeToken = ++probeTokenSeq
-          probeTokens.set(pathname, probeToken)
-          if ((type === 'change' || type === 'add') && !tab.isSaved &&
-            typeof tab.savedMarkdown === 'string') {
-            // Round-5 P1: the classification holds autosaves under THIS
-            // token; a stale probe releases only its own entry.
-            heldAutoSaveProbes.set(pathname, probeToken)
-            // Round-7 P1: publish the settlement promise — the action of an
-            // older dialog awaits it before applying anything, so a newer
-            // classification decides first (real → its own conflict dialog;
-            // echo → the revert check below stays in charge).
-            let settleClassification
-            const classificationSettled = new Promise((resolve) => { settleClassification = resolve })
-            classificationSettledPromises.set(pathname, classificationSettled)
-            const finishClassification = () => settleClassification()
-            const releaseHoldIfOurs = () => {
-              if (heldAutoSaveProbes.get(pathname) === probeToken) {
-                heldAutoSaveProbes.delete(pathname)
-                return true
-              }
-              return false
-            }
-            // Round-6 P1: a read is only trustworthy while the event is
-            // still the latest for the path AND the tab object still owns
-            // that path.
-            const isProbeCurrent = () =>
-              probeTokens.get(pathname) === probeToken &&
-              this.tabs.includes(tab) &&
-              tab.pathname === pathname
-            const readDiskOnce = async () => {
-              try {
-                return await ipcFs.read(pathname)
-              } catch {
-                return null // unreadable (e.g. evicted/materializing) — keep legacy flow
-              }
-            }
-            let diskText
-            let probeCount = 0
-            let lastReadDrifted = false
-            for (;;) {
-              // Round-5 P2: the baseline belongs to THIS read — captured
-              // immediately before it and checked right after.
-              const baselineText = tab.savedMarkdown
-              const baselineFormat = tab.savedFormat
-              diskText = await readDiskOnce()
-              if (!isProbeCurrent()) {
-                finishClassification()
-                // Round-8 P1: supersession ENDS the hold. If this probe
-                // owned it and no newer classification re-held the path,
-                // a request deferred under our hold would be orphaned with
-                // no timer — re-arm it now (the hold is over).
-                const holdWasOurs = releaseHoldIfOurs()
-                if (holdWasOurs && !heldAutoSaveProbes.has(pathname)) {
-                  const orphanedRequest = pendingAutoSaveRequests.get(pathname)
-                  pendingAutoSaveRequests.delete(pathname)
-                  if (orphanedRequest) this.HANDLE_AUTO_SAVE(orphanedRequest)
+
+          if (!isSaved && typeof tab.savedMarkdown === 'string') {
+            // Superseding a classification transfers its deferred save without
+            // waiting for obsolete I/O. Only the current event can settle it.
+            let settle
+            const settled = new Promise(resolve => { settle = resolve })
+            const classification = { settled, settle, deferredSave: pendingSave }
+            activeClassifications.set(pathname, classification)
+
+            try {
+              for (let probe = 0; probe < 3; probe += 1) {
+                const baselineText = tab.savedMarkdown
+                const baselineFormat = tab.savedFormat
+                let diskText
+                try {
+                  diskText = await ipcFs.read(pathname)
+                } catch {
+                  diskText = null
                 }
-                return
+                if (!isCurrentReload()) return
+                if (tab.savedMarkdown !== baselineText || tab.savedFormat !== baselineFormat) continue
+                if (diskText === null) break
+
+                if (diskText === serializedSavedText(tab)) {
+                  if (tab.notifications?.some(n => n.exclusiveType === 'file_changed' && n.showConfirm === false)) {
+                    tab.notifications = tab.notifications.filter(n => !(n.exclusiveType === 'file_changed' && n.showConfirm === false))
+                  }
+                  recomputeDocumentSaved(tab)
+                  const request = retireClassification(pathname)
+                  if (request) this.HANDLE_AUTO_SAVE(request)
+                  console.debug(`[editor][live_reload][BLOCK_SAVE_ECHO_IGNORED path=${filename} type=${type}]`)
+                  return
+                }
+                break
               }
-              probeCount += 1
-              lastReadDrifted = tab.savedMarkdown !== baselineText ||
-                tab.savedFormat !== baselineFormat
-              if (diskText === null || probeCount >= 3 || !lastReadDrifted) break
+            } finally {
+              if (activeClassifications.get(pathname) === classification) retireClassification(pathname)
             }
-            const serialized = serializedSavedText(tab)
-            // Round-6 P2: the bound exit may carry a read whose snapshot
-            // moved during the read — such a result never classifies; the
-            // event falls to the legacy flow instead (over-prompt, never a
-            // wrongful drop).
-            if (diskText !== null && !lastReadDrifted && serialized !== null && diskText === serialized) {
-              // The file is back to the content we last saved — clear the
-              // passive removal banner only (unlink pushes showConfirm:
-              // false); a confirmable conflict choice from a real earlier
-              // change stays actionable. A clean tab is saved again, local
-              // edits stay dirty.
-              const keptNotifications = (tab.notifications || []).filter(
-                (n) => !(n.exclusiveType === 'file_changed' && n.showConfirm === false)
-              )
-              if (keptNotifications.length !== (tab.notifications || []).length) {
-                tab.notifications = keptNotifications
-              }
-              recomputeDocumentSaved(tab)
-              releaseHoldIfOurs()
-              finishClassification()
-              // Round-5 P2: re-arm only a genuinely deferred request — no
-              // cancelled timer and no mid-probe input means nothing to
-              // re-arm.
-              const deferredRequest = pendingAutoSaveRequests.get(pathname)
-              pendingAutoSaveRequests.delete(pathname)
-              if (deferredRequest) this.HANDLE_AUTO_SAVE(deferredRequest)
-              console.debug(`[editor][live_reload][BLOCK_SAVE_ECHO_IGNORED path=${filename} type=${type}]`)
-              return
-            }
-            releaseHoldIfOurs()
-            finishClassification()
-            // Classified real: reload or dialog is imminent — the legacy
-            // cancel stands and the deferred request is dropped.
-            pendingAutoSaveRequests.delete(pathname)
-          } else {
-            // Not classifying: nothing stays deferred.
-            pendingAutoSaveRequests.delete(pathname)
-            // Round-7 P2: a non-classifying dispatch still retires any
-            // in-flight classification promise (its own probe work is
-            // none; the newer token already invalidated the older probe,
-            // whose exit settles its own promise).
           }
           // The attempt binds one dispatch: generation, exact path, the
           // dispatch-time filename for byte-exact log markers, the
@@ -2836,13 +2711,11 @@ export const useEditorStore = defineStore('editor', {
               conflictActionTokens.get(pathname) === token &&
               this.tabs.includes(tab) &&
               tab.pathname === pathname,
-            // FIX-024 (round 7): the conflict action awaits the settlement
-            // of any newer classification before applying — a real newer
-            // event retires this dialog (token) and shows its own conflict.
-            awaitProbeSettled: async () => {
-              const pendingClassification = classificationSettledPromises.get(pathname)
-              if (pendingClassification) await pendingClassification.catch(() => {})
-            }
+            // Confirmation reads may only commit against the same settled event.
+            getFileEventState: () => ({
+              generation: liveReloadGenerations.get(pathname),
+              pending: activeClassifications.get(pathname)?.settled
+            })
           }
           return externalReload.handleFileChange({ type, change, tab, store: this, attempt })
         }
@@ -2917,14 +2790,8 @@ export const useEditorStore = defineStore('editor', {
       // NOT depend on a watcher entry existing: files inside project
       // trees have no per-file watch (the root watcher covers them).
       liveReloadGenerations.delete(pathname)
-      // FIX-024 (round 4+5+7): the closed tab cannot re-arm a pending
-      // autosave and its dialog action is unreachable — drop the
-      // classification hold, the deferred request, the dialog token and
-      // the settlement promise with the generation.
-      heldAutoSaveProbes.delete(pathname)
-      pendingAutoSaveRequests.delete(pathname)
+      retireClassification(pathname)
       conflictActionTokens.delete(pathname)
-      classificationSettledPromises.delete(pathname)
       const entry = fileWatchDisposers.get(pathname)
       if (!entry) return
       fileWatchDisposers.delete(pathname)
@@ -3089,67 +2956,15 @@ export const useEditorStore = defineStore('editor', {
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
-//   - 2026-11-30 FIX-024 (C-FIX-024-SAVE-ECHO-SUPPRESSION): the confirmed
-//     add/change arm probes the disk once when the tab is dirty and
-//     tab.savedMarkdown is a string; a read equal to serializedSavedText
-//     drops the event before any dialog (BLOCK_SAVE_ECHO_IGNORED) — the
-//     autosave echo and content-identical cloud touches can no longer
-//     open the fileChangedOnDisk prompt whose OK rolled the tab back
-//     (field-reported iCloud rollback). Review round 2: the comparison is
-//     the m014 encode_document mirror (EOL normalization plus the
-//     final-newline policy), never the raw buffer; a save completing
-//     mid-probe forces one bounded re-probe; an event carrying the saved
-//     content back clears the stale removal warning and re-saves a clean
-//     tab. Review round 3: the legacy autoSave-timer cancel runs FIRST
-//     (an alive timer firing mid-probe could write the local buffer over
-//     the external content and fake an echo) and a dropped echo re-arms
-//     the pending autosave; the mirror reads tab.savedFormat — the last
-//     successful save's policy (load-verified fallback for tabs not yet
-//     saved this session) — so a post-save line-ending switch can neither
-//     disguise an echo nor swallow a converted external edit; the drift
-//     check watches the full saved snapshot (text OR format-only saves);
-//     the resurrection reaches both change and add (the per-file watcher
-//     never emits add) and clears only the passive removal banner,
-//     keeping a confirmable conflict choice actionable. Review round 5
-//     (coordination redesign): probe ids are unique per dispatch and never
-//     restored, so a superseded probe cannot resurrect when a later probe
-//     classifies; the autosave hold is owned by a probe token (a stale
-//     probe cannot drop a newer classification's hold after a
-//     close/reopen generation collision); deferred autosave requests are
-//     stored separately from the hold — an echo re-arms only a genuinely
-//     deferred request, never an imaginary timer; the confirmable dialog
-//     carries its own token injected through the attempt
-//     (mintConflictAction/isConflictActionLive), so file events that
-//     classify as echoes cannot kill its action; and the probe baseline
-//     is re-captured before every read. Review round 4: HANDLE_AUTO_SAVE
-//     refuses to arm a held path, so typing during the probe cannot write
-//     mid-probe; the drift loop is bounded; and the per-file watcher
-//     routes create like modify, so a bare-create restore can clear the
-//     removal banner. Review round 6: unlink invalidates the in-flight
-//     probe (a stale read cannot classify a removal back into an echo
-//     and clear the fresh banner); every read is liveness-checked
-//     against the probe token, the tab object and its path; a bound exit
-//     whose last read drifted never classifies that read; and the
-//     confirmed reload refuses to replace when the disk reverted to the
-//     saved serialization (it re-classifies instead, so local edits are
-//     never dropped for nothing). Review round 7: every dispatch advances
-//     the probe token before the classification branch — an event taking
-//     the clean automatic branch also invalidates an in-flight dirty
-//     probe, so a stale probe cannot re-dirty a freshly reloaded tab —
-//     and the action of an older dialog awaits the settlement promise of
-//     a newer in-flight classification before applying (a real newer
-//     event retires the older dialog and shows its own conflict).
-//     Review round 8: supersession ends the autosave hold — a request
-//     deferred under a superseded probe's hold re-arms immediately when
-//     no newer classification re-held the path — and the confirmation
-//     re-awaits the newest classification immediately before replacing
-//     the buffer, since events can arrive during its own read. The
-//     probe runs
-//     through the same ipcFs.read, returns silently when the generation
-//     is superseded, and unreadable files, mixed-EOL policies and
-//     genuinely different content keep the legacy flow; the automatic
-//     clean-tab arm is untouched; APPLY_FILE_CHANGE is async now, with
-//     every pre-probe path still synchronous up to its first await.
+//   - 2026-12-01 FIX-024 (C-FIX-024-SAVE-ECHO-SUPPRESSION): dirty
+//     add/change events classify disk text against the saved serialization.
+//     Each read verifies the saved checkpoint and event generation before
+//     suppression. The active classification owns its deferred autosave;
+//     supersession releases its waiters and transfers the request to a
+//     newer classification, or ends the hold immediately. Echoes re-arm
+//     only a deferred request and clear passive removal notices. Conflict
+//     actions have separate tokens and read against a settled event
+//     generation before replacing the buffer.
 //   2026-11-24 C-SURFACE-OWNERSHIP: one live-document closure volume —
 //   the store-internal _deactivateLiveDocument path flips the binding
 //   inactive and logs the count-only [editor][live][BLOCK_LIVE_BINDING_DEACTIVATED]
