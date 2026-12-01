@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1.0.0",
   "trainId": "2.9.x-next",
-  "state": "Ready",
+  "state": "Collecting",
   "previousRelease": {
     "tag": "v2.8.2",
     "commit": "3b6d49e4e4a15452aced6cb25793446edf8d1c7e",
@@ -98,7 +98,7 @@
     }
   },
   "computedVersion": "2.9.0",
-  "payloadSha": "2a66b89ea432f5bee07c92869a03c810234573a1",
+  "payloadSha": null,
   "sealSha": null,
   "releaseAuthorization": null,
   "items": {
@@ -7371,7 +7371,7 @@
     }
   ],
   "materials": {
-    "status": "ready",
+    "status": "pending",
     "screenshotManifest": "docs/assets/readme/2.9.0.manifest.json",
     "readme": "README.md",
     "changelog": "CHANGELOG.md",
@@ -7481,6 +7481,12 @@
       "date": "2026-11-29",
       "actor": "agent (owner-delegated conveyor)",
       "evidence": "Re-sealed 2.9.0 Ready on the repaired payload 2a66b89e (NOTICES-node.md regenerated from a clean locked install at the payload). The seal span 2a66b89e..seal carries train-ledger files only. v2.9.0 awaits owner authorization (release-authorize); the synchronous publication follows the release approval."
+    },
+    {
+      "state": "Collecting",
+      "date": "2026-12-01",
+      "actor": "agent (owner-directed release preparation)",
+      "evidence": "Reopened the 2.9.0 train for admission of FIX-024 (73f95c8e). The prior v2.9.0 attempt at 81a768c9 failed before publication (run 46249638183). The historical attempt is retained. A new payload, materials review and acceptance are required."
     }
   ]
 }
