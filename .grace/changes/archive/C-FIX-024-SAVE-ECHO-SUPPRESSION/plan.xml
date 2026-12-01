@@ -1,4 +1,4 @@
-<GraceChangePlan graceVersion="4.0" status="approved"><C-FIX-024-SAVE-ECHO-SUPPRESSION>
+<GraceChangePlan graceVersion="4.0" status="applied"><C-FIX-024-SAVE-ECHO-SUPPRESSION>
   <ChangeRef>C-FIX-024-SAVE-ECHO-SUPPRESSION</ChangeRef><Created>2026-11-30</Created>
   <IntentSummary>Pin the save-echo dialog with failing dirty-tab regressions, drop confirmed change/add dispatches whose disk read equals the saved policy's serialization before any dialog (hold-and-rearm of the pending autosave, savedFormat-sourced comparison, full-snapshot drift re-probe, type-independent resurrection), and update the M-032/V-M-032 projections.</IntentSummary>
   <ExecutionPolicy>Single-lane urgent fix; the M-032/V-M-032 projections are shared with the live-reload lane, so the graph/verification wave lands in the same PR.</ExecutionPolicy>
