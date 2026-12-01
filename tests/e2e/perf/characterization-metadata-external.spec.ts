@@ -840,7 +840,9 @@ test.describe('metadata / external change / byte policy characterization (T-007)
         .config.globalProperties.$pinia._s.get('editor')
       return JSON.stringify(store.currentFile.history)
     })).toBe(historyBefore)
-    expect(await page.evaluate(() => (window as any).__dirtyExternalReads)).toBe(0)
+    // FIX-024: the dirty-tab classification probes the disk exactly once
+    // before the conflict choice (the echo guard reads to compare bytes).
+    expect(await page.evaluate(() => (window as any).__dirtyExternalReads)).toBe(1)
     expect(await saveInvocations(page)).toEqual(writesBefore)
     expect(markers.some((line) => line.includes('BLOCK_SNAPSHOT_RECORDED'))).toBe(false)
     expect(markers.some((line) => line.includes('BLOCK_LIVE_RELOAD'))).toBe(false)

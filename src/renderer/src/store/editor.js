@@ -13,7 +13,7 @@ import {
 import notice from '../services/notification'
 import { documentOwner, captureDocumentSnapshot, inspectDocumentComposition } from '../util/documentSnapshot'
 import { createDocumentOperations } from '../util/documentOperations'
-import { recomputeDocumentSaved, applyDocumentFormat, captureFormatChoice, captureRestoredFormat, captureSessionFormats, captureDocumentFormat } from '../util/documentFormat'
+import { recomputeDocumentSaved, applyDocumentFormat, captureFormatChoice, captureRestoredFormat, captureSessionFormats, captureDocumentFormat, serializedSavedText } from '../util/documentFormat'
 import { ipcDocumentSave } from '../ipc/runtime/documentSave'
 import { useRecentlyClosedStore } from './recentlyClosed'
 import {
@@ -57,6 +57,20 @@ const documentCoordinators = new WeakMap()
 const autoSaveTimers = new Map()
 const fileWatchDisposers = new Map()
 const liveReloadGenerations = new Map()
+let liveReloadSequence = 0
+// The current classification owns the autosave hold and any deferred request.
+const activeClassifications = new Map()
+
+const retireClassification = (pathname) => {
+  const classification = activeClassifications.get(pathname)
+  if (!classification) return
+  activeClassifications.delete(pathname)
+  classification.settle()
+  return classification.deferredSave
+}
+
+let conflictActionSeq = 0
+const conflictActionTokens = new Map()
 // C-4: pathname → expiry (ms) of the watcher echo of our own sidebar rename.
 // After the tabs moved the watcher reports the new path — as 'create' or, on
 // macOS (FSEvents rename = notify Modify(Name)), as 'modify' → 'change', and
@@ -87,6 +101,10 @@ const externalReload = createExternalReloadController({
   bus,
   isSamePath: (a, b) => window.fileUtils.isSamePathSync(a, b),
   buildSingleFileState: getSingleFileState,
+  // FIX-024 (round 6): the confirmed reload refuses to replace when the
+  // disk reverted to the saved serialization (nothing external left to
+  // take over) — the conflict action compares against this mirror.
+  serializedSavedText: (tab) => serializedSavedText(tab),
   recordPreReloadSnapshot: recordSnapshot,
   recordOpenedSnapshot,
   notify: (payload) => notice.notify(payload),
@@ -2109,6 +2127,11 @@ export const useEditorStore = defineStore('editor', {
       if (!id || !pathname) {
         throw new Error('HANDLE_AUTO_SAVE: Invalid tab.')
       }
+      const classification = activeClassifications.get(pathname)
+      if (classification) {
+        classification.deferredSave = { id, filename, pathname, markdown, options, revision: requestedRevision }
+        return
+      }
 
       const preferencesStore = usePreferencesStore()
       const projectStore = useProjectStore()
@@ -2557,16 +2580,20 @@ export const useEditorStore = defineStore('editor', {
       bus.on('mt::set-final-newline', value => this.SET_FINAL_NEWLINE(value))
     },
 
-    APPLY_FILE_CHANGE(type, change) {
+    async APPLY_FILE_CHANGE(type, change) {
+      // FIX-024: async since the save-echo probe; every pre-probe path
+      // (unlink, clean-tab automatic, direct-data) still runs synchronously
+      // up to its first await, so caller semantics are unchanged.
       const preferencesStore = usePreferencesStore()
       const { tabs } = this
-      const { pathname } = change || {}
-      if (!pathname) return
-      const tab = tabs.find((t) => window.fileUtils.isSamePathSync(t.pathname, pathname))
+      const eventPath = change?.pathname
+      if (!eventPath) return
+      const tab = tabs.find((t) => window.fileUtils.isSamePathSync(t.pathname, eventPath))
       if (!tab) {
-        console.error(`APPLY_FILE_CHANGE: Cannot find tab for path "${pathname}".`)
+        console.error(`APPLY_FILE_CHANGE: Cannot find tab for path "${eventPath}".`)
         return
       }
+      const { pathname } = tab
       const { id, isSaved, filename } = tab
       const until = type === 'unlink' ? undefined : renameEchoUntil.get(tab.pathname)
       if (until !== undefined) {
@@ -2576,18 +2603,20 @@ export const useEditorStore = defineStore('editor', {
         }
         renameEchoUntil.delete(tab.pathname)
       }
-      const generation = (liveReloadGenerations.get(pathname) || 0) + 1
+      const generation = ++liveReloadSequence
       liveReloadGenerations.set(pathname, generation)
-      // A generation can be reused after close/reopen; also bind the
-      // original tab object and path so an old read cannot target its successor.
       const isCurrentReload = () => liveReloadGenerations.get(pathname) === generation &&
         this.tabs.includes(tab) && tab.pathname === pathname
+      const deferredSave = retireClassification(pathname)
       const reloadMarkdown = tab.markdown
       const reloadRevision = tab.contentRevision || 0
       const localContentChanged = () => tab.markdown !== reloadMarkdown ||
         (tab.contentRevision || 0) !== reloadRevision
       switch (type) {
         case 'unlink':
+          clearTimeout(autoSaveTimers.get(id))
+          autoSaveTimers.delete(id)
+          conflictActionTokens.delete(pathname)
           tab.isSaved = false
           this.pushTabNotification({
             tabId: id,
@@ -2610,10 +2639,49 @@ export const useEditorStore = defineStore('editor', {
           const { autoSave, liveReload } = preferencesStore
           const readOnlyReload = tab.previewMode
           const flagsGrantReload = autoSave || liveReload || readOnlyReload || tab.watchMode
-          if (flagsGrantReload) {
-            if (autoSaveTimers.has(id)) {
-              clearTimeout(autoSaveTimers.get(id))
-              autoSaveTimers.delete(id)
+          let pendingSave = deferredSave
+          if (autoSaveTimers.has(id)) {
+            clearTimeout(autoSaveTimers.get(id))
+            autoSaveTimers.delete(id)
+            pendingSave = { id, pathname }
+          }
+
+          if (!isSaved && typeof tab.savedMarkdown === 'string') {
+            // Superseding a classification transfers its deferred save without
+            // waiting for obsolete I/O. Only the current event can settle it.
+            let settle
+            const settled = new Promise(resolve => { settle = resolve })
+            const classification = { settled, settle, deferredSave: pendingSave }
+            activeClassifications.set(pathname, classification)
+
+            try {
+              for (let probe = 0; probe < 3; probe += 1) {
+                const baselineText = tab.savedMarkdown
+                const baselineFormat = tab.savedFormat
+                let diskText
+                try {
+                  diskText = await ipcFs.read(pathname)
+                } catch {
+                  diskText = null
+                }
+                if (!isCurrentReload()) return
+                if (tab.savedMarkdown !== baselineText || tab.savedFormat !== baselineFormat) continue
+                if (diskText === null) break
+
+                if (diskText === serializedSavedText(tab)) {
+                  if (tab.notifications?.some(n => n.exclusiveType === 'file_changed' && n.showConfirm === false)) {
+                    tab.notifications = tab.notifications.filter(n => !(n.exclusiveType === 'file_changed' && n.showConfirm === false))
+                  }
+                  recomputeDocumentSaved(tab)
+                  const request = retireClassification(pathname)
+                  if (request) this.HANDLE_AUTO_SAVE(request)
+                  console.debug(`[editor][live_reload][BLOCK_SAVE_ECHO_IGNORED path=${filename} type=${type}]`)
+                  return
+                }
+                break
+              }
+            } finally {
+              if (activeClassifications.get(pathname) === classification) retireClassification(pathname)
             }
           }
           // The attempt binds one dispatch: generation, exact path, the
@@ -2629,7 +2697,25 @@ export const useEditorStore = defineStore('editor', {
             filename,
             permission: flagsGrantReload && isSaved ? 'automatic' : 'confirmed',
             isLive: isCurrentReload,
-            localContentChanged
+            localContentChanged,
+            // FIX-024 (round-5 P1): dialog liveness is token-based, not
+            // generation-based — file events that classify as echoes must
+            // not kill the shown conflict choice, and the generation never
+            // rolls back.
+            mintConflictAction: () => {
+              const token = ++conflictActionSeq
+              conflictActionTokens.set(pathname, token)
+              return token
+            },
+            isConflictActionLive: (token) =>
+              conflictActionTokens.get(pathname) === token &&
+              this.tabs.includes(tab) &&
+              tab.pathname === pathname,
+            // Confirmation reads may only commit against the same settled event.
+            getFileEventState: () => ({
+              generation: liveReloadGenerations.get(pathname),
+              pending: activeClassifications.get(pathname)?.settled
+            })
           }
           return externalReload.handleFileChange({ type, change, tab, store: this, attempt })
         }
@@ -2665,7 +2751,11 @@ export const useEditorStore = defineStore('editor', {
           if (!Array.isArray(paths)) return
           for (const p of paths) {
             if (window.path.basename(p) !== basename) continue
-            if (kind === 'modify') {
+            if (kind === 'modify' || kind === 'create') {
+              // FIX-024 (review round 4): a restored file can arrive as a
+              // bare create after the unlink — routing it through 'change'
+              // lets the echo classification clear the stale removal
+              // banner instead of leaving the tab flagged deleted.
               this.APPLY_FILE_CHANGE('change', { pathname })
             } else if (kind === 'remove') {
               this.APPLY_FILE_CHANGE('unlink', { pathname })
@@ -2700,6 +2790,8 @@ export const useEditorStore = defineStore('editor', {
       // NOT depend on a watcher entry existing: files inside project
       // trees have no per-file watch (the root watcher covers them).
       liveReloadGenerations.delete(pathname)
+      retireClassification(pathname)
+      conflictActionTokens.delete(pathname)
       const entry = fileWatchDisposers.get(pathname)
       if (!entry) return
       fileWatchDisposers.delete(pathname)
@@ -2864,6 +2956,15 @@ export const useEditorStore = defineStore('editor', {
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - 2026-12-01 FIX-024 (C-FIX-024-SAVE-ECHO-SUPPRESSION): dirty
+//     add/change events classify disk text against the saved serialization.
+//     Each read verifies the saved checkpoint and event generation before
+//     suppression. The active classification owns its deferred autosave;
+//     supersession releases its waiters and transfers the request to a
+//     newer classification, or ends the hold immediately. Echoes re-arm
+//     only a deferred request and clear passive removal notices. Conflict
+//     actions have separate tokens and read against a settled event
+//     generation before replacing the buffer.
 //   2026-11-24 C-SURFACE-OWNERSHIP: one live-document closure volume —
 //   the store-internal _deactivateLiveDocument path flips the binding
 //   inactive and logs the count-only [editor][live][BLOCK_LIVE_BINDING_DEACTIVATED]

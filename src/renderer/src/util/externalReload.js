@@ -1,10 +1,10 @@
 // FILE: src/renderer/src/util/externalReload.js
 // VERSION: 1.0.0
 // START_MODULE_CONTRACT
-//   PURPOSE: Single owner of external-file-change reload admission, the one 100ms settle + disk read with liveness revalidation, and the explicit replacement-state manifest plus synchronous commit boundary for editor tabs.
-//   SCOPE: Permission-aware admission (automatic clean-tab reloads skip equal text without replacement, snapshot or announcement; explicitly confirmed reloads replace even on equal text and snapshot only unequal content), one read/settle mechanism bound to a dispatch attempt (generation + exact live tab object + path), one replacement manifest built once over the injected getSingleFileState fresh state, and one commit stage recording the pre-reload snapshot, the opened snapshot, the eligible non-unified history surgery, the stale muya blocks drop, the mixed-line-ending notice, the contentReloaded stamp and the current-tab file-changed announcement. No stores, components, window, notification or i18n imports — every external effect is injected.
-//   DEPENDS: injected read/schedule/log/bus/isSamePath/buildSingleFileState/recordPreReloadSnapshot/recordOpenedSnapshot/notify/t (wired once from store/editor.js; all bindings call-time).
-//   LINKS: .grace/changes/archive/C-EXTERNAL-RELOAD-OPERATION; store/editor.js (thin adapters APPLY_FILE_CHANGE/loadChange); store/help.js getSingleFileState (injected builder); store/diffSnapshots.js recordSnapshot/recordOpenedSnapshot (injected recorders).
+//   PURPOSE: Single owner of external-file-change reload admission, a shared 100ms settle + disk read with liveness revalidation, and the explicit replacement-state manifest plus synchronous commit boundary for editor tabs.
+//   SCOPE: Permission-aware admission (automatic clean-tab reloads skip equal text without replacement, snapshot or announcement; explicitly confirmed reloads replace even on equal text and snapshot only unequal content, and refuse to replace when the injected saved-serialization mirror shows the disk reverted to the saved view), one read/settle mechanism bound to a dispatch attempt (generation + exact live tab object + path) with disk confirmations checking a dialog token and reading against a settled file-event generation and saved checkpoint before committing (FIX-024), one replacement manifest built once over the injected getSingleFileState fresh state, and one commit stage recording the pre-reload snapshot, the opened snapshot, the eligible non-unified history surgery, the stale muya blocks drop, the mixed-line-ending notice, the contentReloaded stamp and the current-tab file-changed announcement. No stores, components, window, notification or i18n imports. Domain effects are injected; platform timers bound classification waits.
+//   DEPENDS: injected read/schedule/log/bus/isSamePath/buildSingleFileState/recordPreReloadSnapshot/recordOpenedSnapshot/notify/t/serializedSavedText and per-attempt dialog-token and getFileEventState hooks (wired once from store/editor.js; all bindings call-time).
+//   LINKS: .grace/changes/archive/C-EXTERNAL-RELOAD-OPERATION; C-FIX-024-SAVE-ECHO-SUPPRESSION; store/editor.js (thin adapters APPLY_FILE_CHANGE/loadChange); store/help.js getSingleFileState (injected builder); store/diffSnapshots.js recordSnapshot/recordOpenedSnapshot (injected recorders).
 //   ROLE: RUNTIME
 //   MAP_MODE: EXPORTS
 // END_MODULE_CONTRACT
@@ -20,8 +20,13 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - 2026-12-01 FIX-024 (C-FIX-024-SAVE-ECHO-SUPPRESSION): disk
+//     confirmation waits for the active classification, samples its event
+//     generation and saved checkpoint, and discards a read when either
+//     changes. Cap classification waits by count and timeout. A stable match
+//     with the saved view ends confirmation without a new dispatch.
 //   - 2026-11-21 C-DOCS-SYNC: C-EXTERNAL-RELOAD-OPERATION link repointed to .grace/changes/archive/ (the change archived); no behavior change.
-//   LAST_CHANGE: 1.0.0 - 2026-11-20 C-EXTERNAL-RELOAD-OPERATION: extraction of the duplicated APPLY_FILE_CHANGE read/settle/snapshot/replacement sequencing and the loadChange replacement body into this one owned boundary; permissions, timing, identity, history and snapshot behavior preserved.
+//   LAST_CHANGE: 1.0.0 - 2026-12-01 FIX-024 confirmation validates the event generation and saved checkpoint.
 // END_CHANGE_SUMMARY
 
 // The admission policy in one boundary. `currentText` is the live
@@ -40,6 +45,20 @@
 // only on the AUTOMATIC arm, exactly as in the legacy sites.
 export const RELOAD_PERMISSIONS = Object.freeze({ AUTOMATIC: 'automatic', CONFIRMED: 'confirmed' })
 export const SETTLE_DELAY_MS = 100
+const CONFIRMATION_WAIT_MS = 2000
+const MAX_CONFIRMATION_WAITS = 3
+
+async function waitForClassification(pending) {
+  let timer
+  const timeout = new Promise(resolve => {
+    timer = setTimeout(() => resolve(false), CONFIRMATION_WAIT_MS)
+  })
+  try {
+    return await Promise.race([pending.then(() => true), timeout])
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 export function decideAdmission({ permission, currentText, incomingText, hasPathname }) {
   const unequal = currentText !== incomingText
@@ -227,17 +246,25 @@ export async function readWithSettle({ pathname, attempt, deps }) {
 }
 
 export function createExternalReloadController(deps) {
-  // The one-shot, generation-bound conflict choice for a dirty tab. The
-  // action is truthy-status: a declined or stale call returns BEFORE the
-  // consume flip, so the notification stays actionable exactly as the
-  // legacy reloadConfirmed flag kept it, and only the successful
-  // truthy+live path consumes it.
+  // The one-shot, dialog-token-bound conflict choice for a dirty tab
+  // (FIX-024 round 5): liveness comes from the store's dialog token, not
+  // the generation — file events that classify as echoes must not kill the
+  // shown choice, and the generation never rolls back. Attempts without
+  // the token hooks (injected test fakes) keep the legacy
+  // generation-based liveness. The action is truthy-status: a declined or
+  // stale call returns BEFORE the consume flip, so the notification stays
+  // actionable exactly as the legacy reloadConfirmed flag kept it, and
+  // only the successful truthy+live path consumes it.
   const buildConflictAction = ({ type, change, tab, store, attempt }) => {
     let consumed = false
+    const mintToken = attempt.mintConflictAction || (() => 0)
+    const isActionLive = attempt.isConflictActionLive || (() => attempt.isLive())
+    const actionToken = mintToken()
     return async (status) => {
-      if (!status || consumed || !attempt.isLive()) return
+      if (!status || consumed || !isActionLive(actionToken)) return
       consumed = true
       if (change.data) {
+        if (!attempt.isLive()) return
         // Ready-data confirmation stays synchronous: decideAdmission and
         // commitReplacement run in the same tick. Equal text still
         // replaces (confirmed semantics); only unequal content snapshots.
@@ -261,18 +288,53 @@ export function createExternalReloadController(deps) {
       // choice — not at dispatch. Edits made during the settle delay or
       // while the read waited require fresh resolution, so the stale
       // result dead-ends into the current conflict flow instead of
-      // applying over content the user never agreed to replace.
+      // applying over content the user never agreed to replace. The read
+      // liveness follows the dialog token, not the generation.
       const confirmedMarkdown = tab.markdown
       const confirmedRevision = tab.contentRevision || 0
-      const markdown = await readWithSettle({ pathname: attempt.pathname, attempt, deps })
-      if (markdown === null) return
-      if (tab.markdown !== confirmedMarkdown ||
-        (tab.contentRevision || 0) !== confirmedRevision) {
-        // Confirmation covers only the local content the user chose to
-        // replace, not edits made while the read waited.
-        store.APPLY_FILE_CHANGE(type, change)
-        return
+      let markdown
+      let reads = 0
+      let waits = 0
+      while (isActionLive(actionToken)) {
+        if (tab.markdown !== confirmedMarkdown || (tab.contentRevision || 0) !== confirmedRevision) {
+          store.APPLY_FILE_CHANGE(type, change)
+          return
+        }
+        const before = attempt.getFileEventState?.()
+        if (before?.pending) {
+          waits += 1
+          if (waits > MAX_CONFIRMATION_WAITS || !(await waitForClassification(before.pending))) return
+          continue
+        }
+        if (reads >= 3) {
+          store.APPLY_FILE_CHANGE(type, change)
+          return
+        }
+        reads += 1
+        const savedMarkdown = tab.savedMarkdown
+        const savedFormat = tab.savedFormat
+        const diskText = await readWithSettle({
+          pathname: attempt.pathname,
+          attempt: { ...attempt, isLive: () => isActionLive(actionToken) },
+          deps
+        })
+        if (!isActionLive(actionToken)) return
+        const after = attempt.getFileEventState?.()
+        if (after?.pending || after?.generation !== before?.generation ||
+          tab.savedMarkdown !== savedMarkdown || tab.savedFormat !== savedFormat) continue
+        if (diskText === null) return
+        if (tab.markdown !== confirmedMarkdown || (tab.contentRevision || 0) !== confirmedRevision) {
+          store.APPLY_FILE_CHANGE(type, change)
+          return
+        }
+        markdown = diskText
+        break
       }
+      if (markdown === undefined) return
+      // This read already proved that the disk matches the saved view.
+      // End the action without replacing the buffer or starting another probe.
+      const serializedNow = deps.serializedSavedText?.(tab)
+      if (markdown === serializedNow) return
       const admission = decideAdmission({
         permission: RELOAD_PERMISSIONS.CONFIRMED,
         currentText: tab.markdown,

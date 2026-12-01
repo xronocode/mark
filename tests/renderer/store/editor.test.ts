@@ -1481,7 +1481,10 @@ describe('store/editor', () => {
       vi.advanceTimersByTime(100)
       await vi.runAllTimersAsync()
 
-      expect(stubs.ipcFs.read).not.toHaveBeenCalled()
+      // FIX-024: the save-echo classification probes the disk once before
+      // the dialog — the content-identical echo is dropped, anything else
+      // still reaches this conflict choice.
+      expect(stubs.ipcFs.read).toHaveBeenCalledTimes(1)
       expect(editor.tabs[0].markdown).toBe('unsaved edits')
       expect(editor.tabs[0].notifications).toHaveLength(1)
       expect(editor.tabs[0].notifications[0].showConfirm).toBe(true)
