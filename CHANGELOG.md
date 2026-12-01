@@ -61,6 +61,10 @@ themes — plus two Windows repairs: menu shortcuts and saving work again.
   and its dialogs use the same interface font as the rest of the window.
 ### Product mechanics
 
+- Autosaving Markdown files in iCloud Drive no longer opens a reload dialog
+  for Mark’s own save. External changes can still trigger the usual reload
+  prompt.
+
 - Every file remembers where you stopped: the scroll position and the caret
   survive closing and reopening a tab, reopening the file, quitting and
   relaunching, and renaming. A caret moved only by the arrow keys survives tab
