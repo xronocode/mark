@@ -1,21 +1,22 @@
 // FILE: src/muya/lib/contentState/index.js
-// VERSION: 1.2.0
+// VERSION: 1.3.0
 // START_MODULE_CONTRACT
 //   PURPOSE: Manage Muya's mutable block tree, cursor state, editing controllers, and render coordination.
-//   SCOPE: Block-tree lifecycle, active-block ancestry, controller composition, cursor state, history, and rendering entry points.
+//   SCOPE: Block-tree lifecycle, active-block ancestry, controller composition, cursor state, history, rendering entry points, and the DOM splice range a cross-block removal renders through.
 //   DEPENDS: Muya parser/render, selection, block utilities, history, and editing controller modules.
-//   LINKS: .grace/graph/runtime.xml M-012; .grace/verification/runtime.xml V-M-012; .grace/changes/archive/C-FIX-012-ACTIVE-BLOCK-ANCESTRY; .grace/changes/archive/C-FIX-012-CURSOR-RESTORE-GUARD.
+//   LINKS: .grace/graph/runtime.xml M-012; .grace/verification/runtime.xml V-M-012; .grace/changes/active/C-FIX-025-NATIVE-CROSS-BLOCK-DELETE; .grace/changes/archive/C-FIX-012-ACTIVE-BLOCK-ANCESTRY; .grace/changes/archive/C-FIX-012-CURSOR-RESTORE-GUARD; FIX-025.
 //   ROLE: RUNTIME
 //   MAP_MODE: EXPORTS
 // END_MODULE_CONTRACT
 //
 // START_MODULE_MAP
-//   default - ContentState class composed with Muya editing controllers and render state.
+//   default - ContentState class composed with Muya editing controllers and render state; setCrossBlockRenderRange records the top-level neighbours of a range about to be removed and renderCrossBlockRemoval splices that range (full render when the DOM anchor is missing).
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
 //   - 2026-11-09 C-STABILIZE-SPLIT-DUAL-EDIT: Suppress native caret/block history only for unified sessions and restore the per-tab owner without changing legacy history shape.
-//   LAST_CHANGE: v1.2.0 - 2026-10-20 FIX-012: skip DOM selection restoration for incomplete cursor state and keep null-cursor render ranges safe.
+//   LAST_CHANGE: v1.3.0 - 2026-12-01 FIX-025 (C-FIX-025-NATIVE-CROSS-BLOCK-DELETE): setCrossBlockRenderRange records the untouched top-level neighbours of a range before removeBlocks() runs and renderCrossBlockRemoval splices exactly that range, falling back to a full render when the DOM anchor is gone. partialRender() otherwise spliced around the PREVIOUS render's cursor, so Cut or Backspace over a keyboard selection away from the last edit left the removed blocks in the DOM while the model had lost them.
+//   PREV: v1.2.0 - 2026-10-20 FIX-012: skip DOM selection restoration for incomplete cursor state and keep null-cursor render ranges safe.
 //   PREV: v1.1.0 - 2026-10-20 FIX-012: stop active-block ancestry at a missing parent so render selectors never receive undefined blocks.
 // END_CHANGE_SUMMARY
 //
@@ -23,7 +24,7 @@
 // importMarkdown() is responsible for the initial parsing of markdown into vnodes
 // insertAfter(), insertBefore(), insertChild() etc. can then be used to add new vnodes
 
-import { HAS_TEXT_BLOCK_REG, DEFAULT_TURNDOWN_CONFIG } from '../config'
+import { HAS_TEXT_BLOCK_REG, DEFAULT_TURNDOWN_CONFIG, CLASS_OR_ID } from '../config'
 import { getUniqueId, deepCopy } from '../utils'
 import selection from '../selection'
 import StateRender from '../parser/render'
@@ -583,6 +584,38 @@ class ContentState {
       this.exemption.clear()
     }
   }
+
+  // START_BLOCK_CROSS_BLOCK_RENDER_RANGE
+  // `partialRender()` splices the DOM between the top-level neighbours recorded
+  // by the PREVIOUS render: renderRange is only refreshed when a render runs,
+  // so a cross-block selection made away from the last edit (keyboard
+  // selection, a mouse selection that did not re-render) leaves it stale. After
+  // `removeBlocks()` such a range can stop inside the removed range and the
+  // DOM keeps blocks the model (and the saved file) have lost. Record the
+  // untouched top-level neighbours of the range that is about to be removed.
+  setCrossBlockRenderRange(startBlock, endBlock) {
+    const startOutmost = this.findOutMostBlock(startBlock)
+    const endOutmost = this.findOutMostBlock(endBlock)
+    this.renderRange = [
+      startOutmost ? startOutmost.preSibling : null,
+      endOutmost ? endOutmost.nextSibling : null
+    ]
+  }
+
+  // Splice the recorded range. The partial render needs the block before the
+  // removed range (or the first DOM child) as its anchor; when the browser's
+  // own deletion already took it away, or it is not mounted, render everything.
+  renderCrossBlockRemoval() {
+    const [startKey] = this.renderRange
+    const anchorDom = startKey
+      ? document.querySelector(`#${startKey}`)
+      : document.querySelector(`div#${CLASS_OR_ID.AG_EDITOR_ID}`)?.firstElementChild
+    if (!anchorDom) {
+      return this.render()
+    }
+    this.partialRender()
+  }
+  // END_BLOCK_CROSS_BLOCK_RENDER_RANGE
 
   /**
    * Remove a block from this.blocks or fromBlocks

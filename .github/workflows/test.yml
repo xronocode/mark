@@ -1,5 +1,5 @@
 # FILE: .github/workflows/test.yml
-# VERSION: 1.12.0
+# VERSION: 1.13.0
 # START_MODULE_CONTRACT
 #   PURPOSE: Run renderer/backend unit tests and browser regressions before integration.
 #   SCOPE: Push/PR/manual test jobs, browser installation and aggregate status; no release publication.
@@ -12,6 +12,7 @@
 # END_MODULE_MAP
 # START_CHANGE_SUMMARY
 #   - 2026-12-02 C-ACCEPTANCE-CI-PROVENANCE: resolve missing historical acceptance commits before renderer coverage.
+#   - 2026-12-01 FIX-025: run the webkit-cross-block-delete project in the WebKit group — native cross-block deletion (heading + list under a table, Cut over a keyboard selection) is engine-sensitive and WKWebView is the engine the macOS build ships.
 #   - 2026-11-26 v1.12.0 GUARD-WARN-WAVE: cicd f-006 keeps main runs
 #     uninterrupted — cancel-in-progress becomes the ref expression so
 #     superseded branch/PR runs stay cancellable while a main merge-commit
@@ -351,8 +352,11 @@ jobs:
         run: npx playwright install webkit --with-deps
 
       # C-63: retain WKWebView-engine coverage for the C-60/C-62 fixes.
-      - name: webkit footnote preferences, diagram appearance, keyboard selection, diff baselines and sessions
-        run: npx playwright test --project webkit-footnotes --project webkit-diagram-appearance --project webkit-keyboard --project webkit-diff --project webkit-session --project webkit-live-stream
+      # FIX-025: native cross-block deletion (heading + list under a table,
+      # Cut over a keyboard selection) also gates in WebKit — WKWebView
+      # destroys the DOM selection on that native deletion.
+      - name: webkit footnote preferences, diagram appearance, keyboard selection, cross-block deletion, diff baselines and sessions
+        run: npx playwright test --project webkit-footnotes --project webkit-diagram-appearance --project webkit-keyboard --project webkit-cross-block-delete --project webkit-diff --project webkit-session --project webkit-live-stream
 
       - name: webkit large-document perf gate
         run: npx playwright test --project webkit-perf

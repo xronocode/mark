@@ -62,6 +62,11 @@ export default defineConfig({
     // C-40 T-002: the trimmed title bar + document info popover also gate
     // in WebKit (same rationale as webkit-settings).
     { name: 'webkit-titlebar', use: { browserName: 'webkit' }, testMatch: 'titlebar-*.spec.ts' },
+    // FIX-025: native cross-block deletion (Backspace/Delete/Cut over a
+    // selection spanning blocks) also gates in WebKit — WKWebView destroys the
+    // DOM selection when the deletion starts on an ATX heading's zero-width
+    // `###` marker, which is the shape the owner reported.
+    { name: 'webkit-cross-block-delete', use: { browserName: 'webkit' }, testMatch: 'cross-block-delete.spec.ts' },
     // C-40 T-003: the outline rail also gates in WebKit (the absolutely
     // positioned rail + ResizeObserver geometry are engine-sensitive).
     { name: 'webkit-outline', use: { browserName: 'webkit' }, testMatch: 'outline-rail.spec.ts' },

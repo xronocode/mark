@@ -6113,6 +6113,8 @@
         <Command>node node_modules/@playwright/test/cli.js test tests/e2e/markdown-render.spec.ts --project chromium</Command>
         <Command>npx vitest run tests/renderer/util/export-plantuml-gate.test.js</Command>
         <Command>npx --no-install vitest run tests/renderer/muya/image-selector-path-hints.test.js tests/renderer/_shims/install-window-globals.test.js tests/renderer/i18n/locale-keys.test.js</Command>
+        <Command>npx vitest run tests/renderer/muya/native-cross-block-delete.test.js --maxWorkers=1</Command>
+        <Command>node node_modules/@playwright/test/cli.js test tests/e2e/cross-block-delete.spec.ts --project chromium --project webkit-cross-block-delete</Command>
       </Commands>
       <Scenarios>
         <scenario-mutation-empty-root>The actual Muya observer callback handles bulk root insertions without total-child-count reads while retaining observer registration, empty/text/comment-only root crash events and warnings, final-DOM replacement semantics, nested/non-child-list filtering, table-removal detection and live recovery between records. Existing open-file timing budgets remain unchanged; local profiles and renderer timings are diagnostic evidence, not native or hosted acceptance.</scenario-mutation-empty-root>
@@ -7277,6 +7279,34 @@
       <scenario-split-history-recovery>C-STABILIZE-SPLIT-PROJECTIONS: history-external-commit.test.js proves raw/block exclusive representation, constant-size metadata without selected text, bounded/coalesced entries, pre-split content retention, exact raw replay and unchanged legacy footnote history. Actual native keyboard/context undo is covered by split-dual-edit.spec.ts.</scenario-split-history-recovery>
         <scenario-checkbox-dirty>C-STABILIZE-CHECKBOX-DIRTY: checkbox-dirty.test.js pins exclusive routing and readonly cancellation without synthetic dispatch. Built checkbox-dirty.spec.ts proves single/cascaded toggles undo and redo in one semantic action; locked rich and locked split-companion clicks leave Markdown/revision/dirty/checked state unchanged. The existing keyboard click listener emits the single semantic store change; actual content-change deliveries and revision deltas are both one.</scenario-checkbox-dirty>
         <scenario-typed-atx-input>markdown-render.spec.ts types a hash, space and heading text through the live rich editor after the current bootstrap. It requires visible h1 semantics, no h2 and exact canonical Markdown in the store. The formerly skipped Chromium case now runs in the existing browser gate. Local Chromium/WebKit parity passed; a controlled temporary updateAtxHeader no-op made both cases fail, and restoring the exact original source and rebuilding made both pass. No runtime change, timing relaxation or new CI policy is introduced; native IPC remains outside the renderer shim.</scenario-typed-atx-input>
+        <Scenario>
+          scenario-fix-025-native-cross-block-delete (C-FIX-025-NATIVE-CROSS-BLOCK-DELETE, FIX-025):
+          a native Backspace/Delete over a selection that spans blocks is
+          recovered from the cursor recorded before the input. When the
+          engine destroys the DOM selection on that deletion (WebKit,
+          the macOS engine), or parks the caret in the previous block
+          such as the table cell above the removed heading and list,
+          inputHandler never reads the DOM cursor (that read blurs the
+          editor), rebuilds the merge from the recorded start and end
+          blocks, re-renders the removed range and restores the caret
+          to the start block; the model and the rendered Markdown no
+          longer keep the deleted heading and list. A usable DOM caret
+          keeps the ordinary path byte-for-byte, and a selection that
+          ends inside a table cell still never merges across cells.
+          inputHandler and cutHandler record the untouched top-level
+          neighbours of the removed range before the removal and splice
+          exactly that range, so a Backspace or Cut over a keyboard
+          selection made away from the previous edit leaves no removed
+          block in the DOM; a missing DOM anchor falls back to a full
+          render. Evidence: native-cross-block-delete.test.js emulates
+          the native deletion in jsdom (six of seven cases red before
+          the repair, seven green after); cross-block-delete.spec.ts
+          drives the real mouse and keyboard flows in Chromium and the
+          webkit-cross-block-delete project (four red before, eight
+          green after). The second Backspace on the empty line after
+          the table still merges that line into the last cell, which is
+          the existing upstream behavior and outside this change.
+        </Scenario>
       </Scenarios>
       <Markers>
         <Marker>[Muya][parse][BLOCK_TOKENIZE]</Marker>
