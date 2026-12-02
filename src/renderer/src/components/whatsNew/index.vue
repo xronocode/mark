@@ -62,6 +62,10 @@
 //            its ask.
 //
 // CHANGE_SUMMARY:
+//   - 2026-12-02 layout fix: each icon tile is centred on its item title
+//     (the tile centre sat 5.5px below the title's); title and text get
+//     explicit 20px leading instead of the inherited 1.6, and the glyph
+//     is optically centred in the tile. CSS only.
 //   - 2026-10-17 C-53 T-001/R-1: the four 2.3.1 items now come from the
 //     D-1 content table; the sheet gained the one-line «Also» summary and
 //     the «See everything new» footer link that opens the GitHub release
@@ -214,6 +218,9 @@ onBeforeUnmount(() => {
 }
 
 .ag-whats-new-sheet .news {
+  --news-icon-size: 34px;
+  --news-title-line: 20px;
+  --news-text-line: 20px;
   display: grid;
   gap: 12px;
   margin: 0;
@@ -223,29 +230,37 @@ onBeforeUnmount(() => {
 
 .ag-whats-new-sheet .news li {
   display: grid;
-  grid-template-columns: 34px 1fr;
+  grid-template-columns: var(--news-icon-size) 1fr;
   gap: 12px;
   align-items: start;
 }
 
 .ag-whats-new-sheet .news-icon {
-  width: 34px;
-  height: 34px;
+  box-sizing: border-box;
+  width: var(--news-icon-size);
+  height: var(--news-icon-size);
+  margin-top: calc((var(--news-title-line) - var(--news-icon-size)) / 2);
+  padding-bottom: 2px;
   border-radius: 9px;
   background: var(--inputBgColor, rgba(0, 0, 0, 0.05));
   display: grid;
   place-items: center;
-  font-size: 16px;
+  font-size: 18px;
+  line-height: 1;
 }
 
 .ag-whats-new-sheet .news-body b {
   display: block;
   font-size: 14.5px;
+  line-height: var(--news-title-line);
   color: var(--editorColor, inherit);
 }
 
 .ag-whats-new-sheet .news-body span {
+  display: block;
+  margin-top: 2px;
   font-size: 13.5px;
+  line-height: var(--news-text-line);
   color: var(--editorColor50, rgba(0, 0, 0, 0.5));
 }
 

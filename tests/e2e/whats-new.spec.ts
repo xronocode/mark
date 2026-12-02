@@ -1,5 +1,5 @@
 // FILE: tests/e2e/whats-new.spec.ts
-// VERSION: 1.6.0
+// VERSION: 1.7.0
 // START_MODULE_CONTRACT
 //   PURPOSE: Pin the C-48 What's New boot flow end to end — a recorded
 //            previous version shows the sheet once, Esc closes it, and
@@ -9,6 +9,7 @@
 //            it once. C-53 pins: the sheet carries the four D-1 items,
 //            the «Also» line and the «See everything new» link that
 //            opens the GitHub release page through the opener plugin.
+//            Layout pin: every icon tile is centred on its item title.
 //   SCOPE: renderer boot against the tauri-shim with prefs backed by
 //          localStorage and __APP_VERSION_OVERRIDE__ = 2.5.0.
 //   DEPENDS: @playwright/test, ./fixtures/tauri-shim.
@@ -26,7 +27,8 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
-//   LAST_CHANGE: v1.6.0 - 2026-10-25 «See everything new» opens the release's website changelog section.
+//   LAST_CHANGE: v1.7.0 - 2026-12-02 layout pin: every icon tile is centred on its item title line (offset < 0.5px).
+//   PREV: v1.6.0 - 2026-10-25 «See everything new» opens the release's website changelog section.
 //   PREV: v1.5.0 - 2026-10-22 release 2.7.0 draft: historical item rendering follows the current release-wide Also copy.
 //   PREV: v1.3.0 - 2026-10-18 release 2.5.0: What's New pins move to the 2.5.0 sheet (the previous release 2.4.0 becomes the upgrade source).
 //   v1.2.0 - 2026-10-17 C-53 T-001/R-1: the D-1 item titles,
@@ -121,6 +123,17 @@ test.describe("What's New (C-48)", () => {
     await expect(sheet).toBeVisible({ timeout: 15_000 })
     await expect(sheet.locator('.eyebrow')).toHaveText('Mark 2.5.0')
     await expect(sheet.locator('.news li')).toHaveCount(4)
+
+    // Layout pin: every icon tile is centred on its item title line.
+    const tileTitleOffsets = await sheet.locator('.news li').evaluateAll((lis) =>
+      lis.map((li) => {
+        const tile = (li.querySelector('.news-icon') as HTMLElement).getBoundingClientRect()
+        const title = (li.querySelector('b') as HTMLElement).getBoundingClientRect()
+        return Math.abs(tile.top + tile.height / 2 - (title.top + title.height / 2))
+      })
+    )
+    expect(tileTitleOffsets).toHaveLength(4)
+    for (const offset of tileTitleOffsets) expect(offset).toBeLessThan(0.5)
 
     // C-55: the four approved items render with their titles.
     const titles = sheet.locator('.news li b')
