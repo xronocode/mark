@@ -95,7 +95,7 @@ function restoreQaRendererEvidence(projected) {
 const workflows = [
   { file: 'ci.yml', job: 'test', digest: 'e62b37f440a719603591115773049437e68990da95b0993c3a12813640543654',
     calls: [{ name: 'Cargo test', run: 'node tools/run-rust-tests.mjs' }, { name: 'Fixture validation', run: 'node tools/run-rust-tests.mjs embedded_fixture_parses_and_matches_registered' }] },
-  { file: 'test.yml', job: 'backend-unit', digest: '1712312fc7ab346c80bc41e6bc206e68c43910088b47a69bf05d46902e29aa71',
+  { file: 'test.yml', job: 'backend-unit', digest: 'f6f57f704fed39836f68fe632b77de024c8d0b2415ae9a1898b6f6b021073707',
     calls: [{ name: 'cargo test', 'working-directory': 'src-tauri', run: 'node ../tools/run-rust-tests.mjs --bin mark' }] },
   { file: 'lane.yml', job: 'test', digest: '7d42522c2477650b2cc0ea51594f579c4786ade2213083f798bf53c352394496',
     calls: [{ name: 'Cargo test', run: 'node tools/run-rust-tests.mjs' }] }
