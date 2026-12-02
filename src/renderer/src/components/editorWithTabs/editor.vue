@@ -77,7 +77,7 @@
 
 <script setup>
 // FILE: src/renderer/src/components/editorWithTabs/editor.vue
-// VERSION: 1.38.0
+// VERSION: 1.38.1
 // START_MODULE_CONTRACT
 //   PURPOSE: Host the Muya WYSIWYG surface and coordinate document rendering, selection, scroll, preview, editor tools, and store/bus integration; the insert-table dialog's initial row-input focus is owned by handleDialogTableOpened — claimed immediately after the Element Plus focus trap's own container focus (the dialog's open-auto-focus → double-nextTick chain, with @opened as the guarded fallback) (C-TABLE-DIALOG-CREATION-VERIFICATION); with the C-LARGE-DOC-WAVE-A T-004 experimental toggle ON, plain document opens mount progressively (visible region first, tail in bounded slices).
 //   SCOPE: C-SURFACE-OWNERSHIP: the four surface answers — the read-only axis (preview || locked || mirror), the mirror axis, the split/source axis (followsStore/unified/sourceFocused) and the rendered-identity axis (renderedTabId/renderedDocumentOwner with the mismatch rule) — are owned in one place (START_BLOCK_SURFACE_OWNERSHIP; the save-authority axis stays in the OWNED_SAVE_SNAPSHOT registration), and every guard site consumes these owned answers instead of re-deriving them. C-SPLIT-SAVE-AUTHORITY: committed rich Split snapshots remain eligible with a retained Source preference, subject to pane focus, mirror, owner and IME guards. Unified split document history, focused-pane commands, per-surface caret/IME coordination and render-only synchronization; renderer-side Muya lifecycle and UI orchestration, including active/rendered document ownership, missed-activation recovery and invalidating tab block caches after a footnote grammar change; the C-LARGE-DOC-WAVE-A T-004 orchestration (progressive open-path branch for plain content loads only, scroll-driven prefetch ~3 viewports ahead, the reserved-space ag-tail-pending indication, marker-fed session counters, explicit-scroll gating while a tail is pending); does not own Markdown parsing rules or backend file persistence.
@@ -146,6 +146,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   2026-11-24 heading-jump alignment fix: a heading jump (scroll-to-header — outline rail, Go to Heading, anchor links, guide deep link, problems panel) lands its heading 60 px below the scroll container's top edge (HEADING_JUMP_OFFSET_Y, measured from the same edge as the C-19 scrollspy band, now the named TOC_ACTIVE_BAND_Y = 80). The jump used to land the heading at the viewport-absolute STANDAR_Y (320) — below the 80 px band — so the outline kept the PREVIOUS section current after a click. Search-highlight and cursor scrolls keep STANDAR_Y.
 //   2026-11-24 C-SURFACE-OWNERSHIP (v1.37.0): the four surface answers are
 //   owned in one place — the START_BLOCK_SURFACE_OWNERSHIP block defines
 //   the read-only computed, the mirror answer (isMirrorSurface), the
@@ -475,6 +476,14 @@ import '@/assets/themes/codemirror/one-dark.css'
 
 const { t } = useI18n()
 const STANDAR_Y = 320
+// C-19 scrollspy (emitActiveHeading): a heading is the current section
+// once its top is within TOC_ACTIVE_BAND_Y px of the scroll container's
+// top edge.
+const TOC_ACTIVE_BAND_Y = 80
+// scrollToHeader lands a jumped heading this far below the same edge. It
+// must stay strictly inside the activation band — with slack for scrollTop
+// snapping — or the outline keeps the previous section current after a jump.
+const HEADING_JUMP_OFFSET_Y = 60
 // C-FILE-POSITION-MEMORY (spec D-2): the position flush debounce window.
 const POSITION_FLUSH_DEBOUNCE_MS = 1500
 
@@ -2301,10 +2310,13 @@ const scrollToHighlight = () => {
 
 const scrollToHeader = (slug) => {
   if (!slug) return
-  return scrollToElement(`#${slug}`)
+  return scrollToElement(`#${slug}`, { offsetY: HEADING_JUMP_OFFSET_Y, fromContainerTop: true })
 }
 
-const scrollToElement = (selector) => {
+// `offsetY` is a viewport coordinate by default (search highlights keep
+// the upstream STANDAR_Y); `fromContainerTop` measures it from the scroll
+// container's top edge instead — the origin the C-19 scrollspy band uses.
+const scrollToElement = (selector, { offsetY = STANDAR_Y, fromContainerTop = false } = {}) => {
   // Scroll to search highlight word
   const { container } = editor.value
   let anchor
@@ -2316,8 +2328,9 @@ const scrollToElement = (selector) => {
   }
   if (anchor) {
     const { y } = anchor.getBoundingClientRect()
+    const origin = fromContainerTop ? container.getBoundingClientRect().top : 0
     const DURATION = 300
-    animatedScrollTo(container, container.scrollTop + y - STANDAR_Y, DURATION)
+    animatedScrollTo(container, container.scrollTop + y - origin - offsetY, DURATION)
   }
 }
 
@@ -3732,13 +3745,16 @@ const scheduleDocumentDiagnostics = (id, markdown) => {
 
 // START_BLOCK_TOC_ACTIVE_HEADING
 // Find the last heading whose top is at/above the viewport's upper
-// quarter and publish its slug for the TOC highlight (C-19).
+// quarter and publish its slug for the TOC highlight (C-19). The band is
+// measured from the scroll container's top edge, and scrollToHeader lands
+// a jumped heading inside it (HEADING_JUMP_OFFSET_Y) — so the section a
+// click jumps to is the one highlighted after the jump.
 const emitActiveHeading = () => {
   const container = editor.value?.container
   if (!container) return
   const headingEls = container.querySelectorAll('[data-head]')
   if (headingEls.length === 0) return
-  const threshold = container.getBoundingClientRect().top + 80
+  const threshold = container.getBoundingClientRect().top + TOC_ACTIVE_BAND_Y
   let active = null
   for (const el of headingEls) {
     if (el.getBoundingClientRect().top <= threshold) active = el
