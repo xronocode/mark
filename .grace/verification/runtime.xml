@@ -4220,8 +4220,10 @@
           help.rate only app-store macOS) + menu-consistency pins +
           e2e tests/e2e/whats-new.spec.ts (previous version in the
           shim prefs → sheet appears once with the four D-1 titles,
-          the also line and both footer links, Esc closes, reload does
-          not re-show; fresh install never shows; a 2.3.0 profile with
+          the also line and both footer links, each icon tile starting
+          at its item title's cap line (offset 5px +/- 1), Esc closes,
+          reload does not re-show; fresh install never shows; a 2.3.0
+          profile with
           an old migration marker + recentFolders and no lastSeenVersion
           shows the sheet once; «See everything new» routes the v2.3.1
           release URL through plugin:opener|open_url and keeps the
