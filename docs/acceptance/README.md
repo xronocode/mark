@@ -188,3 +188,4 @@ those require exact-candidate CI and a separately authorized two-platform handof
 | C-EXPORT-SINGLE-PAGE | repaired | — | pending |
 | C-DOC-POPOVER-EXPORT-HUB | repaired | — | pending |
 | C-TABLE-BAR-MENU-OVERLAP | repaired | — | pending |
+| FIX-025 | repaired | — | pending |

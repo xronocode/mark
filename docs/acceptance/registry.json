@@ -1660,6 +1660,24 @@
           "detail": "Implemented on PR #191 (merge 4dcde343): CSS-only fix (width: max-content + nowrap) with float-layer re-measure; e2e table-bar-menu 8/8 across chromium and webkit-tables pinning one line per item and width >= 150 everywhere (> 150 in ru, exactly 150 in en); red-first proof on the pre-fix ru geometry."
         }
       ]
+    },
+    {
+      "id": "FIX-025",
+      "summary": "Deleting a selection that spans blocks (an ATX heading and the list under it, with a table above) left the heading in place and moved the caret into the table: WebKit destroys the DOM selection on that native deletion, so the model was never updated and the next render restored stale text; a cross-block Cut away from the previous edit also left removed blocks in the DOM.",
+      "events": [
+        {
+          "state": "reported",
+          "date": "2026-12-01",
+          "actor": "owner",
+          "detail": "In-session report with three screenshots: an ATX heading with a bullet list under a table; selecting the heading and the list and pressing Backspace twice left the heading and moved the caret into the table above (table bar visible). Expected: the selected heading and list are deleted and the caret stays on the line where the heading was."
+        },
+        {
+          "state": "repaired",
+          "date": "2026-12-01",
+          "actor": "maintainer",
+          "detail": "C-FIX-025-NATIVE-CROSS-BLOCK-DELETE: inputHandler recovers a native cross-block deletion from the pre-input cursor when the DOM caret is unusable or outside the start block; inputHandler and cutHandler splice the DOM between the untouched neighbours of the removed range. Evidence: tests/renderer/muya/native-cross-block-delete.test.js 7/7 (six red before), tests/e2e/cross-block-delete.spec.ts 8/8 in Chromium and WebKit (four red before); grace lint current 0 errors."
+        }
+      ]
     }
   ]
 }
