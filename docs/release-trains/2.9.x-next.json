@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1.0.0",
   "trainId": "2.9.x-next",
-  "state": "Ready",
+  "state": "Released",
   "previousRelease": {
     "tag": "v2.8.2",
     "commit": "3b6d49e4e4a15452aced6cb25793446edf8d1c7e",
@@ -7649,6 +7649,12 @@
       "date": "2026-12-01",
       "actor": "agent (owner-directed release preparation)",
       "evidence": "Owner accepted the 2.9.0 dispatch candidate. Operator observations and scenarios accepted without repeat hands-on checks are recorded in the consolidated train ledger. CI, release/governance and release/readiness succeeded on the frozen payload. Publication approvals are separate."
+    },
+    {
+      "state": "Released",
+      "date": "2026-12-02",
+      "actor": "release-agent",
+      "evidence": "v2.9.0 was published as an immutable GitHub Release at 2026-12-02T03:21:40Z from the annotated tag at seal eaff6f17 on final owner approval. Promote run 46652117187 created the tag. Initial publication run 46658099564 stopped before creating a draft because its uploaded archive lacked release-assets.sha256. Recovery run 46801744055 restored the original inventory against its sealed digest, verified the 12 original signed release files and published them. The live updater serves 2.9.0 for darwin-aarch64 and windows-x86_64. Homebrew handoff opened xronocode/homebrew-mark#52 with signed DMG SHA-256 094adc85e4eceb628baae39ad82629bd25a4bb7f536a487fe1010dcf7e1cd493. The temporary recovery deployment branch rules were removed and tag-only policy was read back."
     }
   ]
 }
