@@ -62,10 +62,10 @@
 //            its ask.
 //
 // CHANGE_SUMMARY:
-//   - 2026-12-02 layout fix: each icon tile is centred on its item title
-//     (the tile centre sat 5.5px below the title's); title and text get
-//     explicit 20px leading instead of the inherited 1.6, and the glyph
-//     is optically centred in the tile. CSS only.
+//   - 2026-12-02 layout fix: each icon tile starts at its item title's
+//     cap line (the tile centre sat 5.5px below the title's); title and
+//     text get explicit 20px leading instead of the inherited 1.6, and
+//     the glyph is optically centred in the tile. CSS only.
 //   - 2026-10-17 C-53 T-001/R-1: the four 2.3.1 items now come from the
 //     D-1 content table; the sheet gained the one-line «Also» summary and
 //     the «See everything new» footer link that opens the GitHub release
@@ -221,6 +221,7 @@ onBeforeUnmount(() => {
   --news-icon-size: 34px;
   --news-title-line: 20px;
   --news-text-line: 20px;
+  --news-title-cap-inset: 5px;
   display: grid;
   gap: 12px;
   margin: 0;
@@ -239,7 +240,7 @@ onBeforeUnmount(() => {
   box-sizing: border-box;
   width: var(--news-icon-size);
   height: var(--news-icon-size);
-  margin-top: calc((var(--news-title-line) - var(--news-icon-size)) / 2);
+  margin-top: var(--news-title-cap-inset);
   padding-bottom: 2px;
   border-radius: 9px;
   background: var(--inputBgColor, rgba(0, 0, 0, 0.05));
