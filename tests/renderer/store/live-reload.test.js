@@ -1589,6 +1589,27 @@ describe('store/editor — M-032 live-reload', () => {
       expect(editor.tabs[0].markdown).toBe('# local')
     })
 
+    it.each(['savedMarkdown', 'savedFormat'])('retries confirmation when only %s changes', async field => {
+      __preferencesStub.liveReload = true
+      const tab = seedTab({ isSaved: false, markdown: '# local', savedMarkdown: '# saved' })
+      __ipcFsMock.read.mockResolvedValueOnce('# first external')
+      await editor.APPLY_FILE_CHANGE('change', { pathname: tab.pathname })
+
+      let finishRead
+      __ipcFsMock.read.mockImplementationOnce(() => new Promise(resolve => { finishRead = resolve }))
+      __ipcFsMock.read.mockResolvedValueOnce('# latest external')
+      const confirmed = tab.notifications[0].action(true)
+      await vi.advanceTimersByTimeAsync(150)
+
+      tab[field] = field === 'savedMarkdown' ? '# newer save' : { ...tab.savedFormat }
+      finishRead('# stale external')
+      await vi.advanceTimersByTimeAsync(150)
+      await confirmed
+
+      expect(__ipcFsMock.read).toHaveBeenCalledTimes(3)
+      expect(editor.tabs[0].markdown).toBe('# latest external')
+    })
+
     it('discards a confirmation read when a newer probe observed a revert', async () => {
       __preferencesStub.liveReload = true
       const tab = seedTab({ isSaved: false, markdown: '# local', savedMarkdown: '# saved' })

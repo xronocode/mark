@@ -3,7 +3,7 @@
 // START_MODULE_CONTRACT
 //   PURPOSE: Single owner of external-file-change reload admission, a shared 100ms settle + disk read with liveness revalidation, and the explicit replacement-state manifest plus synchronous commit boundary for editor tabs.
 //   SCOPE: Permission-aware admission (automatic clean-tab reloads skip equal text without replacement, snapshot or announcement; explicitly confirmed reloads replace even on equal text and snapshot only unequal content, and refuse to replace when the injected saved-serialization mirror shows the disk reverted to the saved view), one read/settle mechanism bound to a dispatch attempt (generation + exact live tab object + path) with disk confirmations checking a dialog token and reading against a settled file-event generation and saved checkpoint before committing (FIX-024), one replacement manifest built once over the injected getSingleFileState fresh state, and one commit stage recording the pre-reload snapshot, the opened snapshot, the eligible non-unified history surgery, the stale muya blocks drop, the mixed-line-ending notice, the contentReloaded stamp and the current-tab file-changed announcement. No stores, components, window, notification or i18n imports. Domain effects are injected; platform timers bound classification waits.
-//   DEPENDS: injected read/schedule/log/bus/isSamePath/buildSingleFileState/recordPreReloadSnapshot/recordOpenedSnapshot/notify/t/serializedSavedText and per-attempt dialog-token and getFileEventState hooks (wired once from store/editor.js; all bindings call-time).
+//   DEPENDS: documentFormat saved-checkpoint predicate; injected read/schedule/log/bus/isSamePath/buildSingleFileState/recordPreReloadSnapshot/recordOpenedSnapshot/notify/t/serializedSavedText and per-attempt dialog-token and getFileEventState hooks (wired once from store/editor.js; all bindings call-time).
 //   LINKS: .grace/changes/archive/C-EXTERNAL-RELOAD-OPERATION; C-FIX-024-SAVE-ECHO-SUPPRESSION; store/editor.js (thin adapters APPLY_FILE_CHANGE/loadChange); store/help.js getSingleFileState (injected builder); store/diffSnapshots.js recordSnapshot/recordOpenedSnapshot (injected recorders).
 //   ROLE: RUNTIME
 //   MAP_MODE: EXPORTS
@@ -20,14 +20,16 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - 2026-12-02 C-RELOAD-SAVED-CHECKPOINT: use the shared saved-checkpoint predicate for disk confirmation.
 //   - 2026-12-01 FIX-024 (C-FIX-024-SAVE-ECHO-SUPPRESSION): disk
 //     confirmation waits for the active classification, samples its event
 //     generation and saved checkpoint, and discards a read when either
 //     changes. Cap classification waits by count and timeout. A stable match
 //     with the saved view ends confirmation without a new dispatch.
 //   - 2026-11-21 C-DOCS-SYNC: C-EXTERNAL-RELOAD-OPERATION link repointed to .grace/changes/archive/ (the change archived); no behavior change.
-//   LAST_CHANGE: 1.0.0 - 2026-12-01 FIX-024 confirmation validates the event generation and saved checkpoint.
+//   LAST_CHANGE: 1.0.0 - 2026-12-02 Share the saved-checkpoint stability check.
 // END_CHANGE_SUMMARY
+import { captureSavedCheckpoint } from './documentFormat'
 
 // The admission policy in one boundary. `currentText` is the live
 // tab.markdown at admission time; `incomingText` is the ready
@@ -311,8 +313,7 @@ export function createExternalReloadController(deps) {
           return
         }
         reads += 1
-        const savedMarkdown = tab.savedMarkdown
-        const savedFormat = tab.savedFormat
+        const savedCheckpointIsCurrent = captureSavedCheckpoint(tab)
         const diskText = await readWithSettle({
           pathname: attempt.pathname,
           attempt: { ...attempt, isLive: () => isActionLive(actionToken) },
@@ -321,7 +322,7 @@ export function createExternalReloadController(deps) {
         if (!isActionLive(actionToken)) return
         const after = attempt.getFileEventState?.()
         if (after?.pending || after?.generation !== before?.generation ||
-          tab.savedMarkdown !== savedMarkdown || tab.savedFormat !== savedFormat) continue
+          !savedCheckpointIsCurrent(tab)) continue
         if (diskText === null) return
         if (tab.markdown !== confirmedMarkdown || (tab.contentRevision || 0) !== confirmedRevision) {
           store.APPLY_FILE_CHANGE(type, change)

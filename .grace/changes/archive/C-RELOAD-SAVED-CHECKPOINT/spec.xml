@@ -1,0 +1,26 @@
+<GraceChangeSpec graceVersion="4.0" status="applied">
+  <C-RELOAD-SAVED-CHECKPOINT>
+    <Summary>Share the saved-checkpoint stability rule used by watcher classification and confirmed external reload.</Summary>
+    <Problem>The two async disk-read routes in editor.js and externalReload.js independently capture and compare savedMarkdown and savedFormat. A change in the checkpoint definition can cause their decisions to diverge.</Problem>
+    <Goals><Goal>Give capture and comparison of the saved checkpoint one owner in the existing document-format logic. Use the same rule on both routes.</Goal></Goals>
+    <Constraints>
+      <Constraint>Preserve the pre-read capture and post-read comparison of both savedMarkdown and the savedFormat reference.</Constraint>
+      <Constraint>Keep route-specific liveness, event generation, dialog tokens, timers, retry bounds, I/O failure outcomes and autosave ownership at their existing boundaries.</Constraint>
+    </Constraints>
+    <NonGoals><NonGoal>Watcher backend changes, replacement policy changes, a new reload state machine, and a general editor-store split.</NonGoal></NonGoals>
+    <AcceptanceCriteria>
+      <Criterion>Both reads use one checkpoint definition. Neither caller independently compares the checkpoint fields.</Criterion>
+      <Criterion>Text-only or format-only saved checkpoint drift invalidates the in-flight read on both routes. Superseded, unlinked, closed and renamed attempts retain their current outcomes.</Criterion>
+      <Criterion>Own-save echoes, genuine external edits, stable confirmation reads, dirty buffers, deferred autosave and the automatic clean route keep their existing observable behavior.</Criterion>
+    </AcceptanceCriteria>
+    <AffectedAreas><M-032 /></AffectedAreas>
+    <VerificationIntent>
+      <ExpectedCommand>npm test -- tests/renderer/store/live-reload.test.js tests/renderer/store/live-reload-snapshots.test.js tests/renderer/util/external-reload.test.js tests/renderer/util/document-format.test.js</ExpectedCommand>
+      <ExpectedEvidence>Focused baseline and final results, existing FIX-024 race coverage, a before/after record of checkpoint ownership, and current, target and final GRACE evidence at the corresponding lifecycle stages.</ExpectedEvidence>
+    </VerificationIntent>
+    <Approval>
+      <ApprovedBy>Repository owner, 2026-12-02, Mark 2.9.1 readiness directive.</ApprovedBy>
+      <ApprovalScope>Implement the agreed saved-checkpoint refactoring and verify behavioral equivalence in a separate PR.</ApprovalScope>
+    </Approval>
+  </C-RELOAD-SAVED-CHECKPOINT>
+</GraceChangeSpec>
