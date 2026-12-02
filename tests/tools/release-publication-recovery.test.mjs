@@ -76,3 +76,11 @@ it('binds the original evidence and requires owner approval before publish', () 
   expect(workflow.jobs.publish.steps[1].run).toContain('sha256sum -c publication.sha256')
   expect(workflow.jobs['publish-cask']).toMatchObject({ needs: ['verify', 'publish'], environment: 'release-cask' })
 })
+
+it('reuses the tagged publisher’s draft and read-back checks', () => {
+  const recovery = parse(readFileSync(resolve('.github/workflows/recover-release-2.9.0.yml'), 'utf8'))
+  const normal = parse(readFileSync(resolve('.github/workflows/release.yml'), 'utf8'))
+  const normalPublisher = normal.jobs.publish.steps.slice(2).map(({ name, run }) => ({ name, run }))
+  const recoveryPublisher = recovery.jobs.publish.steps.slice(2).map(({ name, run }) => ({ name, run }))
+  expect(recoveryPublisher).toEqual(normalPublisher)
+})
