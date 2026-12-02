@@ -77,7 +77,7 @@
 
 <script setup>
 // FILE: src/renderer/src/components/editorWithTabs/editor.vue
-// VERSION: 1.37.0
+// VERSION: 1.38.0
 // START_MODULE_CONTRACT
 //   PURPOSE: Host the Muya WYSIWYG surface and coordinate document rendering, selection, scroll, preview, editor tools, and store/bus integration; the insert-table dialog's initial row-input focus is owned by handleDialogTableOpened — claimed immediately after the Element Plus focus trap's own container focus (the dialog's open-auto-focus → double-nextTick chain, with @opened as the guarded fallback) (C-TABLE-DIALOG-CREATION-VERIFICATION); with the C-LARGE-DOC-WAVE-A T-004 experimental toggle ON, plain document opens mount progressively (visible region first, tail in bounded slices).
 //   SCOPE: C-SURFACE-OWNERSHIP: the four surface answers — the read-only axis (preview || locked || mirror), the mirror axis, the split/source axis (followsStore/unified/sourceFocused) and the rendered-identity axis (renderedTabId/renderedDocumentOwner with the mismatch rule) — are owned in one place (START_BLOCK_SURFACE_OWNERSHIP; the save-authority axis stays in the OWNED_SAVE_SNAPSHOT registration), and every guard site consumes these owned answers instead of re-deriving them. C-SPLIT-SAVE-AUTHORITY: committed rich Split snapshots remain eligible with a retained Source preference, subject to pane focus, mirror, owner and IME guards. Unified split document history, focused-pane commands, per-surface caret/IME coordination and render-only synchronization; renderer-side Muya lifecycle and UI orchestration, including active/rendered document ownership, missed-activation recovery and invalidating tab block caches after a footnote grammar change; the C-LARGE-DOC-WAVE-A T-004 orchestration (progressive open-path branch for plain content loads only, scroll-driven prefetch ~3 viewports ahead, the reserved-space ag-tail-pending indication, marker-fed session counters, explicit-scroll gating while a tail is pending); does not own Markdown parsing rules or backend file persistence.
@@ -89,6 +89,7 @@
 //
 // START_MODULE_MAP
 //   START_BLOCK_SURFACE_OWNERSHIP - the single definition owner of the four surface answers (read-only, mirror, split/source, rendered identity); every guard site consumes these owned answers, the save-authority axis staying consumed verbatim from the OWNED_SAVE_SNAPSHOT registration.
+//   editor - shallowRef holding the Muya instance; no template, computed or watch source reads the engine's internals, so the engine never runs through a reactive Proxy.
 //   setMarkdownToEditor - Loads only the selected document; equal store text may skip rendering only when Muya already belongs to that tab; with the experimental toggle ON a plain load (no cursor) routes through muya.progressiveMount.
 //   renderedTabId - Identity of the successfully rendered Muya buffer, independent of active-tab selection.
 //   handleFileChange - Restores only the active tab's document, cursor, history and scroll; tracks the owner of successfully rendered content; plain content loads (no cursor/blocks/muyaIndexCursor — T-003's marker-counted set) route through muya.progressiveMount when the experimental toggle is ON; all restores stay byte-identical legacy.
@@ -164,6 +165,11 @@
 //   ext targeting zone START_BLOCK_EXT_TEXT_OPS stays byte-identical. The
 //   one live-document closure delta of this change lives in the store
 //   file's own CHANGE_SUMMARY entry (editor.js).
+//   2026-11-23 tab-switch render cost (v1.38.0): the Muya instance is held in a
+//   shallowRef. The deep ref handed Muya a reactive Proxy as `this`, so
+//   every editor.value call — a tab switch renders the whole document —
+//   ran through Proxy traps (the sourceCode.vue CodeMirror precedent).
+//   Behavior is unchanged: nothing reactive reads the engine's internals.
 //   2026-11-23 C-EXPORT-DOCUMENT-PIN: handleExport captures one immutable export pin at entry (after flushSplit, before the first consent card) — documentOwner identity, contentRevision, pathname/documentDir, pinned filename plus first-heading fallback, and for a titled document a baseline SHA-256 over the on-disk bytes (crypto.subtle.digest over the ipcFs.readBinary binary bridge — keeping the C-SELF-CONTAINED-HTML-EXPORT no-UTF-8-read invoke-log pin intact; no new dependency, no new IPC); verifyExportPin re-checks the rendered surface identity plus the live tab token/revision after every await that can observe a document change in all four branches (pdf/print pin before their single render and verify before mt_export_pdf/mt_print_webview while still never running either consent gate — the stricter refusal inside their narrower windows is the accepted Goal-4 trade-off); the embed directory and the requestScopeConsent card's {dir} are re-sourced per export from exportPin.documentDir (the two live currentFile re-reads are gone); the dispatches carry the additive optional exportPin; a mismatch raises exactly one localized editor.export.pinMismatch notice plus the count-only [export][pin][BLOCK_EXPORT_PIN_MISMATCH class=identity] marker with no EXPORT dispatch, no embed pass and no gate re-run against another document. Residual (documented 2026-11-23, closed 2026-11-26 complexity f-002): content committed to the muya model but not yet synced into tab.markdown can no longer render into the artifact silently — the pin freezes the model snapshot (modelMarkdown) and verifyExportPin re-compares the live model against it.
 //   2026-11-22 C-EXT-EDIT-PROOF: every request-tagged ext mutation answers
 //   one ack/nack verdict through the additive renderer-to-backend Tauri
@@ -361,7 +367,7 @@
 // END_CHANGE_SUMMARY
 
 import { createCompositionFence, translateAndClamp, preserveSourceSyntax } from '@/util/splitDualEdit'
-import { ref, reactive, watch, onMounted, onBeforeUnmount, nextTick, computed } from 'vue'
+import { ref, shallowRef, reactive, watch, onMounted, onBeforeUnmount, nextTick, computed } from 'vue'
 import log from 'electron-log'
 import Muya from 'muya/lib'
 // C-LARGE-DOC-WAVE-A T-004: the T-003 content-free open-path marker names,
@@ -564,7 +570,10 @@ const { showSideBar, sideBarWidth } = storeToRefs(layoutStore)
 // Component state
 const defaultFontFamily = DEFAULT_EDITOR_FONT_FAMILY
 const selectionChange = ref(null)
-const editor = ref(null)
+// shallowRef: a deep ref would hand Muya a reactive Proxy as `this`, so
+// every editor.value call (a tab switch renders the whole document) would
+// run through Proxy traps. Nothing reactive reads the engine's internals.
+const editor = shallowRef(null)
 const isShowClose = ref(false)
 const dialogTableVisible = ref(false)
 const tableChecker = reactive({
