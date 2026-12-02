@@ -1,0 +1,73 @@
+<GraceChangePlan graceVersion="4.0" status="approved">
+  <C-RELEASE-PUBLICATION-RECOVERY>
+    <IntentSummary>Recover v2.9.0 from the existing immutable signed artifact with one approved main-based workflow and fix future tag-triggered handoffs.</IntentSummary>
+    <BaselineAssertions>
+      <MustExist><Value>M-046</Value></MustExist>
+      <MustContain>
+        <File>.github/workflows/release.yml</File>
+        <Text>sha256sum release-body.md release-assets.sha256 release-assets/*</Text>
+      </MustContain>
+    </BaselineAssertions>
+    <TargetAssertions>
+      <MustVerify><Module>M-046</Module></MustVerify>
+      <MustContain>
+        <File>.github/workflows/release.yml</File>
+        <Text>/tmp/release-assets.sha256</Text>
+      </MustContain>
+      <MustContain>
+        <File>.github/workflows/recover-release-2.9.0.yml</File>
+        <Text>15496101769</Text>
+      </MustContain>
+      <MustPassCommand><Command>npm run release:governance</Command></MustPassCommand>
+    </TargetAssertions>
+    <DurableScope>
+      <GraphAnchors><M-046 /></GraphAnchors>
+      <VerificationAnchors><V-M-046 /></VerificationAnchors>
+    </DurableScope>
+    <ObservedWriteScope>
+      <File>.github/workflows/release.yml</File>
+      <File>.github/workflows/recover-release-2.9.0.yml</File>
+      <File>.github/release-governance.json</File>
+      <File>tools/release-publication.mjs</File>
+      <File>tests/tools/draft-asset-inventory.test.mjs</File>
+      <File>tests/tools/release-publication-recovery.test.mjs</File>
+      <File>.grace/graph/features.xml</File>
+      <File>.grace/verification/features.xml</File>
+      <File>docs/release-trains/2.9.x-next.json</File>
+      <File>docs/release-trains/2.9.x-next.md</File>
+    </ObservedWriteScope>
+    <ImplementationPlan>
+      <T-001>
+        <Title>Include the sealed inventory in future publication archives</Title>
+        <DependsOn></DependsOn>
+        <AcceptanceCriteria><Criterion>The upload step transports the inventory beside the body. The archive handoff test detects omitted sealed files.</Criterion></AcceptanceCriteria>
+        <Verification><Command>npx vitest run tests/tools/draft-asset-inventory.test.mjs</Command></Verification>
+      </T-001>
+      <T-002>
+        <Title>Recover and verify the exact 2.9.0 publication input</Title>
+        <DependsOn></DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>A read-only preflight binds repository, original run, artifact ID, annotated tag, seal and archived digest set. It reconstructs only the missing inventory and verifies all bytes before authorization.</Criterion>
+          <Criterion>Fixtures reject wrong identity, missing or extra files, and byte drift. The workflow takes no arbitrary release or artifact inputs.</Criterion>
+        </AcceptanceCriteria>
+        <Verification><Command>npx vitest run tests/tools/release-publication-recovery.test.mjs</Command></Verification>
+      </T-002>
+      <T-003>
+        <Title>Gate the recovery publisher and cask handoff</Title>
+        <DependsOn>T-002</DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>Recovery re-verifies the sealed handoff, uses the same draft-first asset and read-back guarantees, and waits for the release Environment reviewer before remote mutation.</Criterion>
+          <Criterion>The owner-controlled environment branch rules admit main only during recovery. Apply the reviewed branch policy, read it back, and remove the temporary authorization after the recovery run. Preserve tag-only signing.</Criterion>
+          <Criterion>Homebrew uses the verified original signed DMG digest and remains gated on GitHub Release and updater read-back.</Criterion>
+        </AcceptanceCriteria>
+        <Verification><Command>npm run release:governance</Command></Verification>
+      </T-003>
+      <T-004>
+        <Title>Run the reviewed recovery and record channel outcomes</Title>
+        <DependsOn>T-001, T-003</DependsOn>
+        <AcceptanceCriteria><Criterion>After hosted checks and a fresh owner release approval, the existing v2.9.0 tag is published from the verified archive. Read back the GitHub Release, updater feed, cask status and environment branch rules. Record the initial failure and recovery append-only.</Criterion></AcceptanceCriteria>
+        <Verification><Command>gh release view v2.9.0 --repo xronocode/mark --json isDraft,isPrerelease,assets</Command></Verification>
+      </T-004>
+    </ImplementationPlan>
+  </C-RELEASE-PUBLICATION-RECOVERY>
+</GraceChangePlan>
