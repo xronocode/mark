@@ -3385,10 +3385,18 @@
               <Value>
                 editorWithTabs/editor.vue scrollspy (C-19): debounced off
                 muya scroll, publishes toc-active-heading with the slug of
-                the last heading above a fixed 80px band from the viewport top
-                (document-end edge pins the final heading); consumed by the
-                C-40 T-003 outline rail&apos;s current-section highlight
-                (formerly the retired sideBar/toc.vue scoped-slot tree)
+                the last heading above a fixed 80px band from the viewport
+                top (the scroll container&apos;s top edge, TOC_ACTIVE_BAND_Y;
+                document-end edge pins the final heading);
+                scrollToHeader lands a jumped heading 60px inside that
+                band, measured from the same edge
+                (HEADING_JUMP_OFFSET_Y), so the section a jump targets is
+                the one highlighted after it (2026-11-24 heading-jump
+                alignment fix: the upstream 320px viewport offset landed
+                below the band and kept the previous section current);
+                consumed by the C-40 T-003 outline rail&apos;s
+                current-section highlight (formerly the retired
+                sideBar/toc.vue scoped-slot tree)
               </Value>
             </Attribute>
           </LegacyAttributes>

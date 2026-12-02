@@ -3831,10 +3831,23 @@
           first heading), rendered since C-40 T-003 through the «On this
           page» outline rail (.outline-rail-item--current; exactly one
           item at a time; formerly the sidebar TOC tree's scoped slot).
-          Unit-pinned in tests/renderer/commands/heading-search.test.js;
-          visually pinned in tests/e2e/heading-navigation.spec.ts
+          Every heading jump lands its heading inside that band (60 px
+          below the scroll container's top edge), so the jumped section
+          is the highlighted one — the 2026-11-24 heading-jump alignment
+          fix (the jump used to land the heading at the upstream 320 px
+          viewport offset, below the band, leaving the previous section
+          current).
+          Unit-pinned in tests/renderer/commands/heading-search.test.js
+          and tests/renderer/components/editor-coverage.test.js ('heading
+          jump lands inside the scrollspy activation band': the real jump
+          plus the real scroll listener on one geometry, worst-case
+          scrollTop snapping; the 320 px landing control keeps the
+          previous section current); visually pinned in
+          tests/e2e/heading-navigation.spec.ts
           (highlight follows Alpha → Beta → Top through the rail; jump
-          lands the heading in view).
+          lands the heading in view) and tests/e2e/outline-rail.spec.ts
+          (a rail click makes the clicked item current and the jumped
+          heading lands inside the band).
         </Scenario>
         <Scenario>
           scenario-32: Link-path autocomplete (C-20): typing inside a
@@ -4488,7 +4501,10 @@
           marker tick on the rule line, and follows the C-19 scrollspy
           while scrolling (exactly one current item; a viewport inside an
           unlisted h4–h6 highlights its nearest listed ancestor); a click
-          smooth-jumps through the shared scroll-to-header path. Gates:
+          smooth-jumps through the shared scroll-to-header path and lands
+          the clicked heading inside the C-19 scrollspy band, so the
+          clicked item becomes current (2026-11-24 heading-jump alignment
+          fix). Gates:
           shown only with the persisted outlineRailVisible preference on
           (default on; View › Outline check item, id view.outline with no
           accelerator, toggles + persists via mt_prefs_set), a plain
@@ -4508,7 +4524,9 @@
           sidebar retirement) + tests/renderer/components/sideBar/toc.test.js
           (source-level retirement) + cargo test view_menu_outline_item
           (m009); visually pinned in tests/e2e/outline-rail.spec.ts
-          (chromium + webkit: rail lists headings and jumps, current item
+          (chromium + webkit: rail lists headings and jumps, a click
+          makes the clicked item current with the jumped heading inside
+          the scrollspy band, current item
           follows scroll, hidden below 1000 px / with the sidebar when it
           does not fit, hidden in source/split/diff, view.outline toggle
           persists, short documents) and tests/e2e/toc-sidebar-navigation.spec.ts
