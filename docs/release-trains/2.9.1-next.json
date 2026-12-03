@@ -1,0 +1,297 @@
+{
+  "schemaVersion": "1.0.0",
+  "trainId": "2.9.1-next",
+  "state": "Collecting",
+  "computedVersion": "2.9.1",
+  "previousRelease": {
+    "tag": "v2.9.0",
+    "commit": "eaff6f1736d3cdbfca2d56389e7c05c61b5d4312",
+    "bootstrapSha": "eaff6f1736d3cdbfca2d56389e7c05c61b5d4312",
+    "tree": "59f515136103d44a18fdf52cd536b9305e172b43"
+  },
+  "payloadSha": null,
+  "sealSha": null,
+  "items": {
+    "userFacing": [
+      {
+        "id": "FIX-027",
+        "summary": "Align each What's New title with the top of its icon tile and tighten its text spacing.",
+        "state": "queued",
+        "commits": [
+          "608690fc715aff592c8f35958e67f21998aa2d3b"
+        ],
+        "pullRequest": {
+          "number": 402,
+          "headSha": "2d0a10bb397d6cb4fa99b7534706ee6878975a3b",
+          "mergeSha": "608690fc715aff592c8f35958e67f21998aa2d3b",
+          "checksEvidence": "https://github.com/xronocode/mark/pull/402/checks"
+        },
+        "acceptance": {
+          "status": "pending"
+        },
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "npm run test:coverage; npm run build; GRACE current lint; Chromium whats-new.spec.ts",
+              "result": "7025 tests passed across 464 files and coverage thresholds passed. Build passed, GRACE reported zero errors, and all four Chromium scenarios passed.",
+              "date": "2026-12-02",
+              "build": "2d0a10bb397d6cb4fa99b7534706ee6878975a3b",
+              "evidence": "https://github.com/xronocode/mark/pull/402/checks"
+            },
+            {
+              "command": "GitHub Actions required checks",
+              "result": "All four required checks passed, including the renderer and backend matrix and macOS Playwright.",
+              "date": "2026-12-02",
+              "build": "2d0a10bb397d6cb4fa99b7534706ee6878975a3b",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/46855250637"
+            }
+          ],
+          "manual": [],
+          "intentionallyUnverified": [
+            {
+              "section": "manual",
+              "scenario": "Visual alignment, wrapping and the release-details link on the 2.9.1 train build",
+              "reason": "Reserved for acceptance on the identified train build."
+            }
+          ]
+        }
+      },
+      {
+        "id": "FIX-025",
+        "summary": "Keep the document and caret in sync when deleting or cutting across blocks.",
+        "state": "queued",
+        "commits": [
+          "e13fd5ea6b9470d76f9d7be32e39fb43ed7528d7"
+        ],
+        "pullRequest": {
+          "number": 403,
+          "headSha": "d803c790f01560b8540a389d4ac827ba55709c32",
+          "mergeSha": "e13fd5ea6b9470d76f9d7be32e39fb43ed7528d7",
+          "checksEvidence": "https://github.com/xronocode/mark/actions/runs/46875147372"
+        },
+        "acceptance": {
+          "status": "pending"
+        },
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "npm run test:coverage; npm run build; WebKit cross-block-delete.spec.ts",
+              "result": "7032 tests passed and coverage thresholds passed. Build passed and all four WebKit cross-block deletion scenarios passed.",
+              "date": "2026-12-02",
+              "build": "d803c790f01560b8540a389d4ac827ba55709c32",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/46875147372"
+            },
+            {
+              "command": "GitHub Actions required checks",
+              "result": "All four required checks passed before integration.",
+              "date": "2026-12-02",
+              "build": "d803c790f01560b8540a389d4ac827ba55709c32",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/46875147372"
+            }
+          ],
+          "manual": [],
+          "intentionallyUnverified": [
+            {
+              "section": "manual",
+              "scenario": "Cross-block Backspace, Delete and Cut in the native editor, including headed lists below a table.",
+              "reason": "Reserved for acceptance on the identified train build."
+            }
+          ]
+        }
+      },
+      {
+        "id": "FIX-028",
+        "summary": "Reduce rendering work when switching to long documents.",
+        "state": "queued",
+        "commits": [
+          "4ee3e27b13f60759e4eb028b69cea392a37866f9"
+        ],
+        "pullRequest": {
+          "number": 404,
+          "headSha": "df18fe7eb2771db111a3ea84be38435db6284fc3",
+          "mergeSha": "4ee3e27b13f60759e4eb028b69cea392a37866f9",
+          "checksEvidence": "https://github.com/xronocode/mark/actions/runs/46883112509"
+        },
+        "acceptance": {
+          "status": "pending"
+        },
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "Focused render-key and editor suites; npm run test:coverage; npm run build",
+              "result": "237 focused tests and 7040 full-suite tests passed. Coverage thresholds and renderer build passed.",
+              "date": "2026-12-02",
+              "build": "df18fe7eb2771db111a3ea84be38435db6284fc3",
+              "evidence": "https://github.com/xronocode/mark/pull/404/checks"
+            },
+            {
+              "command": "GitHub Actions required checks",
+              "result": "All four required checks passed before integration.",
+              "date": "2026-12-02",
+              "build": "df18fe7eb2771db111a3ea84be38435db6284fc3",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/46883112509"
+            }
+          ],
+          "manual": [],
+          "intentionallyUnverified": [
+            {
+              "section": "manual",
+              "scenario": "Switch repeatedly between a long document containing callouts and another tab.",
+              "reason": "Reserved for acceptance on the identified train build."
+            }
+          ]
+        }
+      },
+      {
+        "id": "FIX-026",
+        "summary": "Highlight the selected outline heading after jumping to it.",
+        "state": "queued",
+        "commits": [
+          "307cdb681b33a61fa5ecdc849569c320b6667af6"
+        ],
+        "pullRequest": {
+          "number": 405,
+          "headSha": "98510e3a0505c66c535e3b7c9b67fac22351c4a7",
+          "mergeSha": "307cdb681b33a61fa5ecdc849569c320b6667af6",
+          "checksEvidence": "https://github.com/xronocode/mark/actions/runs/46891718130"
+        },
+        "acceptance": {
+          "status": "pending"
+        },
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "Renderer tests with coverage; Chromium outline-rail.spec.ts; GitHub required checks",
+              "result": "7042 tests passed with coverage thresholds, all eight Chromium outline scenarios passed and all four required checks passed.",
+              "date": "2026-12-02",
+              "build": "98510e3a0505c66c535e3b7c9b67fac22351c4a7",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/46891718130"
+            }
+          ],
+          "manual": [],
+          "intentionallyUnverified": [
+            {
+              "section": "manual",
+              "scenario": "Jump from the outline to headings in a long document and verify the active highlight.",
+              "reason": "Reserved for acceptance on the identified train build."
+            }
+          ]
+        }
+      }
+    ],
+    "operational": [
+      {
+        "id": "C-RELEASE-PUBLICATION-RECOVERY",
+        "summary": "Recover the sealed 2.9.0 publication bundle.",
+        "state": "queued",
+        "commits": [
+          "51b93f4b0473a3f0eef8fd3746bf1f680c0b429a"
+        ]
+      },
+      {
+        "id": "OPS-2.9.0-CLOSEOUT",
+        "summary": "Record the published 2.9.0 release.",
+        "state": "queued",
+        "commits": [
+          "4040ea206224f0dd41c016debba294895a0d65e3"
+        ]
+      },
+      {
+        "id": "C-ACCEPTANCE-CI-PROVENANCE",
+        "summary": "Restore historical acceptance source objects in renderer CI.",
+        "state": "queued",
+        "commits": [
+          "4e8cdf8376fcb4dbb5d463c05fb5b4c2995b50b9"
+        ]
+      }
+    ],
+    "notPresent": []
+  },
+  "commitAccounting": {
+    "fromExclusive": "eaff6f1736d3cdbfca2d56389e7c05c61b5d4312",
+    "throughInclusive": null,
+    "entries": [
+      {
+        "sha": "51b93f4b0473a3f0eef8fd3746bf1f680c0b429a",
+        "classification": "operational",
+        "itemIds": [
+          "C-RELEASE-PUBLICATION-RECOVERY"
+        ]
+      },
+      {
+        "sha": "4040ea206224f0dd41c016debba294895a0d65e3",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-2.9.0-CLOSEOUT"
+        ]
+      },
+      {
+        "sha": "4e8cdf8376fcb4dbb5d463c05fb5b4c2995b50b9",
+        "classification": "operational",
+        "itemIds": [
+          "C-ACCEPTANCE-CI-PROVENANCE"
+        ]
+      },
+      {
+        "sha": "608690fc715aff592c8f35958e67f21998aa2d3b",
+        "classification": "user-facing",
+        "itemIds": [
+          "FIX-027"
+        ]
+      },
+      {
+        "sha": "e13fd5ea6b9470d76f9d7be32e39fb43ed7528d7",
+        "classification": "user-facing",
+        "itemIds": [
+          "FIX-025"
+        ]
+      },
+      {
+        "sha": "4ee3e27b13f60759e4eb028b69cea392a37866f9",
+        "classification": "user-facing",
+        "itemIds": [
+          "FIX-028"
+        ]
+      },
+      {
+        "sha": "307cdb681b33a61fa5ecdc849569c320b6667af6",
+        "classification": "user-facing",
+        "itemIds": [
+          "FIX-026"
+        ]
+      }
+    ]
+  },
+  "requiredChecks": [
+    {
+      "name": "status check",
+      "app": "GitHub Actions",
+      "status": "pending",
+      "sha": null
+    },
+    {
+      "name": "release/governance",
+      "app": "GitHub Actions",
+      "status": "pending",
+      "sha": null
+    },
+    {
+      "name": "release/readiness",
+      "app": "GitHub Actions",
+      "status": "pending",
+      "sha": null
+    }
+  ],
+  "materials": {
+    "status": "pending"
+  },
+  "releaseAuthorization": null,
+  "transitions": [
+    {
+      "state": "Collecting",
+      "date": "2026-12-02",
+      "actor": "xronocode",
+      "evidence": "Open a successor train for the accepted scope of the urgent What’s New fix. PR #402 passed required checks and merged. Owner acceptance on the train build is pending."
+    }
+  ]
+}
