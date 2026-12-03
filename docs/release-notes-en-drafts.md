@@ -6,6 +6,17 @@ cosign and updater block below it stays unchanged. After publication, prepend
 the section to the live release as described in the
 [release procedure](release-process.md#5-release-notes).
 
+## v2.9.1
+
+```markdown
+## What's new
+
+- What's New titles align with their icons, and item descriptions use less vertical space.
+- Backspace, Delete and Cut keep the caret in place when a selection spans several blocks.
+- Mark does less rendering work when you switch to a long document, including one with callouts.
+- The outline highlights the heading you selected after scrolling to it.
+```
+
 ## v2.9.0
 
 ```markdown

@@ -6,6 +6,15 @@ All notable changes to Mark. The format follows [Keep a Changelog](https://keepa
 
 <!-- #region releases -->
 
+## [2.9.1] - 2026-12-03
+
+### Fixed
+
+- What's New titles align with their icons, and item descriptions use less vertical space.
+- Backspace, Delete and Cut keep the caret in place when a selection spans several blocks.
+- Mark does less rendering work when you switch to a long document, including one with callouts.
+- The outline highlights the heading you selected after scrolling to it.
+
 ## [2.9.0] - 2026-11-29
 
 Export to Word, page width as a per-document setting, one-step update rollback,

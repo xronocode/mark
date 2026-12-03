@@ -38,6 +38,13 @@ Download `Mark_<version>_x64-setup.exe` from [the latest release](https://github
 
 The App Store build and the Homebrew/download build are the same editor with a few differences. See [Two editions, same editor](#two-editions-same-editor).
 
+## What's new in 2.9.1
+
+- What's New titles align with their icons, and item descriptions use less vertical space.
+- Backspace, Delete and Cut keep the caret in place when a selection spans several blocks.
+- Mark does less rendering work when you switch to a long document, including one with callouts.
+- The outline highlights the heading you selected after scrolling to it.
+
 ## What's new in 2.9.0
 
 - **Export to Word.** File › Export to Word writes real `.docx` files — Word
@@ -71,16 +78,7 @@ What's New opens the release's section of the
 [changelog](https://mark.xronocode.com/changelog) on the Mark website, which
 now lists every release again.
 
-## What's new in 2.8.1
-
-- **Fixed PDF export on macOS** — exporting to PDF no longer crashes the app
-  (a day-one bug in the print call) and writes your document to disk; a new
-  automated audit now checks every macOS print call against the live system
-  APIs.
-
-Earlier releases — several folders in one window, cloud folders as roots,
-honest sessions, self-contained HTML export, the native Windows title bar —
-are in [CHANGELOG.md](CHANGELOG.md).
+Earlier releases are in [CHANGELOG.md](CHANGELOG.md).
 
 ## Why Mark
 

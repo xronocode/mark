@@ -33,6 +33,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   LAST_CHANGE: 2026-12-03 release 2.9.1 preparation: four verified fixes.
 //   LAST_CHANGE: v1.8.0 - 2026-11-22 release 2.9.0 draft: the sheet shows
 //   the four 2.9.0 items (Word export, the titlebar page-width button and
 //   honest table modes, titlebar mode chips, one-step rollback) and the
@@ -85,6 +86,28 @@ export const WHATS_NEW_MAX_ITEMS = 4
 // ◐ theme, ✳ new types, ⤓ lighter. Text lives in the locale tables
 // under whatsNew.v2_4_0.* so each language ships its own copy.
 export const WHATS_NEW_CONTENT = {
+  '2.9.1': [
+    {
+      icon: '☰',
+      titleKey: 'whatsNew.v2_9_1.sheet.title',
+      textKey: 'whatsNew.v2_9_1.sheet.text'
+    },
+    {
+      icon: '⌫',
+      titleKey: 'whatsNew.v2_9_1.delete.title',
+      textKey: 'whatsNew.v2_9_1.delete.text'
+    },
+    {
+      icon: '◫',
+      titleKey: 'whatsNew.v2_9_1.tabs.title',
+      textKey: 'whatsNew.v2_9_1.tabs.text'
+    },
+    {
+      icon: '↳',
+      titleKey: 'whatsNew.v2_9_1.outline.title',
+      textKey: 'whatsNew.v2_9_1.outline.text'
+    }
+  ],
   '2.9.0': [
     {
       icon: '⎘',
@@ -245,6 +268,7 @@ export const WHATS_NEW_ALSO_KEY = 'whatsNew.also'
 export const WHATS_NEW_SEE_EVERYTHING_KEY = 'whatsNew.seeEverything'
 export const WHATS_NEW_CHANGELOG_URL = 'https://mark.xronocode.com/changelog'
 export const WHATS_NEW_RELEASE_DATES = {
+  '2.9.1': '2026-12-03',
   '2.9.0': '2026-11-29',
   '2.8.2': '2026-10-24',
   '2.8.1': '2026-10-23',
