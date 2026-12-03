@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1.0.0",
   "trainId": "2.9.1-next",
-  "state": "Collecting",
+  "state": "Preparing",
   "computedVersion": "2.9.1",
   "previousRelease": {
     "tag": "v2.9.0",
@@ -283,7 +283,19 @@
     }
   ],
   "materials": {
-    "status": "pending"
+    "status": "ready",
+    "readme": "README.md",
+    "changelog": "CHANGELOG.md",
+    "releaseNotes": "docs/release-notes-en-drafts.md",
+    "whatsNew": "src/renderer/src/whatsNew/data.js",
+    "localeCount": 10,
+    "itemIds": [
+      "FIX-027",
+      "FIX-025",
+      "FIX-028",
+      "FIX-026"
+    ],
+    "screenshotManifest": "docs/assets/readme/2.9.1.manifest.json"
   },
   "releaseAuthorization": null,
   "transitions": [
@@ -292,6 +304,12 @@
       "date": "2026-12-02",
       "actor": "xronocode",
       "evidence": "Open a successor train for the accepted scope of the urgent What’s New fix. PR #402 passed required checks and merged. Owner acceptance on the train build is pending."
+    },
+    {
+      "state": "Preparing",
+      "date": "2026-12-03",
+      "actor": "release-normalize",
+      "evidence": "Preparation set 2.9.1; no tag or publication was created."
     }
   ]
 }

@@ -1074,7 +1074,7 @@
   },
   "whatsNew": {
     "title": "Was ist neu",
-    "also": "Außerdem: Autospeichern, GitHub-Themes, Benachrichtigungszentrum, Dateien merken die Position, Windows-Korrekturen.",
+    "also": "Korrekturen für Bearbeitung und Navigation.",
     "seeEverything": "Alle Neuigkeiten ansehen",
     "eyebrow": "Mark {version}",
     "v2_4_0": {
@@ -1233,6 +1233,24 @@
       "rollback": {
         "title": "Rückgang in einem Schritt",
         "text": "Updates über Marks integrierten Updater halten einen Snapshot; Roll Back stellt ihn her."
+      }
+    },
+    "v2_9_1": {
+      "sheet": {
+        "title": "Was ist neu?",
+        "text": "Titel und Symbole sind bündig ausgerichtet. Die Zeilen stehen enger."
+      },
+      "delete": {
+        "title": "Blockübergreifend löschen",
+        "text": "Beim Löschen und Ausschneiden über Blöcke hinweg bleibt der Cursor an Ort und Stelle."
+      },
+      "tabs": {
+        "title": "Schnellerer Tabwechsel",
+        "text": "Lange Dokumente benötigen beim Tabwechsel weniger Renderarbeit."
+      },
+      "outline": {
+        "title": "Aktive Überschrift",
+        "text": "Die Gliederung markiert die Überschrift, zu der du springst."
       }
     }
   },

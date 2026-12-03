@@ -1085,7 +1085,7 @@
   },
   "whatsNew": {
     "title": "What's new",
-    "also": "Also: autosave on by default, GitHub themes, one notice center, files that remember your place, Windows fixes.",
+    "also": "Editing and navigation fixes.",
     "seeEverything": "See everything new",
     "eyebrow": "Mark {version}",
     "v2_4_0": {
@@ -1244,6 +1244,24 @@
       "rollback": {
         "title": "One-step rollback",
         "text": "Updates from the built-in updater keep a snapshot; Roll Back in Help restores it."
+      }
+    },
+    "v2_9_1": {
+      "sheet": {
+        "title": "Tidier What’s New",
+        "text": "Titles align with their icons, with tighter spacing between lines."
+      },
+      "delete": {
+        "title": "Delete across blocks",
+        "text": "Backspace, Delete and Cut keep the caret in place across several blocks."
+      },
+      "tabs": {
+        "title": "Faster tab switching",
+        "text": "Switching to a long document takes less rendering work."
+      },
+      "outline": {
+        "title": "Outline follows your jump",
+        "text": "The outline highlights the heading you jumped to."
       }
     }
   },
