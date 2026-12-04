@@ -34,6 +34,8 @@ import { useEditorStore } from '@/store/editor'
 import { useLayoutStore } from '@/store/layout'
 import { usePinnedStore } from '@/store/pinned'
 import Tabs from '@/components/editorWithTabs/tabs.vue'
+import dragula from 'dragula'
+import bus from '@/bus'
 
 vi.mock('@/bus', () => ({
   default: { on: vi.fn(), off: vi.fn(), emit: vi.fn() }
@@ -44,11 +46,21 @@ vi.mock('dom-autoscroller', () => ({
 }))
 
 vi.mock('dragula', () => ({
-  default: vi.fn(() => ({
-    on: vi.fn().mockReturnThis(),
-    destroy: vi.fn(),
-    dragging: false
-  }))
+  default: vi.fn(() => {
+    const handlers = new Map()
+    return {
+      on(event, handler) {
+        handlers.set(event, handler)
+        return this
+      },
+      emit(event, ...args) {
+        handlers.get(event)(...args)
+      },
+      cancel: vi.fn(() => handlers.get('dragend')()),
+      destroy: vi.fn(),
+      dragging: false
+    }
+  })
 }))
 
 vi.mock('@/contextMenu/tabs', () => ({
@@ -100,14 +112,14 @@ const makeTabs = () =>
     isSaved: true
   }))
 
-const seedAndMount = async ({ currentFileIndex = 0, initialScrollLeft = 0 } = {}) => {
+const seedAndMount = async ({ currentFileIndex = 0, initialScrollLeft = 0, attachTo } = {}) => {
   const pinia = setupTestPinia()
   const editorStore = useEditorStore()
   const strip = makeTabs()
   editorStore.tabs = strip
   editorStore.currentFile = strip[currentFileIndex]
 
-  const wrapper = shallowMount(Tabs, { global: { plugins: [pinia, i18n] } })
+  const wrapper = shallowMount(Tabs, { attachTo, global: { plugins: [pinia, i18n] } })
 
   const container = wrapper.find('.scrollable-tabs').element
   stubElement(container, { clientWidth: 250, scrollLeft: initialScrollLeft })
@@ -117,6 +129,108 @@ const seedAndMount = async ({ currentFileIndex = 0, initialScrollLeft = 0 } = {}
 
   return { wrapper, editorStore, layoutStore: useLayoutStore(), container, strip }
 }
+
+describe('tab drag reorder', () => {
+  const tabIds = (editorStore) => editorStore.displayedTabs.map(({ id }) => id)
+
+  it('commits a drop at the end of the same group and preserves the active tab', async () => {
+    const { wrapper, editorStore } = await seedAndMount({ currentFileIndex: 1 })
+    try {
+      const group = wrapper.get('.tabs-container').element
+      const dragged = wrapper.get('[data-id="tab-2"]').element
+      const drake = dragula.mock.results.at(-1).value
+      const { accepts } = dragula.mock.calls.at(-1)[1]
+      drake.emit('drag', dragged)
+      expect(accepts(dragged, group, group, null)).toBe(true)
+
+      group.append(dragged)
+      drake.emit('drop', dragged, group, group, null)
+      drake.emit('dragend', dragged)
+      await nextTick()
+
+      expect(tabIds(editorStore)).toEqual(['tab-1', 'tab-3', 'tab-4', 'tab-5', 'tab-2'])
+      expect(wrapper.findAll('li').map((tab) => tab.attributes('data-id'))).toEqual(tabIds(editorStore))
+      expect(wrapper.get('[aria-current="true"]').attributes('data-id')).toBe('tab-2')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('refuses a cross-group drop and cancels when the accepted destination becomes pinned', async () => {
+    const { wrapper, editorStore } = await seedAndMount()
+    try {
+      const pins = usePinnedStore()
+      pins.pinnedFiles = ['/tmp/file1.md']
+      await nextTick()
+      const group = wrapper.get('.tabs-container').element
+      const pinned = wrapper.get('[data-id="tab-1"]').element
+      const dragged = wrapper.get('[data-id="tab-2"]').element
+      const destination = wrapper.get('[data-id="tab-4"]').element
+      const drake = dragula.mock.results.at(-1).value
+      const { accepts } = dragula.mock.calls.at(-1)[1]
+
+      drake.emit('drag', dragged)
+      expect(accepts(dragged, group, group, pinned)).toBe(false)
+      expect(accepts(dragged, group, group, destination)).toBe(true)
+      pins.pinnedFiles.push('/tmp/file4.md')
+      expect(drake.cancel).toHaveBeenCalledExactlyOnceWith(true)
+
+      drake.emit('drop', dragged, group, group, destination)
+      expect(editorStore.tabs.map(({ id }) => id)).toEqual(['tab-1', 'tab-2', 'tab-3', 'tab-4', 'tab-5'])
+      expect(tabIds(editorStore)).toEqual(['tab-1', 'tab-4', 'tab-2', 'tab-3', 'tab-5'])
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('returns focus to the editor when the focused dragged tab disappears', async () => {
+    const { wrapper, editorStore } = await seedAndMount({ currentFileIndex: 1, attachTo: document.body })
+    try {
+      const dragged = wrapper.get('[data-id="tab-2"]').element
+      const drake = dragula.mock.results.at(-1).value
+      bus.emit.mockClear()
+      dragged.focus()
+      expect(document.activeElement).toBe(dragged)
+
+      drake.emit('drag', dragged)
+      editorStore.tabs.splice(1, 1)
+      await nextTick()
+
+      expect(drake.cancel).toHaveBeenCalledExactlyOnceWith(true)
+      expect(wrapper.find('[data-id="tab-2"]').exists()).toBe(false)
+      expect(bus.emit).toHaveBeenCalledWith('mt::open-documents-editor-fallback')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it.each([
+    { state: 'temporarily loses focus', movesFocus: false },
+    { state: 'hands focus to another control', movesFocus: true }
+  ])('settles a surviving drag when its tab $state', async ({ movesFocus }) => {
+    const outside = document.createElement('button')
+    document.body.append(outside)
+    const { wrapper } = await seedAndMount({ currentFileIndex: 1, attachTo: document.body })
+    try {
+      const dragged = wrapper.get('[data-id="tab-2"]').element
+      const drake = dragula.mock.results.at(-1).value
+      stubElement(dragged, { getClientRects: () => [dragged.getBoundingClientRect()] })
+      bus.emit.mockClear()
+      dragged.focus()
+      drake.emit('drag', dragged)
+      if (movesFocus) outside.focus()
+      else dragged.blur()
+      drake.emit('dragend', dragged)
+      await nextTick()
+
+      expect(document.activeElement).toBe(movesFocus ? outside : dragged)
+      expect(bus.emit).not.toHaveBeenCalledWith('mt::open-documents-editor-fallback')
+    } finally {
+      wrapper.unmount()
+      outside.remove()
+    }
+  })
+})
 
 describe('computeActiveTabScroll (pure geometry)', () => {
   it('returns null when the tab is already fully visible', () => {
