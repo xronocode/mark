@@ -944,6 +944,41 @@ mod tests {
     }
 
     #[test]
+    fn pin_intent_preserves_legacy_bytes_on_no_op_and_canonicalizes_on_move() {
+        let dir = TempDir::new().unwrap();
+        let file = dir.path().join("preferences.json");
+        let prefs = PrefsState::from_path(file.clone());
+        prefs.set(KEY_PINNED_FILES.into(), json!([
+            "/a.md", "", "/b.md", "/a.md", "bad\0.md", 42, "/c.md",
+        ])).unwrap();
+        let legacy = std::fs::read(&file).unwrap();
+
+        for intent in [
+            PinIntent::Set { path: "".into(), pinned: true },
+            PinIntent::Set { path: "bad\0.md".into(), pinned: true },
+            PinIntent::Set { path: "/missing.md".into(), pinned: false },
+            PinIntent::Move {
+                path: "/a.md".into(), destination: "/a.md".into(), position: PinPosition::After,
+            },
+            PinIntent::Move {
+                path: "/missing.md".into(), destination: "/b.md".into(), position: PinPosition::Before,
+            },
+            PinIntent::Move {
+                path: "/a.md".into(), destination: "/b.md".into(), position: PinPosition::Before,
+            },
+        ] {
+            assert!(!prefs.update_many(pin_edit(intent)).unwrap());
+        }
+        assert_eq!(std::fs::read(&file).unwrap(), legacy);
+
+        assert!(prefs.update_many(pin_edit(PinIntent::Move {
+            path: "/c.md".into(), destination: "/a.md".into(), position: PinPosition::Before,
+        })).unwrap());
+        assert_eq!(PrefsState::from_path(file).get(KEY_PINNED_FILES),
+            Some(json!(["/c.md", "/a.md", "/b.md"])));
+    }
+
+    #[test]
     fn pin_failed_write_keeps_the_committed_order_for_the_next_writer() {
         let dir = TempDir::new().unwrap();
         let file = dir.path().join("preferences.json");
