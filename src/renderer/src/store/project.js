@@ -853,6 +853,7 @@ export const useProjectStore = defineStore('project', {
 
     // The shared add+walk flow behind ADD_PROJECT-triggering surfaces.
     async _openFolderAdd(pathname, origin) {
+      if (useEditorStore().documentWindowClosing) return
       const before = this.projectTrees.length
       this.ADD_PROJECT(pathname)
       if (this.projectTrees.length > before) {
@@ -874,6 +875,7 @@ export const useProjectStore = defineStore('project', {
      * no-op with a NOOP_NOT_FOUND marker.
      */
     async CLOSE_PROJECT(rootPathname) {
+      if (useEditorStore().documentWindowClosing) return
       const canonical = canonicalizePath(rootPathname)
       const idx = this.projectTrees.findIndex((r) => r.pathname === canonical)
       if (idx < 0) {

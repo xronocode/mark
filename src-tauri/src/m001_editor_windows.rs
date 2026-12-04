@@ -14,6 +14,7 @@
 //   EditorTarget::label - Native label for an explicitly addressed event.
 //   EditorWindows::register_primary_session - Reserve the initial editor with its saved identity.
 //   EditorWindows::session_identity - Resolve the caller’s stable session ID and focus order.
+//   EditorWindows::session_writer_identity - Resolve a live writer before its Quit freeze.
 //   EditorWindows::seed_focus_order - Keep later focus ordering above persisted generations.
 //   EditorWindows::record_focus - Update the most recent native window focus.
 //   EditorWindows::reserve_editor - Reserve a fresh label for a secondary editor.
@@ -57,7 +58,11 @@
 //   EditorWindows::adopted_owner - Resolve the current editor for a canonical open document.
 //   EditorWindows::begin_window_close - Issue one close request for a live editor lifetime.
 //   EditorWindows::settle_window_close - Consume the exact close acknowledgement or cancellation.
-//   EditorWindows::has_multiple_editors - Report whether Quit has more than one native participant.
+//   EditorWindows::quit_participants - Capture every available native editor for app Quit.
+//   EditorWindows::freeze_quit_editor - Stop new mutations after one editor approves Quit.
+//   EditorWindows::commit_quit - Validate all frozen editors through the final profile update.
+//   EditorWindows::unfreeze_quit - Release native mutation reservations on a cancelled Quit.
+//   EditorWindows::unfreeze_editor - Release one editor after a failed individual Close.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
 //   LAST_CHANGE: Add a lifecycle registry for C-EDITOR-MULTIWINDOW T-001.
@@ -148,11 +153,18 @@ struct SaveSelection {
     path: Option<PathBuf>,
 }
 
+struct MutationReservation {
+    editor: EditorTarget,
+    paths: Vec<PathBuf>,
+}
+
 #[derive(Default)]
 struct NativeEditors {
     windows: HashMap<String, EditorRegistration>,
     documents: HashMap<PathBuf, DocumentClaim>,
-    mutations: HashMap<u128, Vec<PathBuf>>,
+    mutations: HashMap<u128, MutationReservation>,
+    quit_frozen: std::collections::HashSet<EditorTarget>,
+    quit_sealed: bool,
     save_selections: HashMap<(EditorTarget, String), SaveSelection>,
 }
 
@@ -193,7 +205,7 @@ impl PathMutation<'_> {
             }
             return Err("MT_DOCUMENT_DESTINATION_OWNED");
         }
-        if !state.mutations.get(&self.nonce).is_some_and(|paths| paths.iter().any(|path| path == target)) {
+        if !state.mutations.get(&self.nonce).is_some_and(|reservation| reservation.paths.iter().any(|path| path == target)) {
             return Err("MT_DOCUMENT_INVALID_PATH");
         }
         let ticket = OpenTicket(rand::random());
@@ -250,6 +262,15 @@ impl EditorWindows {
             .map(|entry| (entry.session_id, entry.focus_order))
     }
 
+    pub(crate) fn session_writer_identity(&self, target: &EditorTarget) -> Option<(u128, u64)> {
+        let state = self.lock();
+        if state.quit_sealed || state.quit_frozen.contains(target) {
+            return None;
+        }
+        state.windows.get(target.label()).filter(|entry| entry.target == *target)
+            .map(|entry| (entry.session_id, entry.focus_order))
+    }
+
     pub(crate) fn seed_focus_order(&self, focus_order: u64) {
         self.focus_sequence.fetch_max(focus_order, Ordering::Relaxed);
     }
@@ -273,6 +294,9 @@ impl EditorWindows {
         };
         let session_id = restored_session.unwrap_or_else(rand::random);
         let mut state = self.lock();
+        if state.quit_sealed || !state.quit_frozen.is_empty() {
+            return None;
+        }
         let entries = &mut state.windows;
         if entries.contains_key(label)
             || entries.values().any(|entry| entry.session_id == session_id)
@@ -348,8 +372,66 @@ impl EditorWindows {
             .map(|entry| entry.target.clone())
     }
 
-    pub(crate) fn has_multiple_editors(&self) -> bool {
-        self.lock().windows.len() > 1
+    pub(crate) fn quit_participants(&self) -> Option<Vec<EditorTarget>> {
+        let state = self.lock();
+        if state.quit_sealed || state.windows.values().any(|editor| {
+            !*editor.ready.borrow() || editor.closing.as_ref().is_some_and(|request| request.expires > std::time::Instant::now())
+        }) {
+            return None;
+        }
+        let mut editors: Vec<_> = state.windows.values().collect();
+        editors.sort_by_key(|editor| (std::cmp::Reverse(editor.focus_order), editor.target.label()));
+        Some(editors.into_iter().map(|editor| editor.target.clone()).collect())
+    }
+
+    pub(crate) fn freeze_quit_editor(&self, editor: &EditorTarget) -> bool {
+        let mut state = self.lock();
+        if !Self::current(&state, editor) || state.quit_sealed
+            || state.windows.get(editor.label()).is_some_and(|entry| {
+                entry.closing.as_ref().is_some_and(|request| request.expires > std::time::Instant::now())
+            })
+            || state.mutations.values().any(|reservation| reservation.editor == *editor)
+            || state.documents.values().any(|claim| claim.editor == *editor && claim.adoption != Adoption::Adopted)
+        {
+            return false;
+        }
+        state.quit_frozen.insert(editor.clone())
+    }
+
+    pub(crate) fn unfreeze_editor(&self, editor: &EditorTarget) {
+        self.lock().quit_frozen.remove(editor);
+    }
+
+    pub(crate) fn unfreeze_quit(&self) {
+        let mut state = self.lock();
+        state.quit_frozen.clear();
+        state.quit_sealed = false;
+    }
+
+    pub(crate) fn commit_quit(
+        &self,
+        participants: &[EditorTarget],
+        persist: impl FnOnce(Vec<(u128, u64)>) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let mut state = self.lock();
+        if state.quit_sealed
+            || state.windows.len() != participants.len()
+            || state.quit_frozen.len() != participants.len()
+            || participants.iter().any(|editor| !Self::current(&state, editor) || !state.quit_frozen.contains(editor))
+        {
+            return Err("MT_EDITOR_QUIT_STALE".into());
+        }
+        state.quit_sealed = true;
+        let identities = participants.iter().enumerate().map(|(index, editor)| {
+            let entry = &state.windows[editor.label()];
+            // The native Quit prompts may have raised windows since the capture.
+            (entry.session_id, (participants.len() - index) as u64)
+        }).collect();
+        let result = persist(identities);
+        if result.is_err() {
+            state.quit_sealed = false;
+        }
+        result
     }
 
     pub(crate) fn target_for_session(&self, id: u128) -> Option<EditorTarget> {
@@ -372,6 +454,9 @@ impl EditorWindows {
 
     pub(crate) fn begin_window_close(&self, target: &EditorTarget) -> Option<String> {
         let mut state = self.lock();
+        if state.quit_sealed || state.quit_frozen.contains(target) {
+            return None;
+        }
         let editor = state.windows.get_mut(target.label()).filter(|editor| {
             editor.target == *target && *editor.ready.borrow()
         })?;
@@ -424,6 +509,7 @@ impl EditorWindows {
                 false
             });
             state.save_selections.retain(|(editor, _), _| editor != target);
+            state.quit_frozen.remove(target);
         }
         external
     }
@@ -455,18 +541,24 @@ impl EditorWindows {
         if !Self::current(&state, target) {
             return Err("MT_EDITOR_UNAVAILABLE");
         }
+        if state.quit_sealed || state.quit_frozen.contains(target) {
+            return Err("MT_EDITOR_QUIT_FROZEN");
+        }
         if !canonical.is_absolute() {
             return Err("MT_DOCUMENT_INVALID_PATH");
         }
         if state
             .mutations
             .values()
-            .flatten()
+            .flat_map(|reservation| &reservation.paths)
             .any(|path| overlaps(path, &canonical))
         {
             return Err("MT_DOCUMENT_PATH_BUSY");
         }
         if let Some(claim) = state.documents.get(&canonical) {
+            if state.quit_frozen.contains(&claim.editor) {
+                return Err("MT_EDITOR_QUIT_FROZEN");
+            }
             return Ok(if claim.adoption == Adoption::Adopted {
                 OpenAdmission::Focus(claim.editor.clone())
             } else {
@@ -570,6 +662,9 @@ impl EditorWindows {
 
     fn remove_claim(&self, editor: &EditorTarget, ticket: OpenTicket, stage: Adoption) -> bool {
         let mut state = self.lock();
+        if stage == Adoption::Adopted && state.quit_frozen.contains(editor) {
+            return false;
+        }
         let count = state.documents.len();
         state.documents.retain(|_, claim| {
             claim.ticket != ticket || claim.editor != *editor || claim.adoption != stage
@@ -598,7 +693,7 @@ impl EditorWindows {
         request: &str,
     ) -> bool {
         let mut state = self.lock();
-        if !Self::current(&state, editor) {
+        if !Self::current(&state, editor) || state.quit_frozen.contains(editor) {
             return false;
         }
         state.save_selections.insert(
@@ -715,6 +810,9 @@ impl EditorWindows {
         if !Self::current(&state, editor) {
             return Err("MT_EDITOR_UNAVAILABLE");
         }
+        if state.quit_sealed || state.quit_frozen.contains(editor) {
+            return Err("MT_EDITOR_QUIT_FROZEN");
+        }
         if paths.iter().any(|path| !path.is_absolute()) {
             return Err("MT_DOCUMENT_INVALID_PATH");
         }
@@ -728,7 +826,7 @@ impl EditorWindows {
         if state
             .mutations
             .values()
-            .flatten()
+            .flat_map(|reservation| &reservation.paths)
             .any(|path| paths.iter().any(|candidate| overlaps(path, candidate)))
         {
             return Err("MT_DOCUMENT_PATH_BUSY");
@@ -736,7 +834,10 @@ impl EditorWindows {
         let nonce = rand::random();
         state
             .mutations
-            .insert(nonce, paths.iter().map(|path| path.to_path_buf()).collect());
+            .insert(nonce, MutationReservation {
+                editor: editor.clone(),
+                paths: paths.iter().map(|path| path.to_path_buf()).collect(),
+            });
         Ok(PathMutation {
             editors: self,
             nonce,
@@ -790,6 +891,7 @@ pub(crate) fn track_window(window: &WebviewWindow, target: EditorTarget) {
                     app.state::<crate::m058_window_effects::WindowEffectsState>()
                         .remove(target.label());
                     let mut retry = windows.remove(&target);
+                    app.state::<crate::m001_save_close::AppQuit>().editor_destroyed();
                     retry.extend(app.state::<crate::PendingOpens>().remove_target(&target));
                     app.state::<crate::m013b::SearchRegistry>()
                         .cancel_owner(&target);

@@ -248,6 +248,12 @@ const setupIpcListenersImpl = async () => {
       if (event?.payload) editorStore.APPLY_BOOTSTRAP_EDITOR(event.payload)
     }, editorDestination),
     ...(isEditor ? [
+      listen('mt::prepare-app-quit', (event) => {
+        void editorStore.PREPARE_APP_QUIT(event?.payload?.request)
+      }, editorDestination),
+      listen('mt::cancel-app-quit', (event) => {
+        editorStore.CANCEL_APP_QUIT(event?.payload?.request)
+      }, editorDestination),
       listen('mt::restore-editor-folders', async (event) => {
         const { token, folders } = event?.payload || {}
         if (typeof token !== 'string' || !Array.isArray(folders)) return

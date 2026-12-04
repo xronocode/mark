@@ -376,15 +376,8 @@ pub fn mt_walk_project(
 /// fires `WindowEvent::CloseRequested` for every window before
 /// `app.exit()` returns.
 #[tauri::command]
-pub async fn mt_app_quit(app: tauri::AppHandle) -> Result<(), String> {
-    if app.state::<crate::m001_editor_windows::EditorWindows>().has_multiple_editors() {
-        return Err("MT_EDITOR_QUIT_COORDINATION_REQUIRED".into());
-    }
-    safe_eprintln!("[m_app][quit][BLOCK_REQUESTED]");
-    let state = tauri::Manager::state::<crate::PendingOpens>(&app);
-    state.quit_approved.store(true, std::sync::atomic::Ordering::SeqCst);
-    app.exit(0);
-    Ok(())
+pub async fn mt_app_quit(app: tauri::AppHandle) -> Result<bool, String> {
+    crate::m001_save_close::run_application_quit(app).await
 }
 
 /// Unwatch the requesting editor's subscriptions for a closed root.

@@ -136,11 +136,11 @@ describe('bootstrap-ipc / setupIpcListeners', () => {
     // and matches the Wave-1 idiom.
   })
 
-  it('registers all 15 listeners and logs the BLOCK_ALL_LISTENERS marker', async () => {
+  it('registers all 17 listeners and logs the BLOCK_ALL_LISTENERS marker', async () => {
     const { setupIpcListeners, handlers } = await freshBootstrap()
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
     await setupIpcListeners()
-    expect(handlers.size).toBe(15)
+    expect(handlers.size).toBe(17)
     const channels = Array.from(handlers.keys()).sort()
     expect(channels).toEqual(
       [
@@ -154,6 +154,8 @@ describe('bootstrap-ipc / setupIpcListeners', () => {
         'mt::bootstrap-editor',
         'mt::open-new-tab',
         'mt::restore-editor-folders',
+        'mt::prepare-app-quit',
+        'mt::cancel-app-quit',
         'mt::open-file-failed',
         'mt::activate-owned-document',
         'mt::force-close-tabs-by-id',

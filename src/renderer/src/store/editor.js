@@ -58,6 +58,7 @@ const formatErrorKeys = Object.freeze({
   MT_ENC_UNKNOWN: 'unknown', MT_ENC_UNSUPPORTED: 'unsupported', MT_ENC_INVALID_POLICY: 'invalidPolicy',
   MT_ENC_UNREPRESENTABLE: 'unrepresentable', MT_ENC_MIXED_EOL: 'mixed'
 })
+const appQuitPreparations = new WeakMap()
 const documentCoordinators = new WeakMap()
 const autoSaveTimers = new Map()
 const fileWatchDisposers = new Map()
@@ -573,7 +574,7 @@ export const useEditorStore = defineStore('editor', {
             filenames: snapshots.map(s => s.sourcePath || s.filename)
           }),
           notify: (outcome, request) => this._notifyDocumentOperation(outcome, request),
-          prepareCommit: request => ['quit','window-close'].includes(request.kind)
+          prepareCommit: request => !request.appQuit && ['quit','window-close'].includes(request.kind)
             ? this._boundedSessionCommit()
             : Promise.all(request.owners.map(owner => {
               const tab=this.tabs.find(t=>t.id===owner.id && t.documentToken===owner.documentToken)
@@ -665,7 +666,58 @@ export const useEditorStore = defineStore('editor', {
     // tabs were dropped silently (owner acceptance probe 2026-10-22:
     // instant exit, zero lifecycle markers).
     QUIT_APP() {
+      if (this.nativeSessionRole) {
+        return invokeDocumentCommand('mt_app_quit').catch(error => {
+          console.warn('[EditorStore][appQuit][BLOCK_QUIT_FAILED]', error)
+          const request = { kind: 'quit', owners: this.tabs.map(documentOwner) }
+          this._notifyDocumentOperation({ status: 'failed', reason: 'operation-failed' }, request)
+        })
+      }
       return this.REQUEST_DOCUMENT_OPERATION({kind:'quit',commit:() => this._commitDocumentWindow('mt_app_quit')})
+    },
+
+    async PREPARE_APP_QUIT(request) {
+      if (typeof request !== 'string' || appQuitPreparations.has(this)) return
+      const preparation = { request, locks: [] }
+      appQuitPreparations.set(this, preparation)
+      let prepared = false
+      try {
+        const outcome = await this.REQUEST_DOCUMENT_OPERATION({
+          kind: 'quit',
+          appQuit: true,
+          isCurrent: () => appQuitPreparations.get(this) === preparation,
+          commit: async (_owners, { decision } = {}) => {
+            if (appQuitPreparations.get(this) !== preparation || this._opensInFlight > 0) {
+              throw new Error('App Quit was cancelled or document opens are pending')
+            }
+            this.documentWindowClosing = true
+            preparation.locks = this.tabs.map(tab => ({ tab, locked: tab.locked }))
+            preparation.locks.forEach(({ tab }) => { tab.locked = true })
+            const snapshot = this._sessionSnapshot()
+            if (decision === 'discard') {
+              snapshot.formats = snapshot.formats.filter(format => !format.dirty)
+            }
+            prepared = await invokeDocumentCommand('mt_respond_editor_quit', { request, snapshot })
+            if (!prepared) throw new Error('App Quit approval was refused')
+          }
+        })
+        if (outcome?.status !== 'completed') prepared = false
+      } finally {
+        if (!prepared && appQuitPreparations.get(this) === preparation) {
+          this.CANCEL_APP_QUIT(request)
+          await invokeDocumentCommand('mt_respond_editor_quit', { request, snapshot: null }).catch(error => {
+            console.warn('[EditorStore][appQuit][BLOCK_QUIT_RESPONSE_FAILED]', error)
+          })
+        }
+      }
+    },
+
+    CANCEL_APP_QUIT(request) {
+      const preparation = appQuitPreparations.get(this)
+      if (!preparation || preparation.request !== request) return
+      appQuitPreparations.delete(this)
+      this.documentWindowClosing = false
+      preparation.locks.forEach(({ tab, locked }) => { tab.locked = locked })
     },
 
     async _commitDocumentWindow(command, args) {

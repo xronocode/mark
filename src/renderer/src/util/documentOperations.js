@@ -146,13 +146,14 @@ export const createDocumentOperations = deps => {
       const savingOnly = request.kind === 'save-all'
       let decision = 'save'
       if (!savingOnly && dirty.length) decision = request.decision || await deps.confirm({kind:request.kind,snapshots:dirty})
-      if (decision === 'cancel') return result('cancelled',owners,'cancelled',context)
+      if (decision === 'cancel' || request.isCurrent?.() === false) return result('cancelled',owners,'cancelled',context)
       if (!['save','discard'].includes(decision)) return result('failed',owners,'invalid-decision',context)
       if (request.confirmedSnapshots && decision === 'discard') {
         for(const s of request.confirmedSnapshots) proof.set(key(s),s)
       }
       if (decision === 'save') {
         for (const owner of owners) {
+          if (request.isCurrent?.() === false) return result('cancelled',owners,'cancelled',context)
           const current = capture(owner)
           if (current.status!=='ready') return result('blocked',owners,current.status,context)
           // Recapture after dialogs: previously clean tabs may have acquired text.
@@ -164,6 +165,7 @@ export const createDocumentOperations = deps => {
         }
       }
       if (!savingOnly) await deps.prepareCommit?.(context)
+      if (request.isCurrent?.() === false) return result('cancelled',owners,'cancelled',context)
       if (deps.inspectComposition(owners).composingOwners.length) return result('blocked',owners,'composing',context)
       for (const owner of owners) {
         const current=capture(owner)
@@ -180,7 +182,7 @@ export const createDocumentOperations = deps => {
       }
       if (!savingOnly) {
         // No await between final snapshots and the owned synchronous commit.
-        const committed=request.commit?.(owners)
+        const committed = request.appQuit ? request.commit?.(owners, { decision }) : request.commit?.(owners)
         if(committed && typeof committed.then==='function') await committed
       }
       return {status:'completed',affectedOwners:owners}

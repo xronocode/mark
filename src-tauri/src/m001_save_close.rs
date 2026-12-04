@@ -36,6 +36,12 @@
 //   wire_close_handler - Intercept native close requests for renderer approval.
 //   request_window_close - Deliver a correlated close request to the owning editor.
 //   mt_cancel_window_close - Release a cancelled or blocked close request.
+//   AppQuit - Coordinate one app Quit across the exact live editor set.
+//   AppQuit::is_active - Report preparation or finalization before starting another close.
+//   AppQuit::editor_destroyed - Abort reversible Quit when a participating editor disappears.
+//   AppQuit::defer_external_open - Cancel reversible Quit and retain accepted external input for later delivery.
+//   run_application_quit - Collect approved dispositions, durably commit the session and exit.
+//   mt_respond_editor_quit - Accept the private request from one current participant.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
 //   - C-EDITOR-MULTIWINDOW T-003: parent Save As to the requesting editor and bind the chosen path to its request.
@@ -541,11 +547,23 @@ pub async fn mt_close_window(
     if !editors.settle_window_close(&target, &request) {
         return Err("MT_EDITOR_CLOSE_STALE".into());
     }
-    if window.label() == "main" {
-        advance_to_destroy(&sm_state);
+    if !editors.freeze_quit_editor(&target) {
+        return Err("MT_EDITOR_CLOSE_BUSY".into());
     }
-    safe_eprintln!("[m001][save_close][BLOCK_DESTROY_WINDOW label={}]", window.label());
-    window.destroy().map_err(|error| error.to_string())
+    let result = (|| {
+        let sessions = window.state::<crate::m001_editor_sessions::EditorSessions>();
+        let prefs = window.state::<crate::m005_prefs::PrefsState>();
+        sessions.remove_closed_editor(&prefs, &editors, &target)?;
+        if window.label() == "main" {
+            advance_to_destroy(&sm_state);
+        }
+        safe_eprintln!("[m001][save_close][BLOCK_DESTROY_WINDOW label={}]", window.label());
+        window.destroy().map_err(|error| error.to_string())
+    })();
+    if result.is_err() {
+        editors.unfreeze_editor(&target);
+    }
+    result
 }
 
 #[tauri::command]
@@ -555,6 +573,173 @@ pub(crate) fn mt_cancel_window_close(
     editors: State<'_, EditorWindows>,
 ) -> bool {
     editors.ready_target(window.label()).is_some_and(|target| editors.settle_window_close(&target, &request))
+}
+
+#[derive(Default)]
+pub(crate) struct AppQuit {
+    active: Mutex<Option<QuitAttempt>>,
+}
+
+type QuitResponse = Option<crate::m001_editor_sessions::EditorSessionSnapshot>;
+
+struct QuitAttempt {
+    token: String,
+    cancelled: tokio::sync::watch::Sender<bool>,
+    expected: Option<(EditorTarget, tokio::sync::oneshot::Sender<QuitResponse>)>,
+    deferred: Vec<crate::LaunchOpen>,
+    sealed: bool,
+}
+
+impl AppQuit {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<QuitAttempt>> {
+        self.active.lock().unwrap_or_else(|error| error.into_inner())
+    }
+
+    pub(crate) fn is_active(&self) -> bool {
+        self.lock().is_some()
+    }
+
+    fn begin(&self) -> Option<(String, tokio::sync::watch::Receiver<bool>)> {
+        let mut active = self.lock();
+        if active.is_some() {
+            return None;
+        }
+        let (cancelled, receiver) = tokio::sync::watch::channel(false);
+        let token = format!("{:032x}", rand::random::<u128>());
+        *active = Some(QuitAttempt {
+            token: token.clone(), cancelled, expected: None, deferred: Vec::new(), sealed: false,
+        });
+        Some((token, receiver))
+    }
+
+    fn expect_editor(&self, token: &str, editor: EditorTarget) -> Option<tokio::sync::oneshot::Receiver<QuitResponse>> {
+        let mut active = self.lock();
+        let attempt = active.as_mut().filter(|attempt| {
+            attempt.token == token && !*attempt.cancelled.borrow() && attempt.expected.is_none()
+        })?;
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        attempt.expected = Some((editor, sender));
+        Some(receiver)
+    }
+
+    fn respond(&self, windows: &EditorWindows, editor: &EditorTarget, token: &str, snapshot: QuitResponse) -> bool {
+        let mut active = self.lock();
+        let Some(attempt) = active.as_mut().filter(|attempt| {
+            attempt.token == token && !*attempt.cancelled.borrow()
+                && attempt.expected.as_ref().is_some_and(|(expected, _)| expected == editor)
+        }) else {
+            return false;
+        };
+        let (_, response) = attempt.expected.take().expect("matched Quit participant");
+        if snapshot.is_some() && !windows.freeze_quit_editor(editor) {
+            let _ = response.send(None);
+            return false;
+        }
+        response.send(snapshot).is_ok()
+    }
+
+    pub(crate) fn defer_external_open(&self, request: crate::LaunchOpen) -> Option<crate::LaunchOpen> {
+        let mut active = self.lock();
+        let Some(attempt) = active.as_mut() else { return Some(request); };
+        if !attempt.sealed {
+            attempt.deferred.push(request);
+            attempt.cancelled.send_replace(true);
+        }
+        None
+    }
+
+    fn commit(&self, token: &str, persist: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+        let mut active = self.lock();
+        let attempt = active.as_mut().filter(|attempt| {
+            attempt.token == token && !*attempt.cancelled.borrow()
+        }).ok_or("MT_EDITOR_QUIT_CANCELLED")?;
+        persist()?;
+        attempt.sealed = true;
+        Ok(())
+    }
+
+    pub(crate) fn editor_destroyed(&self) {
+        if let Some(attempt) = self.lock().as_ref().filter(|attempt| !attempt.sealed) {
+            attempt.cancelled.send_replace(true);
+        }
+    }
+
+    fn abort(
+        &self,
+        windows: &EditorWindows,
+        token: &str,
+        notify: impl FnOnce(),
+    ) -> Vec<crate::LaunchOpen> {
+        let mut active = self.lock();
+        if !active.as_ref().is_some_and(|attempt| attempt.token == token && !attempt.sealed) {
+            return Vec::new();
+        }
+        windows.unfreeze_quit();
+        notify();
+        active.take().expect("matched Quit attempt").deferred
+    }
+}
+
+pub(crate) async fn run_application_quit(app: AppHandle) -> Result<bool, String> {
+    let quit = app.state::<AppQuit>();
+    let windows = app.state::<EditorWindows>();
+    let sessions = app.state::<crate::m001_editor_sessions::EditorSessions>();
+    let prefs = app.state::<crate::m005_prefs::PrefsState>();
+    let Some((token, mut cancelled)) = quit.begin() else { return Ok(false); };
+    let participants = windows.quit_participants();
+    let result = async {
+        let editors = participants.as_deref().ok_or("MT_EDITOR_QUIT_BUSY")?;
+        let mut snapshots = Vec::with_capacity(editors.len());
+        for editor in editors {
+            let response = quit.expect_editor(&token, editor.clone()).ok_or("MT_EDITOR_QUIT_CANCELLED")?;
+            crate::m_v1_compat::focus_opened_editor(&app, editor);
+            let shown = editor.emit_private(&app, "mt::prepare-app-quit", serde_json::json!({ "request": token }))
+                .map_err(|error| error.to_string())?;
+            if !shown {
+                return Err("MT_EDITOR_QUIT_STALE".into());
+            }
+            let snapshot = tokio::select! {
+                _ = cancelled.wait_for(|value| *value) => return Ok(false),
+                received = tokio::time::timeout(std::time::Duration::from_secs(120), response) => {
+                    received.map_err(|_| "MT_EDITOR_QUIT_TIMEOUT")?
+                        .map_err(|_| "MT_EDITOR_QUIT_STALE")?
+                }
+            };
+            let Some(snapshot) = snapshot else { return Ok(false); };
+            snapshots.push(snapshot);
+        }
+        quit.commit(&token, || sessions.commit_app_quit(&prefs, &windows, editors, snapshots))?;
+        Ok::<bool, String>(true)
+    }.await;
+
+    let result = match result {
+        Err(error) if error == "MT_EDITOR_QUIT_CANCELLED" => Ok(false),
+        result => result,
+    };
+    if result.as_ref().is_ok_and(|approved| *approved) {
+        app.state::<crate::PendingOpens>().quit_approved.store(true, std::sync::atomic::Ordering::SeqCst);
+        app.exit(0);
+    } else {
+        let deferred = quit.abort(&windows, &token, || {
+            for editor in participants.iter().flatten() {
+                let _ = editor.emit_private(&app, "mt::cancel-app-quit", serde_json::json!({ "request": token }));
+            }
+        });
+        crate::deliver_deferred_launches(&app, deferred);
+    }
+    result
+}
+
+#[tauri::command]
+pub(crate) fn mt_respond_editor_quit(
+    window: WebviewWindow,
+    request: String,
+    snapshot: QuitResponse,
+    windows: State<'_, EditorWindows>,
+    quit: State<'_, AppQuit>,
+) -> bool {
+    windows.ready_target(window.label())
+        .is_some_and(|editor| quit.respond(&windows, &editor, &request, snapshot))
 }
 
 /// Renderer's CLOSE_UNSAVED_TAB / LISTEN_FOR_CLOSE save branch sends a
@@ -724,6 +909,9 @@ pub fn wire_close_handler(window: &WebviewWindow) {
 
 pub(crate) fn request_window_close(window: &WebviewWindow) {
     let app = window.app_handle();
+    if app.state::<AppQuit>().is_active() {
+        return;
+    }
     let editors = app.state::<EditorWindows>();
     let Some(editor) = editors.ready_target(window.label()) else { return; };
     let Some(request) = editors.begin_window_close(&editor) else { return; };
@@ -758,6 +946,43 @@ mod tests {
             native_open_ticket: None,
         }
     }
+    #[test]
+    fn app_quit_cancellation_releases_an_earlier_approval_without_committing() {
+        let windows = EditorWindows::default();
+        let first = windows.register_primary().unwrap();
+        let second = windows.reserve_editor(None).unwrap();
+        windows.mark_ready(&first);
+        windows.mark_ready(&second);
+        let participants = windows.quit_participants().unwrap();
+        let quit = AppQuit::default();
+        let (token, cancelled) = quit.begin().unwrap();
+        assert!(quit.begin().is_none());
+        let mut first_response = quit.expect_editor(&token, first.clone()).unwrap();
+        assert!(!quit.respond(&windows, &second, &token, Some(Default::default())));
+        assert!(!quit.respond(&windows, &first, "stale-token", Some(Default::default())));
+        assert!(quit.respond(&windows, &first, &token, Some(Default::default())));
+        assert!(first_response.try_recv().unwrap().is_some());
+        let folder = TempDir::new().unwrap();
+        let path = folder.path().join("pending.md");
+        assert!(matches!(windows.reserve_open(&first, path.clone()), Err("MT_EDITOR_QUIT_FROZEN")));
+        assert!(windows.begin_window_close(&first).is_none());
+
+        let mut response = quit.expect_editor(&token, second.clone()).unwrap();
+        assert!(quit.respond(&windows, &second, &token, None));
+        assert!(response.try_recv().unwrap().is_none());
+        assert!(windows.commit_quit(&participants, |_| panic!("incomplete Quit must never persist")).is_err());
+
+        let deferred = crate::LaunchOpen {
+            path: path.to_string_lossy().into_owned(), preview: true, watch: false, diff: false, retried: false,
+        };
+        assert!(quit.defer_external_open(deferred.clone()).is_none());
+        assert!(*cancelled.borrow());
+        assert!(quit.commit(&token, || panic!("cancelled Quit must never persist")).is_err());
+        assert_eq!(quit.abort(&windows, &token, || {}), [deferred]);
+        assert!(windows.reserve_open(&first, path).is_ok());
+        assert!(quit.begin().is_some());
+    }
+
     #[test]
     fn legacy_save_routes_respect_native_ownership_under_a_shared_grant() {
         use crate::m001_editor_windows::OpenAdmission;
