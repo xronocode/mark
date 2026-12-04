@@ -999,6 +999,38 @@ describe('store/editor — deep coverage (wave 2)', () => {
       errSpy.mockRestore()
     })
 
+    it('does not mark a clean tab deleted when a Windows replacement reports remove then create', async () => {
+      const pathname = '/tmp/replaced/file.md'
+      __projectStub.projectTrees = []
+      editor.tabs = [makeTab({ pathname })]
+      const apply = vi.spyOn(editor, 'APPLY_FILE_CHANGE').mockImplementation(() => {})
+      editor._subscribeFileWatch(pathname)
+      const onEvent = __ipcWatchMock.subscribe.mock.calls.at(-1)[1]
+      __ipcFsMock.stat.mockResolvedValueOnce({ isFile: true })
+
+      const removal = onEvent({ kind: 'remove', paths: [pathname] })
+      onEvent({ kind: 'create', paths: [pathname] })
+      await removal
+
+      expect(apply.mock.calls).toEqual([['change', { pathname }]])
+      apply.mockRestore()
+    })
+
+    it('reloads a replacement still present after a standalone removal notification', async () => {
+      const pathname = '/tmp/replaced-remove-only/file.md'
+      __projectStub.projectTrees = []
+      editor.tabs = [makeTab({ pathname })]
+      const apply = vi.spyOn(editor, 'APPLY_FILE_CHANGE').mockImplementation(() => {})
+      editor._subscribeFileWatch(pathname)
+      const onEvent = __ipcWatchMock.subscribe.mock.calls.at(-1)[1]
+      __ipcFsMock.stat.mockResolvedValueOnce({ isFile: true })
+
+      await onEvent({ kind: 'remove', paths: [pathname] })
+
+      expect(apply).toHaveBeenCalledExactlyOnceWith('change', { pathname })
+      apply.mockRestore()
+    })
+
     it('routes watcher events: modify→change, remove→unlink, others filtered', async () => {
       __projectStub.projectTrees = []
       __ipcWatchMock.subscribe.mockResolvedValueOnce(vi.fn())
@@ -1025,9 +1057,10 @@ describe('store/editor — deep coverage (wave 2)', () => {
       handler({ kind: 'modify', paths: ['/tmp/events/file.md'] })
       expect(applySpy).toHaveBeenCalledWith('change', { pathname: '/tmp/events/file.md' })
 
-      // Matching basename + remove.
+      // A confirmed missing file still marks the tab deleted.
       applySpy.mockClear()
-      handler({ kind: 'remove', paths: ['/tmp/events/file.md'] })
+      __ipcFsMock.stat.mockRejectedValueOnce({ code: 'MT_FS_NOT_FOUND' })
+      await handler({ kind: 'remove', paths: ['/tmp/events/file.md'] })
       expect(applySpy).toHaveBeenCalledWith('unlink', { pathname: '/tmp/events/file.md' })
 
       // FIX-024 round 4: create routes through 'change' too — a restored
