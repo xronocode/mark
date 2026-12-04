@@ -248,6 +248,23 @@ const setupIpcListenersImpl = async () => {
       if (event?.payload) editorStore.APPLY_BOOTSTRAP_EDITOR(event.payload)
     }, editorDestination),
     ...(isEditor ? [
+      listen('mt::restore-editor-folders', async (event) => {
+        const { token, folders } = event?.payload || {}
+        if (typeof token !== 'string' || !Array.isArray(folders)) return
+        let count = 0
+        for (const path of folders) {
+          if (typeof path !== 'string') continue
+          try {
+            await projectStore.OPEN_RECENT_FOLDER(path)
+            if (projectStore.projectTrees.some(root => window.fileUtils.isSamePathSync(root.pathname, path))) {
+              count++
+            }
+          } catch (error) {
+            console.warn('[boot][session][BLOCK_RESTORE_FOLDER_FAILED]', error)
+          }
+        }
+        await invoke('mt_confirm_editor_restore_folders', { token, count })
+      }, editorDestination),
       listen('mt::open-file-failed', (event) => {
         editorStore._notifyFileOpenError(event?.payload?.code)
       }, editorDestination),

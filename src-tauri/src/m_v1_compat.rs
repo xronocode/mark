@@ -52,6 +52,10 @@
 //   parse_restored_open_format - allowlisted validated pending format options.
 //   emit_open_new_tab_with_options - shared strict open with visible refusal.
 //   parse_open_file_args - Normalize supported compatibility file-open argument shapes.
+//   OpenedDocument - Address and ownership ticket for a delivered document.
+//   restore_saved_document - Open a native validated session entry and await its actual owner.
+//   select_restored_document - Select an acknowledged document in its actual owning editor.
+//   focus_opened_editor - Raise the addressed live editor.
 // END_MODULE_MAP
 //
 // CHANGE_SUMMARY:
@@ -179,6 +183,7 @@ pub async fn mt_request_keybindings(
 
     let config = json!({
         "addBlankTab": add_blank_tab,
+        "nativeSessionRole": if editor.label() == "main" { "primary" } else { "secondary" },
         "markdownList": [],
         "lineEnding": line_ending,
         "sideBarVisibility": side_bar_visibility,
@@ -372,6 +377,9 @@ pub fn mt_walk_project(
 /// `app.exit()` returns.
 #[tauri::command]
 pub async fn mt_app_quit(app: tauri::AppHandle) -> Result<(), String> {
+    if app.state::<crate::m001_editor_windows::EditorWindows>().has_multiple_editors() {
+        return Err("MT_EDITOR_QUIT_COORDINATION_REQUIRED".into());
+    }
     safe_eprintln!("[m_app][quit][BLOCK_REQUESTED]");
     let state = tauri::Manager::state::<crate::PendingOpens>(&app);
     state.quit_approved.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -669,11 +677,12 @@ struct OpenOptions<'a> {
     restored: Option<Value>,
     external: Option<(&'a crate::m001_editor_windows::EditorTarget, &'a crate::LaunchOpen)>,
     picker: Option<&'a crate::m001_editor_windows::EditorTarget>,
+    restore_owner: Option<&'a crate::m001_editor_windows::EditorTarget>,
     defer_selection: bool,
 }
 
-struct OpenedDocument {
-    owner: crate::m001_editor_windows::EditorTarget,
+pub(crate) struct OpenedDocument {
+    pub(crate) owner: crate::m001_editor_windows::EditorTarget,
     path: std::path::PathBuf,
     ticket: crate::m001_editor_windows::OpenTicket,
 }
@@ -684,13 +693,13 @@ fn emit_open_new_tab_with_options(
     pathname: &str,
     options: OpenOptions<'_>,
 ) -> Result<OpenedDocument, String> {
-    let OpenOptions { preview: preview_mode, watch: watch_mode, diff: diff_mode, restored, external, picker, defer_selection } = options;
+    let OpenOptions { preview: preview_mode, watch: watch_mode, diff: diff_mode, restored, external, picker, restore_owner, defer_selection } = options;
     use crate::m001_editor_windows::{EditorWindows, OpenAdmission};
     use std::path::Path;
 
     let editors = app.state::<EditorWindows>();
     let editor = editors.ready_target(label).ok_or("MT_EDITOR_UNAVAILABLE")?;
-    let trusted_owner = external.map(|(owner, _)| owner).or(picker);
+    let trusted_owner = external.map(|(owner, _)| owner).or(picker).or(restore_owner);
     if trusted_owner.is_some_and(|expected| expected != &editor) {
         return Err("MT_EDITOR_UNAVAILABLE".into());
     }
@@ -744,7 +753,7 @@ fn emit_open_new_tab_with_options(
 
     let result = (|| {
         let mut document = build_open_new_tab_payload(path, preview_mode)?;
-        if trusted_owner.is_some() {
+        if external.is_some() || picker.is_some() {
             match crate::m047_bookmarks::remember(pathname) {
                 Ok(()) => {
                     let reopened = crate::m047_bookmarks::ensure_access(pathname);
@@ -871,7 +880,35 @@ pub async fn mt_reopen_closed_files(
     Ok(ReopenedFiles { reopened, selected_index })
 }
 
-fn focus_opened_editor(app: &tauri::AppHandle, editor: &crate::m001_editor_windows::EditorTarget) {
+pub(crate) async fn restore_saved_document(
+    app: &tauri::AppHandle,
+    target: &crate::m001_editor_windows::EditorTarget,
+    path: &str,
+    restored: Option<Value>,
+) -> Option<OpenedDocument> {
+    use crate::m001_editor_windows::EditorWindows;
+
+    let opened = emit_open_new_tab_with_options(app, target.label(), path, OpenOptions {
+        restored, restore_owner: Some(target), defer_selection: true, ..Default::default()
+    }).ok()?;
+    app.state::<EditorWindows>().await_document_adoption(&opened.owner, &opened.path, opened.ticket)
+        .await.then_some(opened)
+}
+
+pub(crate) fn select_restored_document(app: &tauri::AppHandle, document: &OpenedDocument) -> bool {
+    use crate::m001_editor_windows::EditorWindows;
+
+    let registry = app.state::<EditorWindows>();
+    if registry.document_ticket(&document.owner, &document.path) != Some(document.ticket) {
+        return false;
+    }
+    document.owner.emit_private(
+        app, "mt::activate-owned-document",
+        json!({ "pathname": document.path, "openTicket": document.ticket.wire() }),
+    ).unwrap_or(false)
+}
+
+pub(crate) fn focus_opened_editor(app: &tauri::AppHandle, editor: &crate::m001_editor_windows::EditorTarget) {
     let editors = app.state::<crate::m001_editor_windows::EditorWindows>();
     if editors.ready_target(editor.label()).as_ref() != Some(editor) {
         return;

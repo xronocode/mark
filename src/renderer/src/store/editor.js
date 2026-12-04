@@ -253,6 +253,7 @@ export const useEditorStore = defineStore('editor', {
     // offered on the welcome screen when this launch skipped auto-restore
     // (restoreSessionOnLaunch off). Null otherwise; never updated from
     // the live autosaved preference afterwards.
+    nativeSessionRole: null,
     coldStartSession: null
   }),
 
@@ -667,7 +668,7 @@ export const useEditorStore = defineStore('editor', {
       return this.REQUEST_DOCUMENT_OPERATION({kind:'quit',commit:() => this._commitDocumentWindow('mt_app_quit')})
     },
 
-    async _commitDocumentWindow(command) {
+    async _commitDocumentWindow(command, args) {
       if (this._opensInFlight > 0) throw new Error('Document opens are still pending')
       this.documentWindowClosing = true
       const savedLocks=this.tabs.map(tab=>({tab,locked:tab.locked}))
@@ -678,7 +679,7 @@ export const useEditorStore = defineStore('editor', {
       // binding exists.
       this._deactivateLiveDocument(this.liveDocument)
       try {
-        return await invokeDocumentCommand(command)
+        return await (args ? invokeDocumentCommand(command, args) : invokeDocumentCommand(command))
       } catch (error) {
         this.documentWindowClosing = false
         savedLocks.forEach(({tab,locked})=>{tab.locked=locked})
@@ -843,7 +844,7 @@ export const useEditorStore = defineStore('editor', {
     // overwrites the saved session.
     async BOOT_SESSION({ restore } = {}) {
       try {
-        if (restore) {
+        if (restore && this.nativeSessionRole !== 'secondary') {
           const preferencesStore = usePreferencesStore()
           let enabled = preferencesStore.restoreSessionOnLaunch
           if (enabled === undefined) {
@@ -851,6 +852,10 @@ export const useEditorStore = defineStore('editor', {
           }
           if (enabled !== false) {
             await this.RESTORE_SESSION()
+          } else if (this.nativeSessionRole === 'primary') {
+            const { invoke } = await import('@tauri-apps/api/core')
+            const tabs = await invoke('mt_editor_restore_offer').catch(() => [])
+            if (Array.isArray(tabs) && tabs.length) this.coldStartSession = { tabs }
           } else {
             // C-FIX-009-SESSION-COLD-START: restore was skipped by the
             // preference — freeze the COMPLETE restorable payload once
@@ -895,6 +900,17 @@ export const useEditorStore = defineStore('editor', {
     // the saved order, then the saved active tab. Missing paths are
     // skipped. Also the welcome screen «Last session» action.
     async RESTORE_SESSION({ from: rawFrom } = {}) {
+      if (this.nativeSessionRole === 'primary') {
+        try {
+          const { invoke } = await import('@tauri-apps/api/core')
+          const restored = await invoke('mt_restore_editor_profile')
+          if (restored && restored.folders + restored.tabs > 0) this.coldStartSession = null
+          return restored
+        } catch (error) {
+          console.warn('[EditorStore][bootSession][BLOCK_NATIVE_RESTORE_FAILED]', error)
+          return { folders: 0, tabs: 0, skipped: 0 }
+        }
+      }
       const projectStore = useProjectStore()
       // Hardened shape check: a malformed frozen
       // payload falls back to the live-preference path instead of
@@ -1067,9 +1083,23 @@ export const useEditorStore = defineStore('editor', {
     },
 
     LISTEN_FOR_CLOSE() {
-      window.electron.ipcRenderer.on('mt::ask-for-close', () => this.REQUEST_DOCUMENT_OPERATION({
-        kind:'window-close',commit:() => this._commitDocumentWindow('mt_close_window')
-      }))
+      window.electron.ipcRenderer.on('mt::ask-for-close', async (_event, payload) => {
+        const request = payload?.request
+        let completed = false
+        try {
+          const outcome = await this.REQUEST_DOCUMENT_OPERATION({
+            kind: 'window-close',
+            commit: () => this._commitDocumentWindow('mt_close_window', request ? { request } : undefined)
+          })
+          completed = outcome?.status === 'completed'
+        } finally {
+          if (request && !completed) {
+            await invokeDocumentCommand('mt_cancel_window_close', { request }).catch(error => {
+              console.warn('[EditorStore][windowClose][BLOCK_CANCEL_FAILED]', error)
+            })
+          }
+        }
+      })
     },
 
     ASK_FOR_SAVE_ALL(closeTabs) {
@@ -1281,6 +1311,7 @@ export const useEditorStore = defineStore('editor', {
     APPLY_BOOTSTRAP_EDITOR(config) {
       const {
         addBlankTab,
+        nativeSessionRole,
         markdownList,
         lineEnding,
         sideBarVisibility,
@@ -1315,6 +1346,7 @@ export const useEditorStore = defineStore('editor', {
 
       // C-69: a cold launch without files reopens the last session (the
       // welcome screen shows when nothing came back).
+      this.nativeSessionRole = nativeSessionRole || null
       void this.BOOT_SESSION({ restore: !!addBlankTab })
       if (addBlankTab) {
         // Welcome screen shows when no tabs are open — skip blank tab

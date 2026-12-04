@@ -34,6 +34,8 @@
 //   mt_close_window_confirm - Retain the legacy confirmation sink.
 //   advance_close_state_machine - Advance native lifecycle after a confirmed close.
 //   wire_close_handler - Intercept native close requests for renderer approval.
+//   request_window_close - Deliver a correlated close request to the owning editor.
+//   mt_cancel_window_close - Release a cancelled or blocked close request.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
 //   - C-EDITOR-MULTIWINDOW T-003: parent Save As to the requesting editor and bind the chosen path to its request.
@@ -530,19 +532,29 @@ pub async fn mt_document_write_snapshot(
 
 #[tauri::command]
 pub async fn mt_close_window(
-    app: AppHandle,
+    window: WebviewWindow,
+    request: String,
+    editors: State<'_, EditorWindows>,
     sm_state: State<'_, MainCloseSm>,
 ) -> Result<(), String> {
-    advance_to_destroy(&sm_state);
-    if let Some(win) = app.get_webview_window("main") {
-        safe_eprintln!("[m001][save_close][BLOCK_DESTROY_WINDOW label=main]");
-        win.destroy().map_err(|e| e.to_string())?;
-    } else {
-        safe_eprintln!(
-            "[m001][save_close][BLOCK_DESTROY_WINDOW_SKIPPED label=main reason=not-found]"
-        );
+    let target = editors.ready_target(window.label()).ok_or("MT_EDITOR_UNAVAILABLE")?;
+    if !editors.settle_window_close(&target, &request) {
+        return Err("MT_EDITOR_CLOSE_STALE".into());
     }
-    Ok(())
+    if window.label() == "main" {
+        advance_to_destroy(&sm_state);
+    }
+    safe_eprintln!("[m001][save_close][BLOCK_DESTROY_WINDOW label={}]", window.label());
+    window.destroy().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub(crate) fn mt_cancel_window_close(
+    window: WebviewWindow,
+    request: String,
+    editors: State<'_, EditorWindows>,
+) -> bool {
+    editors.ready_target(window.label()).is_some_and(|target| editors.settle_window_close(&target, &request))
 }
 
 /// Renderer's CLOSE_UNSAVED_TAB / LISTEN_FOR_CLOSE save branch sends a
@@ -690,7 +702,7 @@ fn advance_to_destroy(sm_state: &State<'_, MainCloseSm>) {
 // ─────────────────────────────────────────────────────────────────────
 // START_BLOCK wire_close_handler
 // PURPOSE:    Register the WindowEvent::CloseRequested handler on the
-//             main window. Prevents default close (Tauri would just
+//             editor window. Prevents default close (Tauri would just
 //             destroy without ceremony) and emits mt::ask-for-close
 //             so the renderer can show its dialog and decide.
 // CONTRACT:   Called once from main.rs setup, AFTER app.manage()
@@ -699,28 +711,31 @@ fn advance_to_destroy(sm_state: &State<'_, MainCloseSm>) {
 //             event time.
 // ─────────────────────────────────────────────────────────────────────
 
-pub fn wire_close_handler<R: tauri::Runtime>(window: &WebviewWindow<R>) {
-    use tauri::WindowEvent;
-    let app = window.app_handle().clone();
+pub fn wire_close_handler(window: &WebviewWindow) {
+    let window = window.clone();
+    let target = window.clone();
     window.on_window_event(move |event| {
-        if let WindowEvent::CloseRequested { api, .. } = event {
+        if let tauri::WindowEvent::CloseRequested { api, .. } = event {
             api.prevent_close();
-            let sm_state: State<'_, MainCloseSm> = app.state();
-            if let Ok(mut sm) = sm_state.0.lock() {
-                if sm.is_terminal() {
-                    *sm = CloseStateMachine::default();
-                }
-                let _ = sm.transition(CloseState::CloseRequested);
-                let _ = sm.transition(CloseState::PromptOpen);
-            }
-            safe_eprintln!("[m001][lifecycle][BLOCK_CLOSE_REQUESTED]");
-            if let Err(e) = app.emit("mt::ask-for-close", ()) {
-                safe_eprintln!("[m001][lifecycle][BLOCK_EMIT_FAILED reason={e}]");
-            }
+            request_window_close(&target);
         }
     });
 }
 
+pub(crate) fn request_window_close(window: &WebviewWindow) {
+    let app = window.app_handle();
+    let editors = app.state::<EditorWindows>();
+    let Some(editor) = editors.ready_target(window.label()) else { return; };
+    let Some(request) = editors.begin_window_close(&editor) else { return; };
+    safe_eprintln!("[m001][lifecycle][BLOCK_CLOSE_REQUESTED]");
+    match editor.emit_private(app, "mt::ask-for-close", serde_json::json!({ "request": request })) {
+        Ok(true) => {}
+        _ => {
+            editors.settle_window_close(&editor, &request);
+            safe_eprintln!("[m001][lifecycle][BLOCK_EMIT_FAILED reason=unavailable-editor]");
+        }
+    }
+}
 // END_BLOCK wire_close_handler
 
 #[cfg(test)]

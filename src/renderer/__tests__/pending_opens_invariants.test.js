@@ -315,8 +315,8 @@ describe('V-M-025 trace-invariants (log-grep parser)', () => {
   })
 
   it.each([
-    ['main', 14],
-    ['editor-1234', 13],
+    ['main', 15],
+    ['editor-1234', 14],
     ['settings', 10]
   ])('LISTENERS_READY matches all %s registrations (count=%i)', async (windowLabel, expectedCount) => {
     const { trace, handlers, invoke } = await runBootstrapWithTrace({ drainPaths: [], windowLabel })
@@ -325,6 +325,7 @@ describe('V-M-025 trace-invariants (log-grep parser)', () => {
     expect(handlers.size).toBe(expectedCount)
     expect(extractCount(ready)).toBe(handlers.size)
     const isEditor = windowLabel !== 'settings'
+    expect(handlers.has('mt::restore-editor-folders')).toBe(isEditor)
     expect(handlers.has('mt::open-new-tab')).toBe(isEditor)
     expect(handlers.has('mt::open-file-failed')).toBe(isEditor)
     expect(handlers.has('mt::activate-owned-document')).toBe(isEditor)

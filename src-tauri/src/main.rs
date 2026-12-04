@@ -636,6 +636,10 @@ fn main() {
                 let target = editors
                     .register_primary_session(primary_session)
                     .ok_or_else(|| std::io::Error::other("duplicate primary editor registration"))?;
+                let (primary_id, _) = editors.session_identity(&target).expect("registered primary");
+                app.state::<m001_editor_sessions::EditorSessions>().freeze_boot_profile(
+                    &app.state::<m005_prefs::PrefsState>(), primary_id,
+                );
                 m001_editor_windows::track_window(&main, target);
             }
             let bookmark_warning_handle = handle.clone();
@@ -1010,10 +1014,14 @@ fn main() {
             m001_save_close::mt_document_choose_save_target,
             m001_editor_windows::mt_document_transition,
             m001_editor_sessions::mt_commit_editor_session,
+            m001_editor_sessions::mt_editor_restore_offer,
+            m001_editor_sessions::mt_restore_editor_profile,
+            m001_editor_sessions::mt_confirm_editor_restore_folders,
             m001_save_close::mt_document_write_snapshot,
             m001_save_close::mt_response_file_save,
             m001_save_close::mt_response_file_save_as,
             m001_save_close::mt_close_window,
+            m001_save_close::mt_cancel_window_close,
             m001_save_close::mt_save_and_close_tabs,
             m001_save_close::mt_close_window_confirm,
             // M-021 (B4-pre-alpha-add): macOS .md default-handler
@@ -1045,8 +1053,11 @@ fn main() {
                 }
                 api.prevent_exit();
                 safe_eprintln!("[m001][lifecycle][BLOCK_EXIT_INTERCEPTED]");
-                if let Some(win) = tauri::Manager::get_webview_window(app, "main") {
-                    let _ = tauri::Emitter::emit(&win, "mt::ask-for-close", ());
+                let windows = tauri::Manager::state::<m001_editor_windows::EditorWindows>(app);
+                if let Some(win) = windows.attention_target()
+                    .and_then(|target| tauri::Manager::get_webview_window(app, target.label()))
+                {
+                    m001_save_close::request_window_close(&win);
                 } else {
                     state.quit_approved.store(true, std::sync::atomic::Ordering::SeqCst);
                     app.exit(0);
