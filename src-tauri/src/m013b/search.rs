@@ -17,7 +17,7 @@
 //   SearchHit - One normalized text-match result (additive optional matchStart/matchEnd first-submatch bounds within the delivered snippet, UTF-16 code units; wire-absent when unavailable; in files mode the path-only hit: line 0, column 0, empty snippet, bounds wire-absent).
 //   SearchEvent - Batched search-event wire payload (additive optional partial flag on terminals).
 //   SearchSink - Event-sink abstraction shared by Tauri and tests.
-//   SearchRegistry - Registry of cancellable in-flight searches.
+//   SearchRegistry - Registry of cancellable in-flight searches keyed by editor lifetime and request ID.
 //   SearchTerminal - Which single terminal kind (complete/cancelled/error) ends a session.
 //   SearchSessionCoordinator - Session-wide owner of the seq counter and the single terminal.
 //   run_session - Execute one full search session across every validated root.
@@ -47,6 +47,7 @@
 //   PREVIOUS: 2026-04-28 B2-step-4 - Replaced stubs with ignore/regex fallback, streaming batches, cancellation, and SearchRegistry.
 // END_CHANGE_SUMMARY
 
+use crate::m001_editor_windows::{EditorTarget, EditorWindows};
 use crate::m010_security;
 use crate::m013b::error::IpcError;
 use crate::m013b::state::SecurityCtx;
@@ -58,7 +59,7 @@ use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
 
 /// Tauri event channel for streaming search results.
 pub const SEARCH_EVENT_CHANNEL: &str = "mt::search-event";
@@ -192,63 +193,62 @@ pub trait SearchSink: Send + Sync {
 
 struct TauriSearchSink {
     app: AppHandle,
+    owner: EditorTarget,
 }
 impl SearchSink for TauriSearchSink {
     fn emit(&self, event: &SearchEvent) {
-        if let Err(e) = self.app.emit(SEARCH_EVENT_CHANNEL, event.clone()) {
+        if let Err(e) = self.owner.emit_private(&self.app, SEARCH_EVENT_CHANNEL, event.clone()) {
             safe_eprintln!("[Search][emit][BLOCK_EMIT_FAILED reason={e}]");
         }
     }
 }
 
-/// Per-search cancellation token + AppHandle holder. Registry keeps
-/// these so mt_search_cancel can flip the bool.
-struct SearchHandle {
-    cancel: Arc<AtomicBool>,
-}
-
-/// Process-global registry of active searches. Tauri-managed state.
+/// Each renderer can reuse the same wire request ID independently.
+#[derive(Default)]
 pub struct SearchRegistry {
-    entries: Mutex<HashMap<String, SearchHandle>>,
-}
-
-impl Default for SearchRegistry {
-    fn default() -> Self {
-        Self {
-            entries: Mutex::new(HashMap::new()),
-        }
-    }
+    entries: Mutex<HashMap<EditorTarget, HashMap<String, Arc<AtomicBool>>>>,
 }
 
 impl SearchRegistry {
-    fn insert(&self, search_id: &str) -> Arc<AtomicBool> {
-        let cancel = Arc::new(AtomicBool::new(false));
+    pub(crate) fn insert(&self, owner: &EditorTarget, search_id: &str) -> Option<Arc<AtomicBool>> {
+        use std::collections::hash_map::Entry;
         let mut guard = self.entries.lock().expect("SearchRegistry poisoned");
-        guard.insert(
-            search_id.to_string(),
-            SearchHandle {
-                cancel: cancel.clone(),
-            },
-        );
-        cancel
+        let Entry::Vacant(entry) = guard.entry(owner.clone()).or_default().entry(search_id.into()) else {
+            return None;
+        };
+        let cancel = Arc::new(AtomicBool::new(false));
+        entry.insert(cancel.clone());
+        Some(cancel)
     }
 
-    fn cancel(&self, search_id: &str) {
+    pub(crate) fn cancel(&self, owner: &EditorTarget, search_id: &str) {
         let guard = self.entries.lock().expect("SearchRegistry poisoned");
-        if let Some(h) = guard.get(search_id) {
-            h.cancel.store(true, Ordering::SeqCst);
+        if let Some(cancel) = guard.get(owner).and_then(|searches| searches.get(search_id)) {
+            cancel.store(true, Ordering::SeqCst);
             safe_eprintln!("[Search][cancel][BLOCK_CANCEL_OBSERVED search_id={search_id}]");
         }
     }
 
-    fn remove(&self, search_id: &str) {
+    pub(crate) fn remove(&self, owner: &EditorTarget, search_id: &str) {
         let mut guard = self.entries.lock().expect("SearchRegistry poisoned");
-        guard.remove(search_id);
+        if let Some(searches) = guard.get_mut(owner) {
+            searches.remove(search_id);
+            if searches.is_empty() {
+                guard.remove(owner);
+            }
+        }
+    }
+
+    pub(crate) fn cancel_owner(&self, owner: &EditorTarget) {
+        let searches = self.entries.lock().expect("SearchRegistry poisoned").remove(owner);
+        for cancel in searches.into_iter().flat_map(HashMap::into_values) {
+            cancel.store(true, Ordering::SeqCst);
+        }
     }
 
     #[cfg(test)]
     pub fn len(&self) -> usize {
-        self.entries.lock().expect("SearchRegistry poisoned").len()
+        self.entries.lock().expect("SearchRegistry poisoned").values().map(HashMap::len).sum()
     }
 }
 
@@ -1147,6 +1147,15 @@ pub fn run_search(
 /// Spawn a search across one or more directories. Returns immediately;
 /// results stream via mt::search-event events. Renderer's
 /// RipgrepDirectorySearcher subscribes via M-013-A useIpcListener.
+fn search_owner_error(command: &str, message: &str) -> IpcError {
+    IpcError {
+        code: "MT_SEARCH_OWNER_UNAVAILABLE".into(),
+        message: message.into(),
+        command: command.into(),
+        planned_phase: String::new(),
+    }
+}
+
 #[tauri::command]
 pub async fn mt_search_spawn(
     search_id: String,
@@ -1157,8 +1166,12 @@ pub async fn mt_search_spawn(
     sec: State<'_, SecurityCtx>,
     registry: State<'_, SearchRegistry>,
     app: AppHandle,
+    window: WebviewWindow,
 ) -> Result<(), IpcError> {
     let cmd = "mt::search::spawn";
+    let editors = app.state::<EditorWindows>();
+    let owner = editors.ready_target(window.label())
+        .ok_or_else(|| search_owner_error(cmd, "The editor window is unavailable"))?;
 
     let opts = options.unwrap_or_default();
     let sandbox = sec.sandbox();
@@ -1188,8 +1201,20 @@ pub async fn mt_search_spawn(
         !have_rg
     };
 
-    let cancel = registry.insert(&search_id);
-    let sink: Arc<dyn SearchSink> = Arc::new(TauriSearchSink { app: app.clone() });
+    let cancel = registry.insert(&owner, &search_id).ok_or_else(|| IpcError {
+        code: "MT_SEARCH_DUPLICATE_ID".into(),
+        message: "The editor already has an active search with this ID".into(),
+        command: cmd.into(),
+        planned_phase: String::new(),
+    })?;
+    if editors.ready_target(window.label()).as_ref() != Some(&owner) {
+        registry.remove(&owner, &search_id);
+        return Err(search_owner_error(cmd, "The editor window is unavailable"));
+    }
+    let sink: Arc<dyn SearchSink> = Arc::new(TauriSearchSink {
+        app: app.clone(),
+        owner: owner.clone(),
+    });
 
     // F-SEARCH-RIPGREP-SHELLOUT (closes F-SEARCH-DISABLED-FOR-ALPHA on
     // 2026-04-30): shell out to system `rg` with --json streaming
@@ -1227,7 +1252,7 @@ pub async fn mt_search_spawn(
             "[Search][run][BLOCK_RIPGREP_DONE search_id={search_id_for_thread} hits={total_hits} kind={kind}]"
         );
         let registry: tauri::State<'_, SearchRegistry> = registry_app_handle.state();
-        registry.remove(&search_id_for_thread);
+        registry.remove(&owner, &search_id_for_thread);
     });
 
     Ok(())
@@ -1849,8 +1874,13 @@ fn run_ripgrep_files_with_program(
 pub async fn mt_search_cancel(
     search_id: String,
     registry: State<'_, SearchRegistry>,
+    editors: State<'_, EditorWindows>,
+    window: WebviewWindow,
 ) -> Result<(), IpcError> {
-    registry.cancel(&search_id);
+    let owner = editors.ready_target(window.label()).ok_or_else(|| {
+        search_owner_error("mt::search::cancel", "The editor window is unavailable")
+    })?;
+    registry.cancel(&owner, &search_id);
     Ok(())
 }
 
@@ -2156,12 +2186,13 @@ mod tests {
     #[test]
     fn registry_insert_remove() {
         let r = SearchRegistry::default();
-        let cancel = r.insert("s-1");
+        let owner = EditorWindows::default().register_primary().unwrap();
+        let cancel = r.insert(&owner, "s-1").unwrap();
         assert_eq!(r.len(), 1);
         assert!(!cancel.load(Ordering::SeqCst));
-        r.cancel("s-1");
+        r.cancel(&owner, "s-1");
         assert!(cancel.load(Ordering::SeqCst));
-        r.remove("s-1");
+        r.remove(&owner, "s-1");
         assert_eq!(r.len(), 0);
     }
 
@@ -2371,9 +2402,10 @@ mod tests {
     #[test]
     fn registry_cancel_unknown_id_is_noop() {
         let r = SearchRegistry::default();
+        let owner = EditorWindows::default().register_primary().unwrap();
         // No insert — cancel an id that was never registered. Must not panic.
-        r.cancel("ghost-id");
-        r.remove("ghost-id");
+        r.cancel(&owner, "ghost-id");
+        r.remove(&owner, "ghost-id");
         assert_eq!(r.len(), 0);
     }
 

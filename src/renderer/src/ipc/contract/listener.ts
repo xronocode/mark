@@ -31,7 +31,8 @@
 //     + onUnmounted cleanup. HMR disposal hook deferred to B2 wave (needs
 //     real components to test against).
 
-import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+import { listen, type EventCallback, type UnlistenFn } from '@tauri-apps/api/event'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import { onUnmounted } from 'vue'
 import { IpcError, IpcErrorCode } from './types'
 
@@ -69,6 +70,13 @@ const channelEntries = new Map<string, ChannelEntry>()
  */
 const pendingChannels = new Map<string, Promise<ChannelEntry>>()
 
+/** Register a private native stream on this editor's WebviewWindow target. */
+export function listenEditorEvent<T>(channel: string, handler: EventCallback<T>): Promise<UnlistenFn> {
+  return listen(channel, handler, {
+    target: { kind: 'WebviewWindow', label: getCurrentWindow().label }
+  })
+}
+
 async function ensureEntry(channel: string): Promise<ChannelEntry> {
   const existing = channelEntries.get(channel)
   if (existing) return existing
@@ -78,7 +86,8 @@ async function ensureEntry(channel: string): Promise<ChannelEntry> {
 
   const created = (async () => {
     const handlers = new Set<{ handler: IpcEventHandler }>()
-    const unlisten = await listen(channel, (event) => {
+    const subscribe = channel === 'mt::search-event' ? listenEditorEvent : listen
+    const unlisten = await subscribe(channel, (event) => {
       for (const { handler } of handlers) {
         try {
           handler(event.payload, event.event)

@@ -6,6 +6,7 @@
  */
 
 import { listen } from '@tauri-apps/api/event'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 
 // Mock vue's onUnmounted
 const onUnmountedMock = vi.fn()
@@ -35,6 +36,23 @@ describe('useIpcListener', () => {
     await useIpcListener('test-ch-listen', handler, { manual: true })
 
     expect(listen).toHaveBeenCalledWith('test-ch-listen', expect.any(Function))
+  })
+
+  it('routes search results through the current editor webview target', async () => {
+    const label = 'editor-00000000000000000000000000000003'
+    vi.mocked(getCurrentWindow).mockReturnValueOnce({
+      ...getCurrentWindow(),
+      label
+    })
+    const handler = vi.fn()
+    const dispose = await useIpcListener('mt::search-event', handler, { manual: true })
+
+    expect(listen).toHaveBeenCalledWith('mt::search-event', expect.any(Function), {
+      target: { kind: 'WebviewWindow', label }
+    })
+    capturedHandler!({ payload: { searchId: 'same-search' }, event: 'mt::search-event' })
+    expect(handler).toHaveBeenCalledWith({ searchId: 'same-search' }, 'mt::search-event')
+    dispose()
   })
 
   it('invokes handler with payload and event name', async () => {

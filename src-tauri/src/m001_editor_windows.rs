@@ -36,7 +36,7 @@ use tauri::{
     AppHandle, Emitter, EventTarget, Manager, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct EditorTarget {
     label: String,
     lifetime: u128,
@@ -184,6 +184,8 @@ pub(crate) fn track_window(window: &WebviewWindow, target: EditorTarget) {
                     app.state::<crate::m058_window_effects::WindowEffectsState>()
                         .remove(target.label());
                     windows.remove(&target);
+                    app.state::<crate::m013b::SearchRegistry>()
+                        .cancel_owner(&target);
                 }
             }
             _ => {}
@@ -440,5 +442,37 @@ mod registry {
         windows.remove(&stale);
         assert!(windows.mark_ready(&current));
         assert_eq!(windows.ready_target(EXTRA), Some(current));
+    }
+}
+
+#[cfg(test)]
+mod workspace_leases {
+    use super::*;
+    use crate::m013b::SearchRegistry;
+
+    #[test]
+    fn cancelling_or_releasing_one_editor_cannot_cancel_another_with_the_same_id() {
+        let windows = EditorWindows::default();
+        let a = windows.register_primary().unwrap();
+        let label = "editor-00000000000000000000000000000003";
+        let b = windows.register(label, None).unwrap();
+        let search = SearchRegistry::default();
+
+        let at = search.insert(&a, "same-search").unwrap();
+        let bt = search.insert(&b, "same-search").unwrap();
+        assert!(search.insert(&a, "same-search").is_none());
+        search.cancel(&a, "same-search");
+        assert!(at.load(Ordering::SeqCst));
+        assert!(!bt.load(Ordering::SeqCst));
+
+        search.cancel_owner(&b);
+        windows.remove(&b);
+        assert!(bt.load(Ordering::SeqCst));
+        let replacement = windows.register(label, None).unwrap();
+        let new_token = search.insert(&replacement, "same-search").unwrap();
+        search.cancel(&b, "same-search");
+        search.remove(&b, "same-search");
+        assert!(!new_token.load(Ordering::SeqCst));
+        assert!(search.insert(&replacement, "same-search").is_none());
     }
 }

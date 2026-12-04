@@ -96,6 +96,7 @@ import { listen as _tauriListen, once as _tauriOnce, emit as _tauriEmit } from '
 // import-time window.electron readers; pinned by
 // tests/renderer/_shims/install-window-globals.test.js).
 import { translateSearchEvent } from './search-event-translation'
+import { listenEditorEvent } from '@/ipc/contract/listener'
 
 // ─── URL args parity with v1.2.3 main process ─────────────────────────
 // In Electron, the main process appended `?udp=<path>&wid=0&type=editor`
@@ -407,7 +408,7 @@ const electron = {
       const listen = _tauriListen
       let wrappedListener
       if (channel === 'mt::search-event') {
-        wrappedListener = listen(channel, (event) => {
+        wrappedListener = listenEditorEvent(channel, (event) => {
           const m = event.payload
           if (!m) return
           // C-SEARCH-RESULT-CONTRACT: the payload translation lives in
