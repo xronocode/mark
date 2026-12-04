@@ -58,6 +58,15 @@ describe('pinned store', () => {
     expect(prefs.mutatePin).not.toHaveBeenCalled()
   })
 
+  it('uses an empty list when the stored pin list is malformed', async () => {
+    const store = usePinnedStore()
+    store.pinnedFiles = ['/tmp/a.md']
+    prefs.get.mockResolvedValue({ path: '/tmp/a.md' })
+
+    expect(await store.LOAD_PINNED_FILES()).toEqual([])
+    expect(store.isPinned('/tmp/a.md')).toBe(false)
+  })
+
   it('sends a desired state to the backend and reads after success or no-op', async () => {
     const store = usePinnedStore()
     prefs.mutatePin.mockResolvedValueOnce(true).mockResolvedValueOnce(false).mockResolvedValue(true)
@@ -134,6 +143,73 @@ describe('pinned store', () => {
     await store.UNPIN_FILE('/tmp/a.md')
     await retry()
     expect(prefs.mutatePin).toHaveBeenCalledTimes(2)
+  })
+
+  it('retries the current failed intent from the notification', async () => {
+    const store = usePinnedStore()
+    const path = '/tmp/a.md'
+    prefs.mutatePin.mockRejectedValueOnce(new Error('persistence failed')).mockResolvedValueOnce(true)
+    prefs.get.mockResolvedValueOnce([]).mockResolvedValueOnce([path])
+
+    expect(await store.PIN_FILE(path)).toBe(false)
+    expect(await notice.notify.mock.calls[0][0].actions[0].handler()).toBe(true)
+    expect(store.pinnedFiles).toEqual([path])
+    expect(store.pinWriteFailed).toBe(false)
+  })
+
+  it('keeps the latest availability when an older read replies last', async () => {
+    const store = usePinnedStore()
+    const path = '/tmp/a.md'
+    const older = deferred()
+    const newer = deferred()
+    const firstRead = store.CHECK_PATH_AVAILABILITY(path, () => older.promise, () => true)
+    const secondRead = store.CHECK_PATH_AVAILABILITY(path, () => newer.promise, () => true)
+
+    newer.resolve('present')
+    expect(await secondRead).toBe('present')
+    older.resolve('missing')
+    expect(await firstRead).toBeNull()
+    expect(store.isKnownMissing(path)).toBe(false)
+  })
+
+  it('retains recently observed missing paths when the cache fills', () => {
+    const store = usePinnedStore()
+    const files = Array.from({ length: 128 }, (_, index) => `/tmp/${index}.md`)
+    for (const path of files) store.SET_PATH_AVAILABILITY(path, 'missing')
+    store.SET_PATH_AVAILABILITY(files[0], 'missing')
+    const newest = '/tmp/newest.md'
+    store.SET_PATH_AVAILABILITY(newest, 'missing')
+
+    expect(store.isKnownMissing(files[1])).toBe(false)
+    expect(store.isKnownMissing(files[0])).toBe(true)
+    expect(store.isKnownMissing(newest)).toBe(true)
+  })
+
+  it('toggles an unpinned path and rejects malformed pin requests', async () => {
+    const store = usePinnedStore()
+    const path = '/tmp/a.md'
+    prefs.mutatePin.mockResolvedValue(true)
+    prefs.get.mockResolvedValue([path])
+
+    expect(await store.PIN_FILE('')).toBe(false)
+    expect(await store.UNPIN_FILE(null)).toBe(false)
+    expect(await store.UNPIN_FILE('')).toBe(false)
+    expect(await store.TOGGLE_PIN(path)).toBe(true)
+    expect(store.pinnedFiles).toEqual([path])
+    expect(prefs.mutatePin.mock.calls).toEqual([[{ kind: 'set', path, pinned: true }]])
+  })
+
+  it('places an item before its destination when moving it up', async () => {
+    const store = usePinnedStore()
+    const destination = '/tmp/a.md'
+    const path = '/tmp/b.md'
+    store.pinnedFiles = [destination, path]
+    prefs.mutatePin.mockResolvedValue(true)
+    prefs.get.mockResolvedValue([path, destination])
+
+    expect(await store.MOVE_PINNED({ from: 1, to: 0 })).toBe(true)
+    expect(prefs.mutatePin).toHaveBeenCalledWith({ kind: 'move', path, destination, position: 'before' })
+    expect(store.pinnedFiles).toEqual([path, destination])
   })
 
   it('preserves missing status through unavailable reads and ignores a reply after the observer expires', async () => {
