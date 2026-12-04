@@ -15,9 +15,11 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - 2026-12-04: pin availability and mutation tests distinguish stale probes, committed writes and superseded failures.
 //   LAST_CHANGE: v1.1.0 - 2026-12-03 C-SIDEBAR-FILES-RECENTS: verify intent and authoritative reconciliation.
 // END_CHANGE_SUMMARY
 
+import { ref } from 'vue'
 import { setupTestPinia } from '../pinia'
 import { usePinnedStore, PINNED_FILES_KEY } from '@/store/pinned'
 import notice from '@/services/notification'
@@ -28,9 +30,12 @@ vi.mock('@/i18n', () => ({ t: (key) => key }))
 vi.mock('@/services/notification', () => ({ default: { notify: vi.fn() } }))
 
 const deferred = () => {
-  let resolve
-  const promise = new Promise((done) => { resolve = done })
-  return { promise, resolve }
+  let resolve, reject
+  const promise = new Promise((done, fail) => {
+    resolve = done
+    reject = fail
+  })
+  return { promise, resolve, reject }
 }
 
 describe('pinned store', () => {
@@ -128,6 +133,65 @@ describe('pinned store', () => {
 
     await store.UNPIN_FILE('/tmp/a.md')
     await retry()
+    expect(prefs.mutatePin).toHaveBeenCalledTimes(2)
+  })
+
+  it('preserves missing status through unavailable reads and ignores a reply after the observer expires', async () => {
+    const store = usePinnedStore()
+    const path = '/tmp/a.md'
+    store.SET_PATH_AVAILABILITY(path, 'missing')
+    expect(await store.CHECK_PATH_AVAILABILITY(path, async () => 'unavailable', () => true))
+      .toBe('unavailable')
+    expect(store.isKnownMissing(path)).toBe(true)
+
+    const response = deferred()
+    const observation = store.CHECK_PATH_AVAILABILITY(path, () => response.promise, () => false)
+    response.resolve('present')
+    expect(await observation).toBeNull()
+    expect(store.isKnownMissing(path)).toBe(true)
+  })
+
+  it('keeps the exact committed path when a tab changes identity after dispatch', async () => {
+    const store = usePinnedStore()
+    const path = '/tmp/a.md'
+    const newPath = '/tmp/renamed.md'
+    const tabPath = ref(path)
+    const commit = deferred()
+    prefs.mutatePin.mockReturnValueOnce(commit.promise)
+    prefs.get.mockResolvedValue([path])
+
+    const result = store.APPLY_PIN_INTENT({ kind: 'set', path, pinned: true }, () => tabPath.value === path)
+    tabPath.value = newPath
+    commit.resolve(true)
+
+    expect(await result).toBe('changed')
+    expect(store.pinnedFiles).toEqual([path])
+    expect(store.isPinned(newPath)).toBe(false)
+    expect(await store.RETRY_PIN_MUTATION()).toBe(false)
+    expect(prefs.mutatePin).toHaveBeenCalledTimes(1)
+  })
+
+  it('reconciles a superseded failure without replacing the latest retry guard', async () => {
+    const store = usePinnedStore()
+    const latestPath = '/tmp/latest.md'
+    const latestTabPath = ref(latestPath)
+    const older = deferred()
+    const latest = deferred()
+    prefs.mutatePin.mockReturnValueOnce(older.promise).mockReturnValueOnce(latest.promise)
+    const firstResult = store.APPLY_PIN_INTENT({ kind: 'set', path: '/tmp/old.md', pinned: true })
+    const latestResult = store.APPLY_PIN_INTENT({ kind: 'set', path: latestPath, pinned: true }, () => latestTabPath.value === latestPath)
+
+    older.reject(new Error('superseded write failed'))
+    expect(await firstResult).toBe('failed')
+    expect(notice.notify).not.toHaveBeenCalled()
+    expect(store.pinWriteFailed).toBe(false)
+
+    latestTabPath.value = '/tmp/renamed.md'
+    latestTabPath.value = latestPath
+    latest.reject(new Error('latest write failed'))
+    expect(await latestResult).toBe('failed')
+    expect(notice.notify).toHaveBeenCalledTimes(1)
+    expect(await store.RETRY_PIN_MUTATION()).toBe(false)
     expect(prefs.mutatePin).toHaveBeenCalledTimes(2)
   })
 
