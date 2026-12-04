@@ -3749,6 +3749,9 @@
           the same scroll for width changes (zero-width display:none entries
           are ignored; observer disconnects on unmount) — pinned in
           tests/renderer/components/tabs-scroll.test.js resize cases.
+          C-EDITOR-TAB-STRIP-DEFAULT AC-12 covers coalesced measurement at
+          exact fit, focus handoff after removing a focused overflow button,
+          preserved focus outside the strip, and cancellation on unmount.
         </Scenario>
         <Scenario>
           scenario-26: the title-bar breadcrumb never collides with the nav

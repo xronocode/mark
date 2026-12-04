@@ -25,8 +25,8 @@
 //   makeTabs - build the shared 5-tab strip fixture (100px tabs, 250px viewport)
 //   seedAndMount - seed the editor store with the strip and mount tabs.vue with stubbed geometry
 // END_MODULE_MAP
-import { shallowMount } from '@vue/test-utils'
-import { nextTick } from 'vue'
+import { mount, shallowMount } from '@vue/test-utils'
+import { h, nextTick } from 'vue'
 import { setupTestPinia } from '../pinia'
 import { createI18n } from 'vue-i18n'
 import { computeActiveTabScroll } from '@/util/tabsScroll'
@@ -129,6 +129,98 @@ const seedAndMount = async ({ currentFileIndex = 0, initialScrollLeft = 0, attac
 
   return { wrapper, editorStore, layoutStore: useLayoutStore(), container, strip }
 }
+
+describe('tab strip overflow focus', () => {
+  let host
+  let wrapper
+  let layoutStore
+  let measureStrip
+  let observer
+  let outside
+
+  const settleFrame = async () => {
+    vi.advanceTimersToNextFrame()
+    await nextTick()
+  }
+
+  beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
+    outside = document.createElement('button')
+    document.body.append(outside)
+    const pinia = setupTestPinia()
+    const editorStore = useEditorStore()
+    editorStore.tabs = makeTabs()
+    editorStore.currentFile = editorStore.tabs[0]
+    layoutStore = useLayoutStore()
+    layoutStore.showTabBar = true
+    host = mount({
+      props: { visible: Boolean },
+      setup: (props) => () => props.visible ? h(Tabs) : null
+    }, {
+      attachTo: document.body,
+      props: { visible: true },
+      global: { plugins: [pinia, i18n] }
+    })
+    wrapper = host.getComponent(Tabs)
+    measureStrip = vi.spyOn(wrapper.element, 'getBoundingClientRect').mockReturnValue({ width: 500 })
+    stubElement(wrapper.get('.tabs-container').element, { getBoundingClientRect: () => ({ width: 500 }) })
+    stubElement(wrapper.get('.new-file').element, { getBoundingClientRect: () => ({ width: 28 }) })
+    observer = resizeObservers.at(-1)
+    await settleFrame()
+    bus.emit.mockClear()
+  })
+
+  afterEach(() => {
+    host?.unmount()
+    host = undefined
+    outside?.remove()
+    vi.useRealTimers()
+  })
+
+  it.each([true, false])('coalesces an exact-fit resize and restores focus only if overflow held it (%s)', async (focusOverflow) => {
+    const toggle = wrapper.get('.open-documents-toggle').element
+    const focused = focusOverflow ? toggle : outside
+    focused.focus()
+    expect(document.activeElement).toBe(focused)
+    measureStrip.mockClear()
+    measureStrip.mockReturnValue({ width: 528 })
+    observer.callback([{ contentRect: { width: 528 } }])
+    observer.callback([{ contentRect: { width: 528 } }])
+    await settleFrame()
+
+    expect(measureStrip).toHaveBeenCalledOnce()
+    expect(wrapper.find('.open-documents-toggle').exists()).toBe(false)
+    if (focusOverflow) {
+      expect(bus.emit).toHaveBeenCalledExactlyOnceWith('mt::open-documents-editor-fallback')
+    } else {
+      expect(document.activeElement).toBe(outside)
+      expect(bus.emit).not.toHaveBeenCalledWith('mt::open-documents-editor-fallback')
+    }
+  })
+
+  it('preserves an outside focus destination when the strip is hidden', async () => {
+    wrapper.get('.open-documents-toggle').element.focus()
+    layoutStore.showTabBar = false
+    await nextTick()
+    outside.focus()
+    await settleFrame()
+
+    expect(wrapper.find('.open-documents-toggle').exists()).toBe(false)
+    expect(document.activeElement).toBe(outside)
+    expect(bus.emit).not.toHaveBeenCalledWith('mt::open-documents-editor-fallback')
+  })
+
+  it('hands off focus and cancels a queued measurement when the strip unmounts', async () => {
+    wrapper.get('.open-documents-toggle').element.focus()
+    measureStrip.mockClear()
+    observer.callback([{ contentRect: { width: 520 } }])
+    await host.setProps({ visible: false })
+    await settleFrame()
+
+    expect(measureStrip).not.toHaveBeenCalled()
+    expect(bus.emit).toHaveBeenCalledExactlyOnceWith('mt::open-documents-editor-fallback')
+  })
+})
 
 describe('tab drag reorder', () => {
   const tabIds = (editorStore) => editorStore.displayedTabs.map(({ id }) => id)

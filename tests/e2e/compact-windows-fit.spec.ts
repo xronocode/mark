@@ -521,6 +521,16 @@ test.describe('Open documents at the editor minimum', () => {
     await atSize(page, exactFit, 400)
     await expect(toggle).toHaveCount(0)
     await expect(strip.locator('li.active')).toBeFocused()
+
+    await atSize(page, exactFit - 1, 400)
+    await expect(toggle).toBeVisible()
+    const title = page.getByRole('button', { name: 'Document info' })
+    await title.focus()
+    await expect(title).toBeFocused()
+    await atSize(page, exactFit, 400)
+    await expect(toggle).toHaveCount(0)
+    await expect(title).toBeFocused()
+    await expect(popup).toBeHidden()
   })
 
   test('the empty Pinned pane offers the current saved file and transfers focus after pinning', async ({ page }) => {
