@@ -19,6 +19,7 @@ import bus from '@/bus'
 import OpenDocuments from '@/components/editorWithTabs/openDocuments.vue'
 import { showContextMenu } from '@/contextMenu/tabs'
 import { useEditorStore } from '@/store/editor'
+import { usePinnedStore } from '@/store/pinned'
 import { setupTestPinia } from '../../pinia'
 
 vi.mock('@/contextMenu/tabs', () => ({
@@ -31,6 +32,7 @@ const i18n = createI18n({
   messages: {
     en: {
       menu: { view: { openDocuments: 'Open documents' } },
+      sideBar: { tree: { pinned: 'Pinned' } },
       openDocuments: {
         empty: 'No open documents',
         untitled: 'Untitled document',
@@ -124,6 +126,22 @@ describe('Open documents', () => {
     }
   })
 
+  it('announces pin membership on the exact path when filenames match', async () => {
+    const pinned = usePinnedStore()
+    pinned.pinnedFiles = ['/outside/notes.md']
+    await show()
+    const workspace = wrapper.get('[data-document-id="a"] .document-open')
+    const outside = wrapper.get('[data-document-id="b"] .document-open')
+
+    expect(workspace.attributes('aria-label')).toBe('notes.md · /workspace')
+    expect(outside.attributes('aria-label')).toBe('notes.md · /outside · Pinned')
+
+    pinned.pinnedFiles = []
+    await flushPromises()
+    expect(outside.attributes('aria-label')).toBe('notes.md · /outside')
+    expect(wrapper.isVisible()).toBe(true)
+  })
+
   it('keeps the list open on Cancel and focuses the next row after closing', async () => {
     const close = vi.spyOn(editor, 'CLOSE_TAB')
       .mockResolvedValueOnce({ status: 'cancelled' })
@@ -167,6 +185,36 @@ describe('Open documents', () => {
     expect(wrapper.isVisible()).toBe(false)
   })
 
+  it('blocks overlapping actions during Save all and restores focus after a write failure', async () => {
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    let rejectSave
+    const save = vi.spyOn(editor, 'ASK_FOR_SAVE_ALL').mockImplementationOnce(() => new Promise((_, reject) => {
+      rejectSave = reject
+    }))
+    const closeAll = vi.spyOn(editor, 'CLOSE_ALL_TABS').mockResolvedValue({ status: 'completed' })
+    const update = vi.spyOn(editor, 'UPDATE_CURRENT_FILE')
+    await show()
+    const [saveButton, closeButton] = wrapper.findAll('.document-actions button')
+    await saveButton.trigger('click')
+    await saveButton.trigger('click')
+    await closeButton.trigger('click')
+    await wrapper.findAll('.document-open')[0].trigger('click')
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+
+    expect(save).toHaveBeenCalledOnce()
+    expect(closeAll).not.toHaveBeenCalled()
+    expect(update).not.toHaveBeenCalled()
+    expect(wrapper.isVisible()).toBe(true)
+
+    const error = new Error('fixture write failed')
+    rejectSave(error)
+    await flushPromises()
+    expect(warning).toHaveBeenCalledWith('[openDocuments] document operation failed:', error)
+    expect(editor.tabs).toHaveLength(3)
+    expect(wrapper.isVisible()).toBe(true)
+    expect(document.activeElement).toBe(saveButton.element)
+  })
+
   it('routes a hidden-strip row keyboard menu to the same tab and restores its focus', async () => {
     vi.mocked(showContextMenu).mockResolvedValue(undefined)
     await show()
@@ -178,6 +226,40 @@ describe('Open documents', () => {
       expect.objectContaining({ id: 'b', pathname: '/outside/notes.md' })
     )
     expect(document.activeElement).toBe(row.element)
+  })
+
+  it('dismisses from the overflow toggle and restores focus to that button', async () => {
+    const overflow = document.createElement('button')
+    overflow.className = 'open-documents-toggle'
+    document.body.append(overflow)
+    try {
+      overflow.focus()
+      bus.emit('mt::toggle-open-documents', overflow)
+      await flushPromises()
+      expect(document.activeElement).toBe(wrapper.findAll('.document-open')[0].element)
+
+      bus.emit('mt::toggle-open-documents', overflow)
+      await flushPromises()
+      expect(wrapper.isVisible()).toBe(false)
+      expect(document.activeElement).toBe(overflow)
+    } finally {
+      overflow.remove()
+    }
+  })
+
+  it('keeps the document row focused when its context menu fails', async () => {
+    const error = new Error('fixture menu failed')
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.mocked(showContextMenu).mockRejectedValueOnce(error)
+    await show()
+    const row = wrapper.get('[data-document-id="b"] .document-open')
+
+    await row.trigger('contextmenu')
+    await flushPromises()
+
+    expect(warning).toHaveBeenCalledWith('[openDocuments] context menu failed:', error)
+    expect(document.activeElement).toBe(row.element)
+    expect(wrapper.isVisible()).toBe(true)
   })
 
   it('keeps focus on the same row through background reorder and picks a neighbor only after its removal', async () => {
@@ -222,6 +304,26 @@ describe('Open documents', () => {
       original.remove()
       menu.remove()
       destination.remove()
+    }
+  })
+
+  it('consumes only the Escape release after dismissing the documents list', async () => {
+    const keyup = vi.fn()
+    document.addEventListener('keyup', keyup)
+    try {
+      await show()
+      document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      await flushPromises()
+
+      welcome.dispatchEvent(new KeyboardEvent('keyup', { key: 'Shift', bubbles: true }))
+      welcome.dispatchEvent(new KeyboardEvent('keyup', { key: 'Escape', bubbles: true }))
+      welcome.dispatchEvent(new KeyboardEvent('keyup', { key: 'Escape', bubbles: true }))
+
+      expect(keyup.mock.calls.map(([event]) => event.key)).toEqual(['Shift', 'Escape'])
+      expect(document.activeElement).toBe(welcome)
+      expect(wrapper.isVisible()).toBe(false)
+    } finally {
+      document.removeEventListener('keyup', keyup)
     }
   })
 
