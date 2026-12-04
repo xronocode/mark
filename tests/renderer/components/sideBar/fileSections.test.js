@@ -20,6 +20,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - 2026-12-04: cover delayed activation during pane changes, retries for removed entries, and pinned-menu keyboard focus.
 //   LAST_CHANGE: v1.4.0 - 2026-12-03 C-SIDEBAR-FILES-RECENTS T-030: assert dated grouping, snapshot and activation guards, committed pin intent and bounded checks.
 //   v1.3.0 - 2026-10-19 C-67: Clear Recent broom tests.
 //   v1.1.0 - 2026-10-17 C-51 T-013: icon-less list rows.
@@ -437,6 +438,45 @@ describe('components/sideBar/fileSections.vue', () => {
     expect(pane().get('.section-empty').text()).toContain('History is empty')
   })
 
+  it('does not finish opening a Recent entry after its pane changes during validation', async () => {
+    await mountSections()
+    let finishRead
+    invoke.mockImplementationOnce(() => new Promise((resolve) => { finishRead = resolve }))
+    await row('/tmp/z-newest.md').get('.section-open').trigger('click')
+    await flushPromises()
+    expect(finishRead).toBeTypeOf('function')
+    await wrapper.setProps({ activePane: 'pinned' })
+    finishRead([dated('/tmp/z-newest.md', TODAY)])
+    await flushPromises()
+
+    expect(window.electron.ipcRenderer.send).not.toHaveBeenCalled()
+    expect(pane('pinned').isVisible()).toBe(true)
+  })
+
+  it('clears a failed removal when the retry finds the entry already gone', async () => {
+    await mountSections()
+    const entry = '/tmp/z-newest.md'
+    failRecentWrite = true
+    await row(entry).get('.section-remove').trigger('click')
+    await flushPromises()
+    const retry = pane().get('.section-message button')
+    retry.element.focus()
+
+    failRecentWrite = false
+    await notifyHistory([dated('/tmp/y-second.md')])
+    await retry.trigger('click')
+    await flushPromises()
+
+    expect(invoke.mock.calls.filter(([command]) => command === 'mt_recent_remove')).toHaveLength(1)
+    expect(pane().find('.section-message button').exists()).toBe(false)
+    const heading = pane().get('h2').element
+    expect(document.activeElement).toBe(heading)
+    expect(names()).toEqual(['z-newest.md', 'y-second.md'])
+    heading.blur()
+    await flushPromises()
+    expect(names()).toEqual(['y-second.md'])
+  })
+
   it('distinguishes a read failure from empty history and retries', async () => {
     failRead = true
     await mountSections()
@@ -514,6 +554,24 @@ describe('components/sideBar/fileSections.vue', () => {
     await flushPromises()
     expect(names('pinned')).toEqual(['pin-b.md', 'pin-gone.md'])
     expect(document.activeElement).toBe(row('/tmp/pin-gone.md', 'pinned').get('.section-row-actions').element)
+  })
+
+  it('skips disabled pinned actions on the keyboard and restores the trigger on Escape', async () => {
+    await mountSections('pinned')
+    const trigger = row('/tmp/pin-a.md', 'pinned').get('.section-row-actions')
+    await trigger.trigger('click')
+    const menu = pane('pinned').get('[role="menu"]')
+    const [disabled, down, unpin] = menu.findAll('button')
+    expect(disabled.element.disabled).toBe(true)
+    expect(document.activeElement).toBe(down.element)
+    await menu.trigger('keydown', { key: 'ArrowUp' })
+    expect(document.activeElement).toBe(unpin.element)
+    await menu.trigger('keydown', { key: 'Home' })
+    expect(document.activeElement).toBe(down.element)
+    await menu.trigger('keydown', { key: 'Escape' })
+    expect(pane('pinned').find('[role="menu"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(trigger.element)
+    expect(invoke.mock.calls.filter(([command]) => command === 'mt_prefs_mutate_pin')).toHaveLength(0)
   })
 
   it('retries a refused pin write against the committed order', async () => {
