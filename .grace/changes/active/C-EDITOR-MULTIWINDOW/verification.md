@@ -1,6 +1,33 @@
 # Editor multiwindow verification ledger
 
-Status is pending implementation. The current installed candidate proves the one-editor close controls. It cannot supply any two-editor result for this ledger.
+Verification is in progress. The macOS development package below supplies partial installed evidence. Final acceptance requires the full matrix on a common candidate revision.
+
+## First native and browser results
+
+Source revision `7bee2343481ce3eddbe35a0e7779173180450a43`, tree `47a60fcd0c48f746aa1c2f0fb239e4b60dce121e`. The isolated macOS application binary had SHA-256 `bc7115609717870486b2076d7a03d8d522e97c97189aec62370964733417c9f0`.
+
+| Evidence | Verified result |
+| --- | --- |
+| macOS menu and CLI, part of AC-MW-01 | File → New Window created Welcome in native window `104766` and preserved the document in `104755`. A forwarded request for the already open file kept the same two windows and raised `104755`. A mixed request placed its new file in `104772` and raised the final file's existing owner `104755`. A forwarded bare request created `104776`; New Tab from the native menu opened an untitled document there. |
+| macOS shared View, part of AC-MW-03 and AC-14 | The native View action hid the tab strip in both saved-document windows and kept each document selected. The preference fanout reached all four editors, and the native checkmark cleared. The two fixture hashes matched their initial bytes after normal application Quit. The four recorded processes and both test bundles were gone after cleanup. |
+| Browser selection and regressions | `webkit-session` and `webkit-tab-strip` selected 31 cases in six files and all 31 passed. The focused Chromium run selected 23 cases in five files and all 23 passed. Browser events use the Tauri shim and supplement the installed runs. |
+| Native unit tests | 801 passed and one was ignored by the suite. The CLI regression covers executable argv, bare and mixed requests, and the conflict with the folder option. |
+
+## Save and Close regression and retest
+
+On `c7a9fdb56ad754cca3fa83138d1031bc03dc4656`, a keystroke changed the rendered Markdown in a secondary editor opened by CLI, but native Save wrote the original bytes. The native close control then closed the window without offering to save. The primary editor saved the same type of edit successfully. The regression test reproduced the missed edit in a ready editor after deferred native activation.
+
+On `71c4c8384a6da70005e28b4665d5388c031a641f`, native Save wrote the rich edit to the secondary file. With autosave disabled, Cancel kept the secondary window's draft and preserved both fixture hashes. Discard closed only the secondary native window and preserved both hashes. Save & Close wrote the expected bytes to the secondary file, preserved the primary file, and left only the primary editor. The macOS package and executable were removed after normal Quit. This supplies partial AC-MW-02, AC-MW-04 and AC-14 evidence. The installed Linux ARM64 package from the same revision opened two native editors with Ctrl+Shift+N, displayed Welcome in the second window and closed each independently without changing the saved fixture. The Linux package and both test containers were removed.
+
+The same revision supplies partial macOS AC-MW-05 evidence. In the first native Quit attempt, choosing Discard in the first editor and Cancel in the second preserved both dirty drafts and both original file hashes. On the next attempt, Save & Quit in both editors wrote both expected edits and ended the application. The recorded app and launch processes, bundles and standalone binary were gone after cleanup.
+
+On `45089539b`, the installed macOS app opened two different files named `Shared.md` in separate native windows. Pinning both produced two distinct canonical entries. Unpinning the first left the second entry and the active editor unchanged. After restart, the second file's disclosure offered Remove from Pinned and the original file bytes still matched. This supplies partial evidence for the AC-10 second-window case and AC-MW-03. The run retained screenshots and hashes after removing the test binaries.
+
+The same revision supplies partial macOS AC-MW-06 evidence. After normal Quit, launch without a file restored both saved documents into separate native windows and returned the secondary editor to the foreground. Closing the secondary window and repeating Quit and launch restored only the primary editor. Both original fixture hashes matched, and the standalone binary and bundles were removed after the final Quit.
+
+On `8df690e72`, the native macOS Quit prompt was visible when an explicit CLI window request arrived. That request cancelled Quit, dismissed the old prompt, preserved the primary editor's draft, and opened the other file in a second native window. A subsequent Quit displayed a fresh prompt. Discard exited normally and preserved both original hashes. This supplies partial AC-MW-01 and AC-MW-05 evidence. The binaries and windows were removed after the run.
+
+The installed Linux ARM64 package at `8df690e72` (SHA-256 `532b65de33b024f7ed32bd962e0050c1fc2c5f9526b2adfa7fefcfaca3357913`) opened a second native editor from the custom File menu. The tab context menu pinned and unpinned the primary document, and the custom View menu hid its tab strip. Alt+F4 closed the secondary editor. The primary stayed open but showed a save or close failure notification. Tauri also delivered the secondary window's addressed event to the primary listener because the listener used the `Any` event target. The two-renderer regression models this dispatch and checks that only the addressed editor receives the close event. The primary file hash matched after normal close, and the test package and containers were removed. Repeat this installed check on the final candidate.
 
 | Criterion | Automated cases to add or extend | Installed acceptance |
 | --- | --- | --- |

@@ -427,6 +427,9 @@ const electron = {
           // jsdom there.
           for (const d of translateSearchEvent(m)) handler(event, d)
         })
+      } else if (channel === 'mt::ask-for-close') {
+        // Tauri delivers addressed events to Any listeners too.
+        wrappedListener = listenEditorEvent(channel, (event) => handler(event, event.payload))
       } else {
         wrappedListener = listen(channel, (event) => handler(event, event.payload))
       }

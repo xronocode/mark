@@ -31,8 +31,8 @@
 
 import type { Page } from '@playwright/test'
 
-export async function installTauriShim(page: Page): Promise<void> {
-  await page.addInitScript(() => {
+export async function installTauriShim(page: Page, label = 'main'): Promise<void> {
+  await page.addInitScript((label) => {
     // Per-spec override map; defaults below cover boot.
     if (!(window as any).__mockInvoke) (window as any).__mockInvoke = {}
 
@@ -208,7 +208,7 @@ export async function installTauriShim(page: Page): Promise<void> {
         const id = ++(window as any).__shimListenerId
         const event = args?.event ?? '<unknown>'
         const handlerId = args?.handler ?? null
-        ;(window as any).__shimListeners.set(id, { event, handlerId })
+        ;(window as any).__shimListeners.set(id, { event, handlerId, target: args?.target })
         return id
       },
       'plugin:event|unlisten': (args: any) => {
@@ -236,10 +236,10 @@ export async function installTauriShim(page: Page): Promise<void> {
 
     ;(window as any).__TAURI_INTERNALS__ = {
       metadata: {
-        currentWindow: { label: 'main' },
-        currentWebview: { label: 'main', windowLabel: 'main' },
-        windows: [{ label: 'main' }],
-        webviews: [{ label: 'main', windowLabel: 'main' }]
+        currentWindow: { label },
+        currentWebview: { label, windowLabel: label },
+        windows: [{ label }],
+        webviews: [{ label, windowLabel: label }]
       },
       transformCallback: (cb: (msg: unknown) => void, _once?: boolean) => {
         const id = ++__callbackId
@@ -320,13 +320,15 @@ export async function installTauriShim(page: Page): Promise<void> {
 
     // Helper exposed for tests: emit a fake Tauri event to all
     // matching listeners. Returns the number of listeners notified.
-    ;(window as any).__emitFakeEvent = (event: string, payload: unknown) => {
+    ;(window as any).__emitFakeEvent = (event: string, payload: unknown, targetLabel?: string) => {
       let n = 0
       for (const meta of (window as any).__shimListeners.values()) {
         if (meta.event !== event) continue
+        // Tauri's Any listeners receive addressed events from every window.
+        if (targetLabel !== undefined && meta.target?.kind !== 'Any' && meta.target?.label !== targetLabel) continue
         const cb = (window as any).__shimCallbacks.get(meta.handlerId)
         if (typeof cb === 'function') {
-          cb({ event, payload, id: meta.handlerId, windowLabel: 'main' })
+          cb({ event, payload, id: meta.handlerId, windowLabel: label })
           n++
         }
       }
@@ -352,5 +354,5 @@ export async function installTauriShim(page: Page): Promise<void> {
 
     // eslint-disable-next-line no-console
     console.info('[tauri-shim] installed')
-  })
+  }, label)
 }
