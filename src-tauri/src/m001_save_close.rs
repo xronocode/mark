@@ -587,6 +587,7 @@ struct QuitAttempt {
     cancelled: tokio::sync::watch::Sender<bool>,
     expected: Option<(EditorTarget, tokio::sync::oneshot::Sender<QuitResponse>)>,
     deferred: Vec<crate::LaunchOpen>,
+    approved: Vec<EditorTarget>,
     sealed: bool,
 }
 
@@ -607,7 +608,7 @@ impl AppQuit {
         let (cancelled, receiver) = tokio::sync::watch::channel(false);
         let token = format!("{:032x}", rand::random::<u128>());
         *active = Some(QuitAttempt {
-            token: token.clone(), cancelled, expected: None, deferred: Vec::new(), sealed: false,
+            token: token.clone(), cancelled, expected: None, deferred: Vec::new(), approved: Vec::new(), sealed: false,
         });
         Some((token, receiver))
     }
@@ -631,9 +632,12 @@ impl AppQuit {
             return false;
         };
         let (_, response) = attempt.expected.take().expect("matched Quit participant");
-        if snapshot.is_some() && !windows.freeze_quit_editor(editor) {
-            let _ = response.send(None);
-            return false;
+        if snapshot.is_some() {
+            if !windows.freeze_quit_editor(editor) {
+                let _ = response.send(None);
+                return false;
+            }
+            attempt.approved.push(editor.clone());
         }
         response.send(snapshot).is_ok()
     }
@@ -671,10 +675,12 @@ impl AppQuit {
         notify: impl FnOnce(),
     ) -> Vec<crate::LaunchOpen> {
         let mut active = self.lock();
-        if !active.as_ref().is_some_and(|attempt| attempt.token == token && !attempt.sealed) {
+        let Some(attempt) = active.as_ref().filter(|attempt| attempt.token == token && !attempt.sealed) else {
             return Vec::new();
+        };
+        for editor in &attempt.approved {
+            windows.unfreeze_editor(editor);
         }
-        windows.unfreeze_quit();
         notify();
         active.take().expect("matched Quit attempt").deferred
     }
@@ -946,6 +952,23 @@ mod tests {
             native_open_ticket: None,
         }
     }
+    #[test]
+    fn app_quit_abort_does_not_unlock_an_individual_close() {
+        let windows = EditorWindows::default();
+        let primary = windows.register_primary().unwrap();
+        windows.mark_ready(&primary);
+        assert!(windows.freeze_quit_editor(&primary));
+        let quit = AppQuit::default();
+        let (token, _) = quit.begin().unwrap();
+        assert!(windows.quit_participants().is_none());
+        quit.abort(&windows, &token, || {});
+        let folder = TempDir::new().unwrap();
+        let path = folder.path().join("draft.md");
+        assert!(matches!(windows.reserve_open(&primary, path.clone()), Err("MT_EDITOR_QUIT_FROZEN")));
+        windows.unfreeze_editor(&primary);
+        assert!(windows.reserve_open(&primary, path).is_ok());
+    }
+
     #[test]
     fn app_quit_cancellation_releases_an_earlier_approval_without_committing() {
         let windows = EditorWindows::default();

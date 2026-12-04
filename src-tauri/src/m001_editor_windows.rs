@@ -374,7 +374,7 @@ impl EditorWindows {
 
     pub(crate) fn quit_participants(&self) -> Option<Vec<EditorTarget>> {
         let state = self.lock();
-        if state.quit_sealed || state.windows.values().any(|editor| {
+        if state.quit_sealed || !state.quit_frozen.is_empty() || state.windows.values().any(|editor| {
             !*editor.ready.borrow() || editor.closing.as_ref().is_some_and(|request| request.expires > std::time::Instant::now())
         }) {
             return None;
@@ -402,6 +402,7 @@ impl EditorWindows {
         self.lock().quit_frozen.remove(editor);
     }
 
+    #[cfg(test)]
     pub(crate) fn unfreeze_quit(&self) {
         let mut state = self.lock();
         state.quit_frozen.clear();
