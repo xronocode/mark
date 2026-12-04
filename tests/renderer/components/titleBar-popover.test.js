@@ -340,6 +340,10 @@ describe('titleBar trim + document info popover (C-40 T-002)', () => {
         expect(wrapper.get('.document-info-pin').attributes('aria-disabled')).toBe('true')
         expect(wrapper.get('.doc-info-popover').text()).toContain('File is missing')
 
+        await wrapper.get('.titlebar-title-btn').trigger('click')
+        await openPopover(wrapper)
+        expect(wrapper.get('.document-info-pin').attributes('aria-disabled')).toBe('true')
+
         pins.SET_PATH_AVAILABILITY(path, 'present')
         await flushPromises()
         const stale = wrapper.get('.document-info-pin')
@@ -493,6 +497,59 @@ describe('titleBar trim + document info popover (C-40 T-002)', () => {
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
       await flushPromises()
       expect(wrapper.find('.doc-info-popover').exists()).toBe(false)
+    })
+
+    it('lets the active modal consume Escape before closing the underlying disclosure', async () => {
+      const wrapper = mountBar()
+      const modal = document.createElement('div')
+      modal.setAttribute('aria-modal', 'true')
+      const cancel = document.createElement('button')
+      modal.append(cancel)
+      document.body.append(wrapper.element, modal)
+      try {
+        await openPopover(wrapper)
+        cancel.focus()
+        const modalEscape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+        cancel.dispatchEvent(modalEscape)
+        await flushPromises()
+        expect(modalEscape.defaultPrevented).toBe(false)
+        expect(wrapper.get('.doc-info-popover').isVisible()).toBe(true)
+        expect(document.activeElement).toBe(cancel)
+
+        modal.remove()
+        wrapper.get('.doc-info-popover button').element.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+        )
+        await flushPromises()
+        expect(wrapper.find('.doc-info-popover').exists()).toBe(false)
+        expect(document.activeElement).toBe(wrapper.get('.titlebar-title-btn').element)
+      } finally {
+        modal.remove()
+        wrapper.unmount()
+      }
+    })
+
+    it.each([false, true])('settles Escape before queued disclosure focus (reopen: %s)', async (reopen) => {
+      const wrapper = mountBar()
+      document.body.append(wrapper.element)
+      const trigger = wrapper.get('.titlebar-title-btn')
+      const restore = vi.spyOn(trigger.element, 'focus')
+      try {
+        window.fileUtils.stat.mockResolvedValue({ size: 4096 })
+        const pending = trigger.trigger('click')
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+        if (reopen) await trigger.trigger('click')
+        await pending
+        await flushPromises()
+
+        expect(trigger.attributes('aria-expanded')).toBe(String(reopen))
+        const target = reopen ? wrapper.get('.doc-info-popover button') : trigger
+        expect(document.activeElement).toBe(target.element)
+        expect(restore).toHaveBeenCalledTimes(reopen ? 0 : 1)
+      } finally {
+        restore.mockRestore()
+        wrapper.unmount()
+      }
     })
 
     it('an outside click closes; clicks inside the popover or on the title do not', async () => {
