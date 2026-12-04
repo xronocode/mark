@@ -344,6 +344,39 @@ test.describe('Recent and Pinned panes', () => {
     await expect.poll(() => opened.length).toBe(1)
   })
 
+  test('Recent and Pinned keep inaccessible files distinct from missing files', async ({ page }) => {
+    const denied = '/tmp/No such file/notes.md'
+    const missing = '/tmp/other/gone.md'
+    await bootTree(page, { ...baseState(), recentList: [denied, missing], pinnedList: [denied, missing] })
+    await page.evaluate(({ deniedPath, missingPath }) => {
+      const fixture = window as any
+      const priorStat = fixture.__mockInvoke.mt_fs_stat
+      fixture.__availabilityOpenPaths = []
+      fixture.__mockInvoke.mt_fs_stat = (args: { path: string }) => {
+        if (args.path === deniedPath) {
+          throw { code: 'MT_FS_PATH_DENIED', message: `path traversal: ${deniedPath} resolves outside sandbox /workspace` }
+        }
+        if (args.path === missingPath) throw { code: 'MT_FS_NOT_FOUND', message: 'File was removed' }
+        return priorStat(args)
+      }
+      fixture.__mockInvoke.mt_open_file = ({ args }: { args: [string, unknown] }) => {
+        fixture.__availabilityOpenPaths.push(args[0])
+      }
+    }, { deniedPath: denied, missingPath: missing })
+
+    for (const [index, section] of ['Recent', 'Pinned'].entries()) {
+      await page.getByRole('tab', { name: section, exact: true }).click()
+      const pane = page.getByRole('tabpanel', { name: section })
+      const action = pane.getByRole('button', { name: denied, exact: true })
+      await expect(action).toHaveAttribute('aria-description', /File availability/)
+      await expect(action).toBeEnabled()
+      await expect(pane.getByRole('button', { name: missing, exact: true })).toBeDisabled()
+      await action.press('Enter')
+      await expect.poll(() => page.evaluate(() => (window as any).__availabilityOpenPaths))
+        .toEqual(Array(index + 1).fill(denied))
+    }
+  })
+
   test('reopening a Recent group discards its outstanding file check', async ({ page }) => {
     const path = '/tmp/other/plan.md'
     await bootTree(page, { ...baseState(), recentList: [path] })
