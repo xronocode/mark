@@ -60,6 +60,7 @@
 //   mt_fs_move - native move command.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-MULTIWINDOW T-003: direct writes and deletion reserve the authorized destination through the filesystem operation.
 //   - 2026-11-21 C-SEC-SAVE-HANDLE: fence-before-open invariant in the shared
 //     validated writer — a second full check_path re-fence after
 //     create_dir_all, denial of any canonical-resolution change introduced
@@ -78,7 +79,7 @@ use crate::m010_security;
 use crate::m010_security::SecurityError;
 use crate::m013b::error::IpcError;
 use crate::m013b::state::{GrantedPath, SecurityCtx};
-use crate::m001_editor_windows::{EditorTarget, EditorWindows};
+use crate::m001_editor_windows::{EditorTarget, EditorWindows, PathMutation};
 use crate::m014_encoding;
 use std::fs;
 use std::io::Write;
@@ -155,6 +156,24 @@ fn resolve_fs_path(
 fn fs_owner(window: &WebviewWindow, command: &str) -> Result<EditorTarget, IpcError> {
     window.state::<EditorWindows>().target(window.label())
         .ok_or_else(|| fs_caller_error(command, "The editor window is unavailable"))
+}
+
+fn reserve_file_mutation<'a>(
+    editors: &'a EditorWindows,
+    owner: &EditorTarget,
+    access: &FileAccess,
+    command: &str,
+) -> Result<PathMutation<'a>, IpcError> {
+    let canonical = m010_security::check_path(access.fence(), Path::new(access.path(command)?))
+        .map_err(|error| IpcError::from_security_path(command, error))?;
+    editors
+        .reserve_mutation(owner, &[&canonical])
+        .map_err(|code| IpcError {
+            code: code.into(),
+            message: code.into(),
+            command: command.into(),
+            planned_phase: String::new(),
+        })
 }
 
 /// Inner pure-logic read: same body as `mt_fs_read` but takes a sandbox
@@ -339,6 +358,8 @@ pub async fn mt_fs_write(
     let command = "mt::fs::write";
     let owner = fs_owner(&window, command)?;
     let access = resolve_fs_path(&sec, &owner, &path, command, false)?;
+    let editors = window.state::<EditorWindows>();
+    let _reservation = reserve_file_mutation(&editors, &owner, &access, command)?;
     fs_write_inner(access.path(command)?, &content, access.fence())
 }
 
@@ -461,6 +482,8 @@ pub async fn mt_fs_mkdir(
     let command = "mt::fs::mkdir";
     let owner = fs_owner(&window, command)?;
     let access = resolve_fs_path(&sec, &owner, &path, command, false)?;
+    let editors = window.state::<EditorWindows>();
+    let _reservation = reserve_file_mutation(&editors, &owner, &access, command)?;
     fs_mkdir_inner(access.path(command)?, access.fence())
 }
 
@@ -495,6 +518,8 @@ pub async fn mt_fs_unlink(
     let command = "mt::fs::unlink";
     let owner = fs_owner(&window, command)?;
     let access = resolve_fs_path(&sec, &owner, &path, command, false)?;
+    let editors = window.state::<EditorWindows>();
+    let _reservation = reserve_file_mutation(&editors, &owner, &access, command)?;
     fs_unlink_inner(access.path(command)?, access.fence())
 }
 
@@ -574,6 +599,8 @@ pub async fn mt_fs_write_binary(
     let command = "mt::fs::write_binary";
     let owner = fs_owner(&window, command)?;
     let access = resolve_fs_path(&sec, &owner, &path, command, false)?;
+    let editors = window.state::<EditorWindows>();
+    let _reservation = reserve_file_mutation(&editors, &owner, &access, command)?;
     fs_write_binary_inner(access.path(command)?, &data, access.fence())
 }
 
@@ -625,6 +652,8 @@ pub async fn mt_fs_copy(
     let owner = fs_owner(&window, command)?;
     let source = resolve_fs_path(&sec, &owner, &src, command, false)?;
     let destination = resolve_fs_path(&sec, &owner, &dest, command, false)?;
+    let editors = window.state::<EditorWindows>();
+    let _reservation = reserve_file_mutation(&editors, &owner, &destination, command)?;
     fs_copy_between(
         source.path(command)?, destination.path(command)?,
         source.fence(), destination.fence(),
@@ -707,6 +736,47 @@ fn redact(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_file_mutation_refuses_another_editors_document_inside_a_shared_grant() {
+        use crate::m001_editor_windows::OpenAdmission;
+        use crate::m013b::state::GrantKind;
+
+        let editors = EditorWindows::default();
+        let owner = editors.reserve_editor(None).unwrap();
+        let caller = editors.reserve_editor(None).unwrap();
+        editors.mark_ready(&owner);
+        editors.mark_ready(&caller);
+        let grants = SecurityCtx::default();
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("shared.md");
+        fs::write(&path, "baseline").unwrap();
+        for editor in [&owner, &caller] {
+            grants.register_editor(editor);
+            grants.grant(editor, root.path(), GrantKind::Tree, None).unwrap();
+        }
+        let command = "mt::fs::write";
+        let path = path.to_str().unwrap();
+        let access = resolve_fs_path(&grants, &caller, path, command, false).unwrap();
+        let canonical = m010_security::check_path(
+            access.fence(), Path::new(access.path(command).unwrap()),
+        ).unwrap();
+        let OpenAdmission::Deliver(ticket) = editors.reserve_open(&owner, canonical).unwrap() else {
+            panic!("expected a native open ticket");
+        };
+        let ticket = ticket.wire();
+        assert!(editors.begin_adoption(&owner, &ticket));
+        assert!(editors.commit_adoption(&owner, &ticket));
+
+        let result = reserve_file_mutation(&editors, &caller, &access, command);
+        assert_eq!(result.err().unwrap().code, "MT_DOCUMENT_PATH_OWNED");
+        assert_eq!(fs::read_to_string(path).unwrap(), "baseline");
+
+        let owner_access = resolve_fs_path(&grants, &owner, path, command, false).unwrap();
+        let _owner_write = reserve_file_mutation(&editors, &owner, &owner_access, command).unwrap();
+        fs_write_inner(owner_access.path(command).unwrap(), "edited", owner_access.fence()).unwrap();
+        assert_eq!(fs::read_to_string(path).unwrap(), "edited");
+    }
 
     #[test]
     fn native_file_routes_keep_another_editors_paths_outside_the_caller_fence() {
