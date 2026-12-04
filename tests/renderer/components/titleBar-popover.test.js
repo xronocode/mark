@@ -108,7 +108,7 @@ const i18n = createI18n({
           daysAgo: '{count} days ago'
         }
       },
-      contextMenu: { tabs: { copyPath: 'Copy Path', pin: 'Add to Pinned', unpin: 'Remove from Pinned' } }
+      contextMenu: { tabs: { copyPath: 'Copy Path', pin: 'Add to Pinned', unpin: 'Remove from Pinned', pinUnavailableMissing: 'File is missing' } }
     }
   }
 })
@@ -319,6 +319,45 @@ describe('titleBar trim + document info popover (C-40 T-002)', () => {
       expect(apply).toHaveBeenCalledWith({ kind: 'set', path, pinned: !wasPinned }, expect.any(Function))
       expect(wrapper.find('.doc-info-popover').exists()).toBe(result === 'failed')
       wrapper.unmount()
+    })
+
+    it('requires a fresh disclosure after a missing file becomes available again', async () => {
+      const path = '/tmp/notes.md'
+      const wrapper = mountBar({ pathname: path })
+      const { useEditorStore } = await import('@/store/editor')
+      const { usePinnedStore } = await import('@/store/pinned')
+      const editor = useEditorStore()
+      editor.tabs = [{ id: 'notes', pathname: path }]
+      editor.currentFile = editor.tabs[0]
+      const pins = usePinnedStore()
+      const apply = vi.spyOn(pins, 'APPLY_PIN_INTENT').mockResolvedValue('changed')
+      try {
+        await openPopover(wrapper)
+        expect(wrapper.get('.document-info-pin').attributes('aria-disabled')).toBeUndefined()
+
+        pins.SET_PATH_AVAILABILITY(path, 'missing')
+        await flushPromises()
+        expect(wrapper.get('.document-info-pin').attributes('aria-disabled')).toBe('true')
+        expect(wrapper.get('.doc-info-popover').text()).toContain('File is missing')
+
+        pins.SET_PATH_AVAILABILITY(path, 'present')
+        await flushPromises()
+        const stale = wrapper.get('.document-info-pin')
+        expect(stale.attributes('aria-disabled')).toBe('true')
+        await stale.trigger('click')
+        expect(apply).not.toHaveBeenCalled()
+
+        await wrapper.get('.titlebar-title-btn').trigger('click')
+        await openPopover(wrapper)
+        const fresh = wrapper.get('.document-info-pin')
+        expect(fresh.attributes('aria-disabled')).toBeUndefined()
+        await fresh.trigger('click')
+        await flushPromises()
+        expect(apply).toHaveBeenCalledExactlyOnceWith({ kind: 'set', path, pinned: true }, expect.any(Function))
+      } finally {
+        apply.mockRestore()
+        wrapper.unmount()
+      }
     })
 
     it('Rename reuses RESPONSE_FOR_RENAME and closes the popover', async () => {
