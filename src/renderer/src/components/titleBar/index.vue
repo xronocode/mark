@@ -306,6 +306,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-TAB-STRIP-DEFAULT T-030: ignore clipboard completions from an earlier document disclosure.
 //   - 2026-11-12 C-EXPORT-SETTINGS-SECTION-RECOVERY: PDF/HTML quick export captures remembered settings and opens Save directly.
 //   - 2026-11-09 v2.5.2: the bar's z-index rises 2 → 6 — muya's table
 //     side-wall handles (injected z-index 3) escaped to the root
@@ -718,14 +719,16 @@ const handleExportHtmlClick = () => {
 }
 
 const handleCopyPathClick = async () => {
-  if (!props.pathname) return
+  const { pathname } = props
+  if (!pathname) return
+  const request = opening
   try {
-    await writeClipboardText(props.pathname)
+    await writeClipboardText(pathname)
     console.debug('[TitleBar][handleCopyPathClick][BLOCK_COPY_PATH] copied=true')
   } catch (e) {
     console.warn('[TitleBar][handleCopyPathClick][BLOCK_COPY_PATH] copied=false', e)
   }
-  closePopover()
+  if (opening === request) closePopover()
 }
 
 // Outside click and Escape close the popover. The title button itself
