@@ -242,6 +242,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-SIDEBAR-FILES-RECENTS T-030: run bounded initial availability checks for preloaded pins.
 //   - C-SIDEBAR-FILES-RECENTS: recheck missing open documents after watcher invalidation.
 //   LAST_CHANGE: v1.5.0 - 2026-12-03 C-SIDEBAR-FILES-RECENTS T-030: grouped, stable Recent history and keyboard and pointer actions for manual pin ordering.
 //   v1.4.0 - 2026-12-03 C-SIDEBAR-FILES-RECENTS T-010: independent mounted panes replace persisted collapse sections.
@@ -935,6 +936,7 @@ async function subscribe(channel, handler) {
 
 onMounted(() => {
   for (const args of windowListeners) window.addEventListener(...args)
+  scheduleStats(visiblePaths.value)
 })
 
 onUnmounted(() => {
