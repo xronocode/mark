@@ -1676,6 +1676,126 @@
           "date": "2026-12-01",
           "actor": "maintainer",
           "detail": "C-FIX-025-NATIVE-CROSS-BLOCK-DELETE: inputHandler recovers a native cross-block deletion from the pre-input cursor when the DOM caret is unusable or outside the start block; inputHandler and cutHandler splice the DOM between the untouched neighbours of the removed range. Evidence: tests/renderer/muya/native-cross-block-delete.test.js 7/7 (six red before), tests/e2e/cross-block-delete.spec.ts 8/8 in Chromium and WebKit (four red before); grace lint current 0 errors."
+        },
+        {
+          "state": "artifact-offered",
+          "date": "2026-12-04",
+          "actor": "release operator",
+          "blocked": "The tester's build identity and individual results were not supplied. QA run 47035369432 produced separate identified installers with the frozen source tree. Their evidence is linked in the train ledger."
+        },
+        {
+          "state": "owner-verdict",
+          "date": "2026-12-04",
+          "actor": "xronocode",
+          "verdict": "accepted",
+          "scenarios": [
+            "Backspace, Delete and Cut leave the expected text and caret when a selection spans multiple blocks. Owner accepted based on the tester's overall report. No scenario-specific hands-on result was supplied."
+          ]
+        },
+        {
+          "state": "queued",
+          "date": "2026-12-04",
+          "actor": "release operator",
+          "detail": "Recorded in the 2.9.1-next train, shipped as v2.9.1."
+        }
+      ]
+    },
+    {
+      "id": "FIX-027",
+      "summary": "Align each What's New title with the top of its icon tile and tighten its text spacing.",
+      "events": [
+        {
+          "state": "repaired",
+          "date": "2026-12-02",
+          "actor": "maintainer",
+          "detail": "Integrated in [PR #402](https://github.com/xronocode/mark/pull/402)."
+        },
+        {
+          "state": "artifact-offered",
+          "date": "2026-12-04",
+          "actor": "release operator",
+          "blocked": "The tester's build identity and individual results were not supplied. QA run 47035369432 produced separate identified installers with the frozen source tree. Their evidence is linked in the train ledger."
+        },
+        {
+          "state": "owner-verdict",
+          "date": "2026-12-04",
+          "actor": "xronocode",
+          "verdict": "accepted",
+          "scenarios": [
+            "Each title starts at the top of its icon and item text uses less vertical space. Owner accepted based on the tester's overall report. No scenario-specific hands-on result was supplied."
+          ]
+        },
+        {
+          "state": "queued",
+          "date": "2026-12-04",
+          "actor": "release operator",
+          "detail": "Recorded in the 2.9.1-next train, shipped as v2.9.1."
+        }
+      ]
+    },
+    {
+      "id": "FIX-028",
+      "summary": "Reduce rendering work when switching to long documents.",
+      "events": [
+        {
+          "state": "repaired",
+          "date": "2026-12-02",
+          "actor": "maintainer",
+          "detail": "Integrated in [PR #404](https://github.com/xronocode/mark/pull/404)."
+        },
+        {
+          "state": "artifact-offered",
+          "date": "2026-12-04",
+          "actor": "release operator",
+          "blocked": "The tester's build identity and individual results were not supplied. QA run 47035369432 produced separate identified installers with the frozen source tree. Their evidence is linked in the train ledger."
+        },
+        {
+          "state": "owner-verdict",
+          "date": "2026-12-04",
+          "actor": "xronocode",
+          "verdict": "accepted",
+          "scenarios": [
+            "Switching to long documents with callouts preserves the document and its scroll position. Owner accepted based on the tester's overall report. No scenario-specific hands-on result was supplied."
+          ]
+        },
+        {
+          "state": "queued",
+          "date": "2026-12-04",
+          "actor": "release operator",
+          "detail": "Recorded in the 2.9.1-next train, shipped as v2.9.1."
+        }
+      ]
+    },
+    {
+      "id": "FIX-026",
+      "summary": "Highlight the selected outline heading after jumping to it.",
+      "events": [
+        {
+          "state": "repaired",
+          "date": "2026-12-02",
+          "actor": "maintainer",
+          "detail": "Integrated in [PR #405](https://github.com/xronocode/mark/pull/405)."
+        },
+        {
+          "state": "artifact-offered",
+          "date": "2026-12-04",
+          "actor": "release operator",
+          "blocked": "The tester's build identity and individual results were not supplied. QA run 47035369432 produced separate identified installers with the frozen source tree. Their evidence is linked in the train ledger."
+        },
+        {
+          "state": "owner-verdict",
+          "date": "2026-12-04",
+          "actor": "xronocode",
+          "verdict": "accepted",
+          "scenarios": [
+            "Selecting an outline heading scrolls to it and highlights its row. Owner accepted based on the tester's overall report. No scenario-specific hands-on result was supplied."
+          ]
+        },
+        {
+          "state": "queued",
+          "date": "2026-12-04",
+          "actor": "release operator",
+          "detail": "Recorded in the 2.9.1-next train, shipped as v2.9.1."
         }
       ]
     }
