@@ -434,6 +434,39 @@ test.describe('Recent and Pinned panes', () => {
     await expect(page.locator('[data-section="pinned"] .section-file')).toHaveCount(0)
   })
 
+  test('Pinned cancels a menu action when a neighbor disappears in another window', async ({ page }) => {
+    const source = ROOT + '/notes.md'
+    const next = ROOT + '/docs/guide.md'
+    const remaining = '/tmp/other/plan.md'
+    await bootTree(page, { ...baseState(), pinnedList: [source, next, remaining] })
+    await page.locator('#sidebar-tab-pinned').click()
+    const pinned = page.getByRole('tabpanel', { name: 'Pinned' })
+    const trigger = pinned.getByRole('button', { name: 'Actions · notes.md' })
+    const replacement = pinned.getByRole('button', { name: 'Actions · plan.md' })
+    const menu = pinned.getByRole('menu')
+    await trigger.click()
+    const down = menu.getByRole('menuitem', { name: 'Move down', exact: true })
+    await expect(down).toBeFocused()
+    const oldButton = await down.elementHandle()
+
+    await page.evaluate(async (paths) => {
+      const fixture = window as any
+      await fixture.__prefsSet('pinnedFiles', paths)
+      fixture.__emitFakeEvent('mt::pins::changed', null)
+    }, [source, remaining])
+    await expect(pinned.locator('.section-file-name')).toHaveText(['notes.md', 'plan.md'])
+    await expect(menu).toBeHidden()
+    await expect(trigger).toBeFocused()
+
+    await replacement.click()
+    await oldButton!.evaluate((button) => button.dispatchEvent(new MouseEvent('click', { bubbles: true })))
+    await expect(menu).toBeVisible()
+    await expect(replacement).toHaveAttribute('aria-expanded', 'true')
+    expect(await page.evaluate(() => (window as any).__invokeLog.filter(
+      (command: string) => command === 'mt_prefs_mutate_pin'
+    ))).toHaveLength(0)
+  })
+
   test('Pinned rows drag to reorder and the order persists', async ({ page }) => {
     const state = baseState()
     state.recentList = []
