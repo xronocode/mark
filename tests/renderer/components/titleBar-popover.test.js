@@ -340,16 +340,20 @@ describe('titleBar trim + document info popover (C-40 T-002)', () => {
         expect(wrapper.get('.document-info-pin').attributes('aria-disabled')).toBe('true')
         expect(wrapper.get('.doc-info-popover').text()).toContain('File is missing')
 
-        await wrapper.get('.titlebar-title-btn').trigger('click')
-        await openPopover(wrapper)
-        expect(wrapper.get('.document-info-pin').attributes('aria-disabled')).toBe('true')
-
         pins.SET_PATH_AVAILABILITY(path, 'present')
         await flushPromises()
         const stale = wrapper.get('.document-info-pin')
         expect(stale.attributes('aria-disabled')).toBe('true')
         await stale.trigger('click')
         expect(apply).not.toHaveBeenCalled()
+
+        pins.SET_PATH_AVAILABILITY(path, 'missing')
+        await wrapper.get('.titlebar-title-btn').trigger('click')
+        await openPopover(wrapper)
+        expect(wrapper.get('.document-info-pin').attributes('aria-disabled')).toBe('true')
+        pins.SET_PATH_AVAILABILITY(path, 'present')
+        await flushPromises()
+        expect(wrapper.get('.document-info-pin').attributes('aria-disabled')).toBe('true')
 
         await wrapper.get('.titlebar-title-btn').trigger('click')
         await openPopover(wrapper)
