@@ -344,6 +344,45 @@ test.describe('Recent and Pinned panes', () => {
     await expect.poll(() => opened.length).toBe(1)
   })
 
+  test('reopening a Recent group discards its outstanding file check', async ({ page }) => {
+    const path = '/tmp/other/plan.md'
+    await bootTree(page, { ...baseState(), recentList: [path] })
+    await page.evaluate((target) => {
+      const fixture = window as any
+      const priorStat = fixture.__mockInvoke.mt_fs_stat
+      fixture.__heldRecentStats = []
+      fixture.__mockInvoke.mt_fs_stat = (args: { path: string }) => {
+        if (args.path !== target) return priorStat(args)
+        return new Promise((resolve, reject) => {
+          fixture.__heldRecentStats.push({ resolve, reject })
+        })
+      }
+    }, path)
+
+    await page.locator('#sidebar-tab-recent').click()
+    const recent = page.getByRole('tabpanel', { name: 'Recent' })
+    const day = recent.getByRole('button', { name: 'Unknown date', exact: true })
+    const open = recent.getByRole('button', { name: path, exact: true })
+    const statCount = () => page.evaluate(() => (window as any).__heldRecentStats.length)
+    await expect.poll(statCount).toBe(1)
+    await day.click()
+    await expect(open).toBeHidden()
+    expect(await statCount()).toBe(1)
+    await day.click()
+    await expect(open).toBeVisible()
+
+    await page.evaluate(async () => {
+      ;(window as any).__heldRecentStats[0].reject(new Error('MT_FS_NOT_FOUND: No such file or directory'))
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+    })
+    await expect(open).toBeEnabled()
+    await expect.poll(statCount).toBe(2)
+    await page.evaluate(() => {
+      ;(window as any).__heldRecentStats[1].resolve({ isFile: true })
+    })
+    await expect(open).toBeEnabled()
+  })
+
   test('pinning from the editor-tab context menu adds the file to Pinned and persists across reload; unpin removes it', async ({ page }) => {
     const state = baseState()
     state.popupContextResult = 'pinFile'

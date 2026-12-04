@@ -242,6 +242,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-SIDEBAR-FILES-RECENTS T-030: invalidate unfinished availability checks when their paths stop being eligible.
 //   - C-SIDEBAR-FILES-RECENTS T-030: run bounded initial availability checks for preloaded pins.
 //   - C-SIDEBAR-FILES-RECENTS: recheck missing open documents after watcher invalidation.
 //   LAST_CHANGE: v1.5.0 - 2026-12-03 C-SIDEBAR-FILES-RECENTS T-030: grouped, stable Recent history and keyboard and pointer actions for manual pin ordering.
@@ -709,10 +710,13 @@ function pumpStats() {
     runningStats += 1
     const isCurrent = () => !disposed && checkedStats.get(path) === job && pathsToStat.value.has(path)
     void pinnedStore.CHECK_PATH_AVAILABILITY(path, statPath, isCurrent).then((status) => {
-      if (status && checkedStats.get(path) === job && visiblePaths.value.has(path)) {
-        pathStatuses.value.set(path, status)
-      } else if ((!status || !pathsToStat.value.has(path)) && checkedStats.get(path) === job) {
-        checkedStats.delete(path)
+      if (checkedStats.get(path) === job) {
+        if (status && pathsToStat.value.has(path)) {
+          job.settled = true
+          if (visiblePaths.value.has(path)) pathStatuses.value.set(path, status)
+        } else {
+          checkedStats.delete(path)
+        }
       }
       runningStats -= 1
       pumpStats()
@@ -721,14 +725,17 @@ function pumpStats() {
 }
 
 function scheduleStats(paths) {
-  for (const [path] of queuedStats) {
-    if (paths.has(path)) continue
+  // Keep confirmed results cached. An unfinished check loses ownership
+  // when its path stops being eligible, even if it becomes eligible again
+  // before the underlying IPC request settles and frees its slot.
+  for (const [path, job] of checkedStats) {
+    if (job.settled || paths.has(path)) continue
     queuedStats.delete(path)
     checkedStats.delete(path)
   }
   for (const path of paths) {
     if (checkedStats.has(path)) continue
-    const job = {}
+    const job = { settled: false }
     checkedStats.set(path, job)
     queuedStats.set(path, job)
   }
@@ -880,6 +887,7 @@ function onGlobalPointerDown(event) {
 
 function onWindowBlur() {
   windowActive.value = false
+  scheduleStats(pathsToStat.value)
   clearGestures()
   dismissPinMenu()
   pointerInRecent = false
