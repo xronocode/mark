@@ -48,6 +48,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-MULTIWINDOW T-003: bind the cold launch drain to readiness and retain each request’s own open options.
 //   - 2026-11-23 C-EXT-DELIVERY-HONESTY T-003: the in-source M-045 B5a setup
 //     block publishes the discovery endpoint through the bounded
 //     m045_ext::publish_endpoint_with_retry with the real m045_ext::write_endpoint
@@ -177,60 +178,69 @@ mod mt_paths;
 /// F-FILE-OPEN-PENDING (alpha.5): macOS Apple Event handling for
 /// "Open With" + Finder double-click. Per Tauri 2 docs, RunEvent::Opened
 /// fires BEFORE Ready/Window — listeners aren't yet active. We push paths
-/// into this AppState; frontend drains via mt_drain_pending_opens after
-/// bootstrap-editor completes. Race-free (vs the 1.5s deferred-thread
-/// hack that preceded this).
-///
-/// M-025 perf-pending-opens-parallel (alpha.6): the renderer now
-/// invokes `mt_drain_pending_opens` from `setupIpcListeners()` top-level
-/// in parallel with Vue mount (instead of serially after bootstrap-editor
-/// returns). Once the drain completes, the renderer's `mt::open-new-tab`
-/// listener is fully wired; subsequent RunEvent::Opened bursts (Apple
-/// Events fired AFTER the cold-launch window — e.g. user opens another
-/// `.md` from Finder while the app is already running) must NOT be
-/// re-enqueued (no second drain), they must be delivered directly.
-///
-/// `drained` flag (M-025 ready-signal): set to `true` by
-/// `mt_drain_pending_opens` after it finishes. RunEvent::Opened consults
-/// this flag — `false` ⇒ enqueue (cold-launch window, listeners not
-/// ready); `true` ⇒ direct-emit (warm window, listener live).
-///
-/// `had_initial_opens` flag (M-025.1 untitled-suppression): latched
-/// `true` the moment ANY path is enqueued OR direct-emitted. Consumed by
-/// `mt_request_keybindings` to decide `addBlankTab` in the
-/// bootstrap-editor payload — suppresses the spurious Untitled-1 tab
-/// that previously appeared alongside Finder-opened files (user smoke
-/// 2026-05-11: "по умолчанию всё ещё дополнительно открывается файл
-/// untitled"). Set-only, never reset; single session lifetime.
+/// into this AppState until the primary editor registers its listeners.
+/// The initial-open latch suppresses the blank tab and automatic restore.
+#[derive(Default)]
 pub struct PendingOpens {
-    pub queue: std::sync::Mutex<Vec<String>>,
-    pub drained: std::sync::atomic::AtomicBool,
+    queue: std::sync::Mutex<LaunchQueue>,
     pub had_initial_opens: std::sync::atomic::AtomicBool,
-    /// Set by mt_app_quit before calling app.exit(0) so the
-    /// ExitRequested handler lets the exit proceed on the second pass.
     pub quit_approved: std::sync::atomic::AtomicBool,
-    /// M-033: CLI --preview flag. When true, all files opened from CLI
-    /// or Apple Events start in preview (read-only) mode.
-    pub preview_mode: std::sync::atomic::AtomicBool,
-    /// B9: CLI --watch flag. When true, opened files auto-reload on
-    /// external changes regardless of the user's liveReload pref.
-    pub watch_mode: std::sync::atomic::AtomicBool,
-    /// B9: CLI --diff flag. When true, opened files start in diff view
-    /// showing changes against git HEAD or .before sidecar.
-    pub diff_mode: std::sync::atomic::AtomicBool,
 }
 
-impl Default for PendingOpens {
-    fn default() -> Self {
-        Self {
-            queue: std::sync::Mutex::new(Vec::new()),
-            drained: std::sync::atomic::AtomicBool::new(false),
-            had_initial_opens: std::sync::atomic::AtomicBool::new(false),
-            quit_approved: std::sync::atomic::AtomicBool::new(false),
-            preview_mode: std::sync::atomic::AtomicBool::new(false),
-            watch_mode: std::sync::atomic::AtomicBool::new(false),
-            diff_mode: std::sync::atomic::AtomicBool::new(false),
+#[derive(Debug, PartialEq)]
+struct LaunchOpen {
+    path: String,
+    preview: bool,
+    watch: bool,
+    diff: bool,
+}
+
+#[derive(Default, PartialEq)]
+enum LaunchPhase {
+    #[default]
+    Waiting,
+    Delivering,
+    Ready,
+}
+
+#[derive(Default)]
+struct LaunchQueue {
+    phase: LaunchPhase,
+    requests: Vec<LaunchOpen>,
+}
+
+impl PendingOpens {
+    /// Return a request for direct delivery only after the queue is drained.
+    fn submit(&self, request: LaunchOpen, target_live: bool) -> Option<LaunchOpen> {
+        self.had_initial_opens.store(true, std::sync::atomic::Ordering::SeqCst);
+        let mut queue = self.queue.lock().unwrap_or_else(|error| error.into_inner());
+        if queue.phase == LaunchPhase::Ready {
+            if target_live {
+                return Some(request);
+            }
+            queue.phase = LaunchPhase::Waiting;
         }
+        queue.requests.push(request);
+        None
+    }
+
+    /// Only one drain is allowed to deliver the queue.
+    fn begin_drain(&self) -> bool {
+        let mut queue = self.queue.lock().unwrap_or_else(|error| error.into_inner());
+        if queue.phase != LaunchPhase::Waiting {
+            return false;
+        }
+        queue.phase = LaunchPhase::Delivering;
+        true
+    }
+
+    /// Publish readiness and check for late arrivals under the same lock as submit.
+    fn next_batch(&self) -> Vec<LaunchOpen> {
+        let mut queue = self.queue.lock().unwrap_or_else(|error| error.into_inner());
+        if queue.requests.is_empty() {
+            queue.phase = LaunchPhase::Ready;
+        }
+        std::mem::take(&mut queue.requests)
     }
 }
 
@@ -246,6 +256,7 @@ fn mt_drain_pending_opens(
     state: tauri::State<'_, PendingOpens>,
     editors: tauri::State<'_, m001_editor_windows::EditorWindows>,
 ) -> Vec<String> {
+    use tauri::Manager;
     let Some(target) = editors.target(window.label()) else {
         return Vec::new();
     };
@@ -254,41 +265,40 @@ fn mt_drain_pending_opens(
         editors.mark_ready(&target);
         return Vec::new();
     }
-    let drained: Vec<String> = {
-        let mut q = state.queue.lock().unwrap_or_else(|e| e.into_inner());
-        std::mem::take(&mut *q)
-    };
-    safe_eprintln!("[main][pending_opens][BLOCK_DRAINED count={}]", drained.len());
-    // Emit mt::open-new-tab for each queued path. Reuses
-    // m_v1_compat::emit_open_new_tab (reads file via std::fs, builds
-    // IMarkdownDocumentRaw payload, fires the event).
-    // M-033: use stored preview_mode instead of hardcoded true.
-    // `mark file.md` → preview=false (editable); `mark --preview file.md` → preview=true.
-    let preview = state.preview_mode.load(std::sync::atomic::Ordering::SeqCst);
-    let watch = state.watch_mode.load(std::sync::atomic::Ordering::SeqCst);
-    let diff = state.diff_mode.load(std::sync::atomic::Ordering::SeqCst);
-    for path in &drained {
-        // C-15 T-M3: CLI/LaunchServices grant moment — bookmark it.
-        if let Err(error) = m047_bookmarks::remember(path) {
-            m047_bookmarks::report_persistence_failure(&error);
+    editors.mark_ready(&target);
+    if !state.begin_drain() {
+        return Vec::new();
+    }
+    let mut drained = Vec::new();
+    loop {
+        let batch = state.next_batch();
+        if batch.is_empty() {
+            break;
         }
-        if let Err(e) = m_v1_compat::emit_open_new_tab_ext(&window, path, preview, watch, diff) {
-            safe_eprintln!("[main][pending_opens][BLOCK_EMIT_FAILED path={path} err={e}]");
-        } else {
-            safe_eprintln!("[main][pending_opens][BLOCK_EMITTED path={path}]");
+        for request in batch {
+            if let Err(error) = m047_bookmarks::remember(&request.path) {
+                m047_bookmarks::report_persistence_failure(&error);
+            }
+            deliver_launch_open(window.app_handle(), window.label(), &request, "pending_opens");
+            drained.push(request.path);
         }
     }
-    // M-025 ready-signal: flip the flag AFTER the drain emit loop so any
-    // RunEvent::Opened racing concurrently still goes through the queue
-    // (the lock above + this store ordering guarantee no path is lost).
-    // Subsequent Apple Events go through the direct-emit branch in the
-    // RunEvent::Opened handler below.
-    state
-        .drained
-        .store(true, std::sync::atomic::Ordering::SeqCst);
-    editors.mark_ready(&target);
+    safe_eprintln!("[main][pending_opens][BLOCK_DRAINED count={}]", drained.len());
     safe_eprintln!("[main][pending_opens][BLOCK_DRAIN_COMPLETE drained_flag=true]");
     drained
+}
+
+fn deliver_launch_open(app: &tauri::AppHandle, label: &str, request: &LaunchOpen, origin: &str) {
+    let LaunchOpen { path, preview, watch, diff } = request;
+    let (success, failure) = if origin == "pending_opens" {
+        ("BLOCK_EMITTED", "BLOCK_EMIT_FAILED")
+    } else {
+        ("BLOCK_DIRECT_EMIT", "BLOCK_DIRECT_EMIT_FAILED")
+    };
+    match m_v1_compat::emit_open_new_tab_ext(app, label, path, *preview, *watch, *diff) {
+        Ok(()) => safe_eprintln!("[main][{origin}][{success} path={path}]"),
+        Err(error) => safe_eprintln!("[main][{origin}][{failure} path={path} err={error}]"),
+    }
 }
 
 /// F-DEV-MODE-WHITE-SCREEN diagnostic: dev-only renderer error sink.
@@ -483,48 +493,24 @@ fn main() {
                 )
                 .unwrap_or_default();
                 let state = app.state::<PendingOpens>();
-                let already_drained =
-                    state.drained.load(std::sync::atomic::Ordering::SeqCst);
+                let window = app.get_webview_window("main");
                 for p in &cli.files {
                     let abs = std::fs::canonicalize(p)
                         .ok()
                         .and_then(|a| a.to_str().map(|s| s.to_string()))
                         .or_else(|| p.to_str().map(|s| s.to_string()));
                     let Some(path_str) = abs else { continue };
-                    state
-                        .had_initial_opens
-                        .store(true, std::sync::atomic::Ordering::SeqCst);
-                    if already_drained {
-                        // Renderer listeners are live — direct emit, same
-                        // as the warm Apple-Events path.
-                        if let Some(window) = app.get_webview_window("main") {
-                            match m_v1_compat::emit_open_new_tab_ext(
-                                &window,
-                                &path_str,
-                                cli.preview,
-                                cli.watch,
-                                cli.diff,
-                            ) {
-                                Ok(()) => safe_eprintln!(
-                                    "[main][single_instance][BLOCK_DIRECT_EMIT path={path_str}]"
-                                ),
-                                Err(e) => safe_eprintln!(
-                                    "[main][single_instance][BLOCK_DIRECT_EMIT_FAILED path={path_str} err={e}]"
-                                ),
-                            }
+                    let request = LaunchOpen {
+                        path: path_str.clone(), preview: cli.preview, watch: cli.watch, diff: cli.diff,
+                    };
+                    match (state.submit(request, window.is_some()), &window) {
+                        (Some(request), Some(window)) => {
+                            deliver_launch_open(app, window.label(), &request, "single_instance");
                         }
-                    } else {
-                        safe_eprintln!(
-                            "[main][single_instance][BLOCK_QUEUED path={path_str}]"
-                        );
-                        let mut q = state
-                            .queue
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner());
-                        q.push(path_str);
+                        _ => safe_eprintln!("[main][single_instance][BLOCK_QUEUED path={path_str}]"),
                     }
                 }
-                if let Some(window) = app.get_webview_window("main") {
+                if let Some(window) = window {
                     let _ = window.unminimize();
                     let _ = window.show();
                     let _ = window.set_focus();
@@ -674,39 +660,12 @@ fn main() {
                     );
                 }
 
-                // CLI args (`mark file.md` direct invocation): push into
-                // PendingOpens AppState alongside Apple Event paths.
-                // Frontend drains both via mt_drain_pending_opens after
-                // bootstrap-editor — race-free, no deferred-thread sleep.
-                // M-033: seed preview_mode from CLI --preview flag.
-                // `mark file.md` → false (editable); `mark --preview file.md` → true (read-only).
-                // Apple Events (Finder double-click) keep their own hardcoded true in
-                // RunEvent::Opened — this flag only governs the mt_drain_pending_opens path.
-                {
-                    let state = tauri::Manager::state::<PendingOpens>(app);
-                    state
-                        .preview_mode
-                        .store(cli_preview, std::sync::atomic::Ordering::SeqCst);
-                    state
-                        .watch_mode
-                        .store(cli_watch, std::sync::atomic::Ordering::SeqCst);
-                    state
-                        .diff_mode
-                        .store(cli_diff, std::sync::atomic::Ordering::SeqCst);
-                }
-
-                if !cli_files.is_empty() {
-                    let state = tauri::Manager::state::<PendingOpens>(app);
-                    let mut q = state.queue.lock().unwrap_or_else(|e| e.into_inner());
-                    for path in &cli_files {
-                        safe_eprintln!("[main][cli][BLOCK_CLI_QUEUED path={path}]");
-                        q.push(path.clone());
-                    }
-                    // M-025.1: latch so mt_request_keybindings suppresses
-                    // the addBlankTab Untitled-1 tab.
-                    state
-                        .had_initial_opens
-                        .store(true, std::sync::atomic::Ordering::SeqCst);
+                let pending = tauri::Manager::state::<PendingOpens>(app);
+                for path in &cli_files {
+                    safe_eprintln!("[main][cli][BLOCK_CLI_QUEUED path={path}]");
+                    pending.submit(LaunchOpen {
+                        path: path.clone(), preview: cli_preview, watch: cli_watch, diff: cli_diff,
+                    }, false);
                 }
             } else {
                 safe_eprintln!("[m001][lifecycle][BLOCK_CLOSE_HANDLER_SKIPPED reason=no-main-window]");
@@ -964,6 +923,7 @@ fn main() {
             m_v1_compat::mt_app_quit,
             // F-LIFECYCLE-WIRE / F-SAVE-FLOW-WIRE (B4-pre-alpha-step-3):
             m001_save_close::mt_document_choose_save_target,
+            m001_editor_windows::mt_document_transition,
             m001_save_close::mt_document_write_snapshot,
             m001_save_close::mt_response_file_save,
             m001_save_close::mt_response_file_save_as,
@@ -1029,14 +989,8 @@ fn main() {
             // them via mt_drain_pending_opens after bootstrap-editor.
             // Race-free, no timing assumptions.
             //
-            // M-025 ready-signal: once `state.drained == true` the renderer's
-            // mt::open-new-tab listener is live, so Apple Events fired AFTER
-            // cold-launch (warm window, user opens another .md from Finder)
-            // are emitted directly with no second-drain round-trip. The
-            // `drained` flag is flipped inside mt_drain_pending_opens AFTER
-            // the queue snapshot lock releases — Apple Events that race the
-            // initial drain still land in the queue and are picked up by it.
-            //
+            // Finder submits through the same readiness transition as
+            // the CLI. Its preview choice belongs to the individual request.
             // M-025.5 (alpha.6.3, smoke 2026-05-11): `RunEvent::Opened` is a
             // macOS-only variant (Apple Event for Finder double-click / Open
             // With). The Linux / Windows enum has no such variant, so
@@ -1052,60 +1006,19 @@ fn main() {
                     urls.len()
                 );
                 let state = tauri::Manager::state::<PendingOpens>(app);
-                let already_drained =
-                    state.drained.load(std::sync::atomic::Ordering::SeqCst);
+                let window = tauri::Manager::get_webview_window(app, "main");
                 for url in urls {
                     match url.to_file_path() {
                         Ok(path) => {
-                            let path_str = path.to_string_lossy().to_string();
-                            // M-025.1: latch on every path observed, regardless
-                            // of branch — covers cold-launch enqueue, defensive
-                            // re-queue, AND warm direct-emit (the last is
-                            // mostly defensive; request_keybindings has long
-                            // since run on a warm window, but the invariant is
-                            // "any opened-document path latches the flag").
-                            state
-                                .had_initial_opens
-                                .store(true, std::sync::atomic::Ordering::SeqCst);
-                            if already_drained {
-                                // Direct-emit path: listeners are live; reuse the
-                                // same emit_open_new_tab helper the cold-launch
-                                // drain uses (preview_mode=true per M-022).
-                                if let Some(window) = tauri::Manager::get_webview_window(
-                                    app, "main",
-                                ) {
-                                    match m_v1_compat::emit_open_new_tab(
-                                        &window, &path_str, true,
-                                    ) {
-                                        Ok(()) => safe_eprintln!(
-                                            "[main][apple_event][BLOCK_DIRECT_EMIT path={path_str}]"
-                                        ),
-                                        Err(e) => safe_eprintln!(
-                                            "[main][apple_event][BLOCK_DIRECT_EMIT_FAILED path={path_str} err={e}]"
-                                        ),
-                                    }
-                                } else {
-                                    // Defensive: window gone (e.g. last-window-
-                                    // closed transient). Re-queue so the next
-                                    // drain (if any) picks it up.
-                                    safe_eprintln!(
-                                        "[main][apple_event][BLOCK_DIRECT_EMIT_NO_WINDOW path={path_str}]"
-                                    );
-                                    let mut q = state
-                                        .queue
-                                        .lock()
-                                        .unwrap_or_else(|e| e.into_inner());
-                                    q.push(path_str);
+                            let path_str = path.to_string_lossy().into_owned();
+                            let request = LaunchOpen {
+                                path: path_str.clone(), preview: true, watch: false, diff: false,
+                            };
+                            match (state.submit(request, window.is_some()), &window) {
+                                (Some(request), Some(window)) => {
+                                    deliver_launch_open(app, window.label(), &request, "apple_event");
                                 }
-                            } else {
-                                safe_eprintln!(
-                                    "[main][apple_event][BLOCK_QUEUED path={path_str}]"
-                                );
-                                let mut q = state
-                                    .queue
-                                    .lock()
-                                    .unwrap_or_else(|e| e.into_inner());
-                                q.push(path_str);
+                                _ => safe_eprintln!("[main][apple_event][BLOCK_QUEUED path={path_str}]"),
                             }
                         }
                         Err(_) => {
@@ -1129,176 +1042,42 @@ mod tests {
     use super::*;
     use std::sync::atomic::Ordering;
 
-    /// Helper: pure-logic version of `mt_drain_pending_opens` minus the
-    /// `tauri::WebviewWindow`-bound emit step. Drains the queue, flips
-    /// the drained flag, returns the drained vector. The production
-    /// command differs only in the per-path `m_v1_compat::emit_open_new_tab`
-    /// call that this helper omits (Tauri runtime not available in unit
-    /// tests). Trace + flag semantics are identical.
-    fn drain_inner(state: &PendingOpens) -> Vec<String> {
-        let drained: Vec<String> = {
-            let mut q = state.queue.lock().unwrap_or_else(|e| e.into_inner());
-            std::mem::take(&mut *q)
-        };
-        state.drained.store(true, Ordering::SeqCst);
-        drained
+    fn request(path: &str) -> LaunchOpen {
+        LaunchOpen { path: path.into(), preview: false, watch: false, diff: false }
     }
 
     #[test]
-    fn pending_opens_default_state_is_empty_queue_and_drained_false() {
-        let state = PendingOpens::default();
-        assert!(state.queue.lock().unwrap().is_empty());
-        assert!(!state.drained.load(Ordering::SeqCst));
-    }
-
-    #[test]
-    fn drain_returns_paths_in_fifo_order_and_clears_queue() {
-        let state = PendingOpens::default();
-        {
-            let mut q = state.queue.lock().unwrap();
-            q.push("/tmp/a.md".to_string());
-            q.push("/tmp/b.md".to_string());
-            q.push("/tmp/c.md".to_string());
-        }
-        let drained = drain_inner(&state);
-        assert_eq!(
-            drained,
-            vec!["/tmp/a.md".to_string(), "/tmp/b.md".into(), "/tmp/c.md".into()]
-        );
-        assert!(state.queue.lock().unwrap().is_empty());
-    }
-
-    #[test]
-    fn drain_flips_drained_flag_to_true_after_completion() {
-        let state = PendingOpens::default();
-        assert!(!state.drained.load(Ordering::SeqCst));
-        let _ = drain_inner(&state);
-        assert!(state.drained.load(Ordering::SeqCst));
-    }
-
-    #[test]
-    fn drain_on_empty_queue_still_flips_flag() {
-        // V-M-025 S5 (cold launch with empty queue): drain MUST be invoked
-        // unconditionally and the flag MUST flip so subsequent Apple
-        // Events take the direct-emit path.
-        let state = PendingOpens::default();
-        let drained = drain_inner(&state);
-        assert!(drained.is_empty());
-        assert!(state.drained.load(Ordering::SeqCst));
-    }
-
-    #[test]
-    fn run_event_opened_pre_drain_enqueues_path() {
-        // Models the RunEvent::Opened branch in main(): when drained=false
-        // the path is pushed to the queue; mt_drain_pending_opens picks it
-        // up on the cold-launch drain.
-        let state = PendingOpens::default();
-        let drained_at_event = state.drained.load(Ordering::SeqCst);
-        assert!(!drained_at_event);
-        let mut q = state.queue.lock().unwrap();
-        q.push("/tmp/applevent.md".to_string());
-        drop(q);
-        let drained = drain_inner(&state);
-        assert_eq!(drained, vec!["/tmp/applevent.md".to_string()]);
-    }
-
-    #[test]
-    fn run_event_opened_post_drain_does_not_re_enqueue() {
-        // V-M-025 R3: after the renderer drains, subsequent Apple Events
-        // skip the queue and (in production) emit directly. We assert the
-        // gate logic: drained=true ⇒ caller takes the direct-emit branch
-        // and the queue stays empty.
-        let state = PendingOpens::default();
-        let _ = drain_inner(&state);
-        assert!(state.drained.load(Ordering::SeqCst));
-        // Simulate the production-handler decision point.
-        let already_drained = state.drained.load(Ordering::SeqCst);
-        if !already_drained {
-            // dead branch — must not execute.
-            let mut q = state.queue.lock().unwrap();
-            q.push("/tmp/should-not-land.md".to_string());
-        }
-        assert!(state.queue.lock().unwrap().is_empty());
-    }
-
-    #[test]
-    fn drain_then_re_enqueue_preserves_drained_flag() {
-        // Edge case (BLOCK_DIRECT_EMIT_NO_WINDOW fallback in main.rs): if
-        // direct-emit can't fire because the window is gone, the path is
-        // re-queued. The drained flag MUST stay true (we don't roll it
-        // back on transient window absence).
-        let state = PendingOpens::default();
-        let _ = drain_inner(&state);
-        assert!(state.drained.load(Ordering::SeqCst));
-        let mut q = state.queue.lock().unwrap();
-        q.push("/tmp/re-queued.md".to_string());
-        drop(q);
-        assert!(state.drained.load(Ordering::SeqCst));
-        assert_eq!(state.queue.lock().unwrap().len(), 1);
-    }
-
-    #[test]
-    fn multiple_drains_idempotent_on_empty_queue() {
-        // Renderer should call drain exactly once (V-M-025 R4 regression
-        // guard), but if a second invocation slips through it must be a
-        // no-op + flag stays true.
-        let state = PendingOpens::default();
-        let _ = drain_inner(&state);
-        assert!(state.drained.load(Ordering::SeqCst));
-        let second = drain_inner(&state);
-        assert!(second.is_empty());
-        assert!(state.drained.load(Ordering::SeqCst));
-    }
-
-    // ── M-025.1 untitled-suppression (smoke 2026-05-11) ────────────────
-
-    #[test]
-    fn default_state_had_initial_opens_false() {
-        // Plain launch (no Finder path, no CLI args): flag stays false →
-        // mt_request_keybindings will emit addBlankTab=true → renderer
-        // creates Untitled-1 as before.
+    fn pending_opens_deliver_arrivals_during_drain_without_losing_their_options() {
         let state = PendingOpens::default();
         assert!(!state.had_initial_opens.load(Ordering::SeqCst));
-    }
+        assert!(state.submit(request("/tmp/cli.md"), true).is_none());
+        assert!(state.submit(request("/tmp/next.md"), true).is_none());
+        assert!(state.begin_drain());
+        assert_eq!(state.next_batch(), [request("/tmp/cli.md"), request("/tmp/next.md")]);
 
-    #[test]
-    fn had_initial_opens_latches_on_enqueue_path() {
-        // Cold-launch with Finder double-click: RunEvent::Opened
-        // enqueues the path AND latches the flag. mt_request_keybindings
-        // (called ~500ms later) reads true → emits addBlankTab=false →
-        // renderer skips Untitled-1, only the Finder file is open.
-        let state = PendingOpens::default();
-        {
-            let mut q = state.queue.lock().unwrap();
-            q.push("/tmp/finder.md".to_string());
-        }
-        state
-            .had_initial_opens
-            .store(true, Ordering::SeqCst);
-        assert!(state.had_initial_opens.load(Ordering::SeqCst));
-        // Latch is not affected by subsequent drain.
-        let _ = drain_inner(&state);
+        // This is the interval between taking the first batch and completing
+        // native delivery, while another open event can enter submit.
+        let arrival = LaunchOpen { preview: true, ..request("/tmp/finder.md") };
+        assert!(state.submit(LaunchOpen { preview: true, ..request("/tmp/finder.md") }, true).is_none());
+        assert!(!state.begin_drain());
+        assert_eq!(state.next_batch(), [arrival]);
+        assert!(state.next_batch().is_empty());
+
+        assert_eq!(state.submit(request("/tmp/warm.md"), true), Some(request("/tmp/warm.md")));
+        assert!(!state.begin_drain());
         assert!(state.had_initial_opens.load(Ordering::SeqCst));
     }
 
     #[test]
-    fn had_initial_opens_latch_is_set_only_never_reset() {
-        // Single-session lifetime invariant: once latched, always
-        // latched. No code path should clear the flag (we don't roll it
-        // back on transient state, on drain, on window close, etc.).
+    fn empty_drain_turns_on_direct_delivery_and_missing_target_waits_for_a_new_drain() {
         let state = PendingOpens::default();
-        state
-            .had_initial_opens
-            .store(true, Ordering::SeqCst);
-        let _ = drain_inner(&state);
-        // simulate post-drain noise: another drain, a re-queue, another
-        // drain — flag still true.
-        {
-            let mut q = state.queue.lock().unwrap();
-            q.push("/tmp/noise.md".to_string());
-        }
-        let _ = drain_inner(&state);
-        assert!(state.had_initial_opens.load(Ordering::SeqCst));
+        assert!(state.begin_drain());
+        assert!(state.next_batch().is_empty());
+        assert!(!state.had_initial_opens.load(Ordering::SeqCst));
+        assert!(state.submit(request("/tmp/next-editor.md"), false).is_none());
+        assert!(state.begin_drain());
+        assert_eq!(state.next_batch(), [request("/tmp/next-editor.md")]);
+        assert!(state.next_batch().is_empty());
     }
 
     // ── M-025.2 sidebar-hide on cold-launch single-file open
@@ -1312,7 +1091,7 @@ mod tests {
         // of the user's persisted pref. Plain launch (latch false)
         // preserves the pref. This is the pure-logic counterpart to the
         // addBlankTab override covered by
-        // `had_initial_opens_latches_on_enqueue_path`.
+        // `pending_opens_deliver_arrivals_during_drain_without_losing_their_options`.
 
         // Case A: cold-launch via Finder / CLI — latch true.
         let state = PendingOpens::default();

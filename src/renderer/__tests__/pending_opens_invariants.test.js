@@ -315,14 +315,20 @@ describe('V-M-025 trace-invariants (log-grep parser)', () => {
   })
 
   it.each([
-    ['main', 13],
-    ['settings', 12]
+    ['main', 14],
+    ['editor-1234', 13],
+    ['settings', 10]
   ])('LISTENERS_READY matches all %s registrations (count=%i)', async (windowLabel, expectedCount) => {
     const { trace, handlers, invoke } = await runBootstrapWithTrace({ drainPaths: [], windowLabel })
     const ready = trace.find((l) => l.includes('BLOCK_LISTENERS_READY'))
     expect(ready).toBeTruthy()
     expect(handlers.size).toBe(expectedCount)
     expect(extractCount(ready)).toBe(handlers.size)
+    const isEditor = windowLabel !== 'settings'
+    expect(handlers.has('mt::open-new-tab')).toBe(isEditor)
+    expect(handlers.has('mt::open-file-failed')).toBe(isEditor)
+    expect(handlers.has('mt::activate-owned-document')).toBe(isEditor)
+    expect(invoke.mock.calls.some(([command]) => command === 'mt_drain_pending_opens')).toBe(isEditor)
     expect(handlers.has('mt::bookmark-persistence-warning')).toBe(windowLabel === 'main')
     expect(invoke.mock.calls.some(([command]) => command === 'mt_take_bookmark_persistence_warning'))
       .toBe(windowLabel === 'main')

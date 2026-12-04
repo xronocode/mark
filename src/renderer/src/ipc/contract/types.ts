@@ -86,6 +86,7 @@ export interface RecentRemoval extends DatedRecent {
  */
 export type CommandName =
   | 'mt::document::choose_save_target'
+  | 'mt::document::transition'
   | 'mt::document::write_snapshot'
   | 'mt::ping'
   | 'mt::fs::read'
@@ -203,6 +204,10 @@ export interface DocumentWriteReply {
 
 export interface CommandMap {
   'mt::document::choose_save_target': { args: { request: SaveTargetRequest }; result: SaveTargetReply | null }
+  'mt::document::transition': {
+    args: { ticket: string; action: 'begin' | 'commit' | 'decline' | 'release' }
+    result: boolean
+  }
   'mt::document::write_snapshot': { args: { request: DocumentWriteRequest }; result: DocumentWriteReply }
   'mt::ping': {
     args: { nonce?: string }

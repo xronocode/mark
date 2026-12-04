@@ -24,12 +24,26 @@
 //   track_window - Release the registered lifetime on native destruction.
 //   apply_editor_chrome - Apply the shared platform editor title bar setup.
 //   create_editor_window - Build a reserved editor from the configured template.
+//   OpenAdmission - Result of reserving a canonical document for delivery.
+//   OpenTicket - Native correlation token for an open request.
+//   OpenTicket::wire - Encode the opaque token carried by the IPC event.
+//   EditorWindows::reserve_open - Reserve a document or return its existing editor.
+//   EditorWindows::begin_adoption - Admit exactly one renderer handler for a ticket.
+//   EditorWindows::commit_adoption - Confirm ownership after the renderer adopts the tab.
+//   EditorWindows::cancel_delivery - Release an undelivered reservation.
+//   EditorWindows::decline_adoption - Release a renderer attempt that created no tab.
+//   EditorWindows::release_document - Release an adopted tab by its exact lifetime token.
+//   PathMutation - Reservation held from path conflict check through a native mutation.
+//   EditorWindows::reserve_mutation - Refuse other editors' files and overlapping mutations.
+//   DocumentTransition - Renderer acknowledgement or release for one native ticket.
+//   mt_document_transition - Accept document lifecycle operations from the ticket's editor.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
 //   LAST_CHANGE: Add a lifecycle registry for C-EDITOR-MULTIWINDOW T-001.
 // END_CHANGE_SUMMARY
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
@@ -53,12 +67,13 @@ impl EditorTarget {
         app: &AppHandle,
         event: &str,
         payload: S,
-    ) -> tauri::Result<()> {
+    ) -> tauri::Result<bool> {
         let windows = app.state::<EditorWindows>();
-        if windows.ready_target(self.label()).as_ref() == Some(self) {
-            app.emit_to(EventTarget::webview_window(self.label()), event, payload)?;
+        if windows.ready_target(self.label()).as_ref() != Some(self) {
+            return Ok(false);
         }
-        Ok(())
+        app.emit_to(EventTarget::webview_window(self.label()), event, payload)?;
+        Ok(true)
     }
 }
 
@@ -69,15 +84,66 @@ struct EditorRegistration {
     ready: bool,
 }
 
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) struct OpenTicket(u128);
+
+impl OpenTicket {
+    pub(crate) fn wire(self) -> String {
+        format!("{:032x}", self.0)
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum OpenAdmission {
+    Deliver(OpenTicket),
+    Pending(EditorTarget),
+    Focus(EditorTarget),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Adoption {
+    Reserved,
+    Attaching,
+    Adopted,
+}
+
+struct DocumentClaim {
+    editor: EditorTarget,
+    ticket: OpenTicket,
+    adoption: Adoption,
+}
+
+#[derive(Default)]
+struct NativeEditors {
+    windows: HashMap<String, EditorRegistration>,
+    documents: HashMap<PathBuf, DocumentClaim>,
+    mutations: HashMap<u128, Vec<PathBuf>>,
+}
+
 #[derive(Default)]
 pub(crate) struct EditorWindows {
-    entries: Mutex<HashMap<String, EditorRegistration>>,
+    inner: Mutex<NativeEditors>,
     focus_sequence: AtomicU64,
 }
 
+pub(crate) struct PathMutation<'a> {
+    editors: &'a EditorWindows,
+    nonce: u128,
+}
+
+impl Drop for PathMutation<'_> {
+    fn drop(&mut self) {
+        self.editors.lock().mutations.remove(&self.nonce);
+    }
+}
+
+fn overlaps(first: &Path, second: &Path) -> bool {
+    first.starts_with(second) || second.starts_with(first)
+}
+
 impl EditorWindows {
-    fn entries(&self) -> MutexGuard<'_, HashMap<String, EditorRegistration>> {
-        self.entries
+    fn lock(&self) -> MutexGuard<'_, NativeEditors> {
+        self.inner
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
@@ -104,7 +170,8 @@ impl EditorWindows {
             lifetime: rand::random(),
         };
         let session_id = restored_session.unwrap_or_else(rand::random);
-        let mut entries = self.entries();
+        let mut state = self.lock();
+        let entries = &mut state.windows;
         if entries.contains_key(label)
             || entries.values().any(|entry| entry.session_id == session_id)
         {
@@ -123,17 +190,22 @@ impl EditorWindows {
     }
 
     pub(crate) fn target(&self, label: &str) -> Option<EditorTarget> {
-        self.entries().get(label).map(|entry| entry.target.clone())
+        self.lock()
+            .windows
+            .get(label)
+            .map(|entry| entry.target.clone())
     }
 
     pub(crate) fn ready_target(&self, label: &str) -> Option<EditorTarget> {
-        let entries = self.entries();
+        let state = self.lock();
+        let entries = &state.windows;
         let entry = entries.get(label)?;
         entry.ready.then(|| entry.target.clone())
     }
 
     pub(crate) fn mark_ready(&self, target: &EditorTarget) -> bool {
-        let mut entries = self.entries();
+        let mut state = self.lock();
+        let entries = &mut state.windows;
         let Some(entry) = entries.get_mut(target.label()) else {
             return false;
         };
@@ -145,7 +217,8 @@ impl EditorWindows {
     }
 
     fn record_focus(&self, target: &EditorTarget) {
-        let mut entries = self.entries();
+        let mut state = self.lock();
+        let entries = &mut state.windows;
         if let Some(entry) = entries
             .get_mut(target.label())
             .filter(|entry| entry.target == *target)
@@ -155,7 +228,8 @@ impl EditorWindows {
     }
 
     pub(crate) fn attention_target(&self) -> Option<EditorTarget> {
-        self.entries()
+        self.lock()
+            .windows
             .values()
             .filter(|entry| entry.ready)
             .max_by_key(|entry| {
@@ -169,12 +243,183 @@ impl EditorWindows {
     }
 
     pub(crate) fn remove(&self, target: &EditorTarget) {
-        let mut entries = self.entries();
+        let mut state = self.lock();
+        let entries = &mut state.windows;
         if entries
             .get(target.label())
             .is_some_and(|entry| entry.target == *target)
         {
             entries.remove(target.label());
+            state.documents.retain(|_, claim| claim.editor != *target);
+        }
+    }
+}
+
+impl EditorWindows {
+    fn current(state: &NativeEditors, target: &EditorTarget) -> bool {
+        state
+            .windows
+            .get(target.label())
+            .is_some_and(|entry| entry.target == *target)
+    }
+
+    pub(crate) fn reserve_open(
+        &self,
+        target: &EditorTarget,
+        canonical: PathBuf,
+    ) -> Result<OpenAdmission, &'static str> {
+        let mut state = self.lock();
+        if !Self::current(&state, target) {
+            return Err("MT_EDITOR_UNAVAILABLE");
+        }
+        if !canonical.is_absolute() {
+            return Err("MT_DOCUMENT_INVALID_PATH");
+        }
+        if state
+            .mutations
+            .values()
+            .flatten()
+            .any(|path| overlaps(path, &canonical))
+        {
+            return Err("MT_DOCUMENT_PATH_BUSY");
+        }
+        if let Some(claim) = state.documents.get(&canonical) {
+            return Ok(if claim.adoption == Adoption::Adopted {
+                OpenAdmission::Focus(claim.editor.clone())
+            } else {
+                OpenAdmission::Pending(claim.editor.clone())
+            });
+        }
+        let ticket = OpenTicket(rand::random());
+        state.documents.insert(
+            canonical,
+            DocumentClaim {
+                editor: target.clone(),
+                ticket,
+                adoption: Adoption::Reserved,
+            },
+        );
+        Ok(OpenAdmission::Deliver(ticket))
+    }
+
+    fn transition_adoption(
+        &self,
+        editor: &EditorTarget,
+        wire_ticket: &str,
+        before: Adoption,
+        after: Adoption,
+    ) -> bool {
+        let Ok(ticket) = u128::from_str_radix(wire_ticket, 16) else {
+            return false;
+        };
+        let mut state = self.lock();
+        let Some(claim) = state.documents.values_mut().find(|claim| {
+            claim.ticket == OpenTicket(ticket)
+                && claim.editor == *editor
+                && claim.adoption == before
+        }) else {
+            return false;
+        };
+        claim.adoption = after;
+        true
+    }
+
+    pub(crate) fn begin_adoption(&self, editor: &EditorTarget, ticket: &str) -> bool {
+        self.transition_adoption(editor, ticket, Adoption::Reserved, Adoption::Attaching)
+    }
+
+    pub(crate) fn commit_adoption(&self, editor: &EditorTarget, ticket: &str) -> bool {
+        self.transition_adoption(editor, ticket, Adoption::Attaching, Adoption::Adopted)
+    }
+
+    fn remove_claim(&self, editor: &EditorTarget, ticket: OpenTicket, stage: Adoption) -> bool {
+        let mut state = self.lock();
+        let count = state.documents.len();
+        state.documents.retain(|_, claim| {
+            claim.ticket != ticket || claim.editor != *editor || claim.adoption != stage
+        });
+        count != state.documents.len()
+    }
+
+    pub(crate) fn cancel_delivery(&self, editor: &EditorTarget, ticket: OpenTicket) -> bool {
+        self.remove_claim(editor, ticket, Adoption::Reserved)
+    }
+
+    pub(crate) fn decline_adoption(&self, editor: &EditorTarget, ticket: &str) -> bool {
+        u128::from_str_radix(ticket, 16)
+            .is_ok_and(|ticket| self.remove_claim(editor, OpenTicket(ticket), Adoption::Attaching))
+    }
+
+    pub(crate) fn release_document(&self, editor: &EditorTarget, ticket: &str) -> bool {
+        u128::from_str_radix(ticket, 16)
+            .is_ok_and(|ticket| self.remove_claim(editor, OpenTicket(ticket), Adoption::Adopted))
+    }
+
+    pub(crate) fn reserve_mutation(
+        &self,
+        editor: &EditorTarget,
+        paths: &[&Path],
+    ) -> Result<PathMutation<'_>, &'static str> {
+        let mut state = self.lock();
+        if !Self::current(&state, editor) {
+            return Err("MT_EDITOR_UNAVAILABLE");
+        }
+        if paths.iter().any(|path| !path.is_absolute()) {
+            return Err("MT_DOCUMENT_INVALID_PATH");
+        }
+        if state.documents.iter().any(|(path, claim)| {
+            (claim.editor != *editor || claim.adoption != Adoption::Adopted)
+                && paths.iter().any(|candidate| overlaps(path, candidate))
+        }) {
+            return Err("MT_DOCUMENT_PATH_OWNED");
+        }
+        if state
+            .mutations
+            .values()
+            .flatten()
+            .any(|path| paths.iter().any(|candidate| overlaps(path, candidate)))
+        {
+            return Err("MT_DOCUMENT_PATH_BUSY");
+        }
+        let nonce = rand::random();
+        state
+            .mutations
+            .insert(nonce, paths.iter().map(|path| path.to_path_buf()).collect());
+        Ok(PathMutation {
+            editors: self,
+            nonce,
+        })
+    }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum DocumentTransition {
+    Begin,
+    Commit,
+    Decline,
+    Release,
+}
+
+#[tauri::command]
+pub(crate) fn mt_document_transition(
+    window: WebviewWindow,
+    editors: tauri::State<'_, EditorWindows>,
+    ticket: String,
+    action: DocumentTransition,
+) -> bool {
+    let Some(editor) = editors.ready_target(window.label()) else {
+        return false;
+    };
+    if ticket.len() != 32 {
+        return false;
+    }
+    match action {
+        DocumentTransition::Begin => editors.begin_adoption(&editor, &ticket),
+        DocumentTransition::Commit => editors.commit_adoption(&editor, &ticket),
+        DocumentTransition::Decline => editors.decline_adoption(&editor, &ticket),
+        DocumentTransition::Release => {
+            editors.release_document(&editor, &ticket) || editors.decline_adoption(&editor, &ticket)
         }
     }
 }
@@ -399,7 +644,8 @@ mod registry {
         let extra = windows.register(EXTRA, None).unwrap();
         assert_ne!(main.lifetime, extra.lifetime);
         {
-            let entries = windows.entries();
+            let state = windows.lock();
+            let entries = &state.windows;
             assert_ne!(entries["main"].session_id, entries[EXTRA].session_id);
         }
         assert!(windows.register_primary().is_none());
@@ -407,8 +653,8 @@ mod registry {
         assert!(windows.mark_ready(&extra));
         assert_eq!(windows.ready_target(EXTRA), Some(extra));
         assert!(windows.ready_target("main").is_none());
-        assert!(windows.entries()[EXTRA].ready);
-        assert!(!windows.entries()["main"].ready);
+        assert!(windows.lock().windows[EXTRA].ready);
+        assert!(!windows.lock().windows["main"].ready);
     }
 
     #[test]
@@ -435,7 +681,7 @@ mod registry {
         let main = windows.register_primary().unwrap();
         windows.mark_ready(&main);
         let failed = windows.register(EXTRA, Some(17)).unwrap();
-        assert!(!windows.entries()[EXTRA].ready);
+        assert!(!windows.lock().windows[EXTRA].ready);
         windows.remove(&failed);
         assert!(windows.target(EXTRA).is_none());
         assert_eq!(windows.target("main"), Some(main));
@@ -448,7 +694,7 @@ mod registry {
         windows.remove(&stale);
         let current = windows.register(EXTRA, Some(17)).unwrap();
         assert_ne!(stale.lifetime, current.lifetime);
-        assert_eq!(windows.entries()[EXTRA].session_id, 17);
+        assert_eq!(windows.lock().windows[EXTRA].session_id, 17);
         assert!(!windows.mark_ready(&stale));
         windows.remove(&stale);
         assert!(windows.mark_ready(&current));
@@ -667,5 +913,111 @@ mod workspace_leases {
         search.remove(&b, "same-search");
         assert!(!new_token.load(Ordering::SeqCst));
         assert!(search.insert(&replacement, "same-search").is_none());
+    }
+}
+
+#[cfg(test)]
+mod open_ownership {
+    use super::*;
+
+    #[test]
+    fn an_open_only_becomes_owned_after_matching_adoption() {
+        let editors = EditorWindows::default();
+        let a = editors.register_primary().unwrap();
+        let b = editors.reserve_editor(None).unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("same.md");
+        let OpenAdmission::Deliver(ticket) = editors.reserve_open(&a, path.clone()).unwrap() else {
+            panic!("first caller should reserve the file");
+        };
+        assert_eq!(
+            editors.reserve_open(&b, path.clone()),
+            Ok(OpenAdmission::Pending(a.clone()))
+        );
+        assert!(!editors.begin_adoption(&b, &ticket.wire()));
+        assert!(!editors.commit_adoption(&a, &ticket.wire()));
+        assert!(editors.begin_adoption(&a, &ticket.wire()));
+        assert!(!editors.begin_adoption(&a, &ticket.wire()));
+        assert!(!editors.cancel_delivery(&a, ticket));
+        assert!(editors.commit_adoption(&a, &ticket.wire()));
+        assert_eq!(
+            editors.reserve_open(&b, path.clone()),
+            Ok(OpenAdmission::Focus(a.clone()))
+        );
+        assert!(!editors.release_document(&b, &ticket.wire()));
+        assert!(editors.release_document(&a, &ticket.wire()));
+        assert!(matches!(
+            editors.reserve_open(&b, path),
+            Ok(OpenAdmission::Deliver(_))
+        ));
+    }
+
+    #[test]
+    fn closing_an_editor_releases_reservations_and_rejects_late_acknowledgements() {
+        let editors = EditorWindows::default();
+        let main = editors.register_primary().unwrap();
+        let label = "editor-00000000000000000000000000000014";
+        let old = editors.register(label, None).unwrap();
+        let path = tempfile::tempdir().unwrap().path().join("pending.md");
+        let OpenAdmission::Deliver(first) = editors.reserve_open(&old, path.clone()).unwrap()
+        else {
+            panic!("expected reservation");
+        };
+        assert!(editors.begin_adoption(&old, &first.wire()));
+        editors.remove(&old);
+        let restored = editors.register(label, None).unwrap();
+        let OpenAdmission::Deliver(second) = editors.reserve_open(&restored, path.clone()).unwrap()
+        else {
+            panic!("expected a fresh reservation");
+        };
+        assert!(!editors.commit_adoption(&old, &first.wire()));
+        assert!(!editors.begin_adoption(&restored, &first.wire()));
+        assert!(editors.cancel_delivery(&restored, second));
+        assert!(matches!(
+            editors.reserve_open(&main, path),
+            Ok(OpenAdmission::Deliver(_))
+        ));
+    }
+
+    #[test]
+    fn a_path_mutation_excludes_competing_opens_and_refuses_ownership_of_children() {
+        let editors = EditorWindows::default();
+        let a = editors.register_primary().unwrap();
+        let b = editors.reserve_editor(None).unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let original = folder.path().join("parent");
+        let child = original.join("report.md");
+        let destination = folder.path().join("moved");
+        let OpenAdmission::Deliver(ticket) = editors.reserve_open(&a, child.clone()).unwrap()
+        else {
+            panic!("expected reservation");
+        };
+        assert!(matches!(
+            editors.reserve_mutation(&a, &[&original]),
+            Err("MT_DOCUMENT_PATH_OWNED")
+        ));
+        assert!(editors.begin_adoption(&a, &ticket.wire()));
+        assert!(editors.commit_adoption(&a, &ticket.wire()));
+
+        assert!(matches!(
+            editors.reserve_mutation(&b, &[&original, &destination]),
+            Err("MT_DOCUMENT_PATH_OWNED")
+        ));
+        let mutation = editors
+            .reserve_mutation(&a, &[&original, &destination])
+            .unwrap();
+        assert!(matches!(
+            editors.reserve_mutation(&a, &[&destination]),
+            Err("MT_DOCUMENT_PATH_BUSY")
+        ));
+        assert_eq!(
+            editors.reserve_open(&b, destination.join("report.md")),
+            Err("MT_DOCUMENT_PATH_BUSY")
+        );
+        drop(mutation);
+        assert!(matches!(
+            editors.reserve_open(&b, destination.join("report.md")),
+            Ok(OpenAdmission::Deliver(_))
+        ));
     }
 }
