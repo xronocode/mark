@@ -133,6 +133,10 @@ export default defineConfig({
     // C-SEC-STREAM-TABS: stream updates must stay within their owned document.
     { name: 'webkit-live-stream', use: { browserName: 'webkit' }, testMatch: 'live-stream-ownership.spec.ts' },
     // Session restore and close/edit ownership in WKWebView's browser engine.
-    { name: 'webkit-session', use: { browserName: 'webkit' }, testMatch: 'session-restore.spec.ts' }
+    {
+      name: 'webkit-session',
+      use: { browserName: 'webkit' },
+      testMatch: ['session-restore.spec.ts', 'session-close-commit.spec.ts', 'editor-multiwindow.spec.ts']
+    }
   ]
 })

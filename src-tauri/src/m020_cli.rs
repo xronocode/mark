@@ -40,9 +40,8 @@ pub struct CliArgs {
     pub directory: Option<PathBuf>,
 
     /// Open in a new window even if Mark is already running.
-    /// (Multi-window currently routes through M-001 single-window
-    /// shell; flag accepted but no-op until F-MULTI-WINDOW lands.)
-    #[arg(long = "new-window")]
+    /// Files with existing owners stay in their current windows.
+    #[arg(long = "new-window", conflicts_with = "directory")]
     pub new_window: bool,
 
     /// Verbose stderr trace — emits BLOCK_* markers from M-001 boot
@@ -94,10 +93,8 @@ pub fn parse() -> CliArgs {
     CliArgs::parse()
 }
 
-/// Test/embed-friendly parse from explicit argv. Returns Result so
-/// callers can branch on parse errors without exit() side effects.
-/// allow(dead_code) — used only by tests in the current build; left
-/// pub for future embedding (e.g. tauri-plugin-cli integration).
+/// Parse the complete argv forwarded by the single-instance plugin without exiting.
+/// App Store builds receive paths through Apple Events instead.
 #[allow(dead_code)]
 pub fn parse_from<I, T>(argv: I) -> Result<CliArgs, clap::Error>
 where
@@ -166,9 +163,14 @@ mod tests {
     }
 
     #[test]
-    fn new_window_flag() {
-        let args = parse_from(&["mark", "--new-window"]).unwrap();
-        assert!(args.new_window);
+    fn forwarded_new_window_treats_the_executable_as_argv_zero() {
+        let executable = "/Applications/Mark.app/Contents/MacOS/Mark";
+        let bare = parse_from([executable, "--new-window"]).unwrap();
+        assert!(bare.new_window);
+        assert!(bare.files.is_empty());
+        let mixed = parse_from([executable, "--new-window", "first.md", "second.md"]).unwrap();
+        assert_eq!(mixed.files, [PathBuf::from("first.md"), PathBuf::from("second.md")]);
+        assert!(parse_from([executable, "--new-window", "--dir", "/work"]).is_err());
     }
 
     #[test]

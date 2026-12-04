@@ -338,7 +338,7 @@ impl EditorSessions {
             has_home = false;
             issuer.clone()
         } else {
-            let Ok(editor) = crate::m001_editor_windows::create_editor_window(app.clone(), Some(id)).await else {
+            let Ok(editor) = crate::m001_editor_windows::create_editor_window(app.clone(), Some(id), false).await else {
                 return None;
             };
             created = true;

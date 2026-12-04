@@ -156,6 +156,12 @@ const setupIpcListenersImpl = async () => {
     })
     : null
 
+  const syncNewWindowLabel = () => {
+    if (isEditor) return invoke('mt_menu_set_new_window_label', { label: t('commands.file.newWindow') })
+      .catch(error => console.warn('[boot][menu][BLOCK_NEW_WINDOW_LABEL_FAILED]', error))
+    return Promise.resolve()
+  }
+
   // C-15 T-M5: fetch build capabilities once at boot — MAS builds hide
   // sandbox-hostile surfaces (command registry + settings UI). The store
   // keeps fail-open desktop defaults, so the gate only prunes when the
@@ -195,7 +201,7 @@ const setupIpcListenersImpl = async () => {
     listen('mt::current-language', (event) => {
       const lang = event?.payload
       if (typeof lang === 'string' && lang) {
-        setLanguage(lang)
+        void Promise.resolve(setLanguage(lang)).then(syncNewWindowLabel)
         bus.emit('language-changed', lang)
       }
     }),
@@ -495,6 +501,7 @@ const setupIpcListenersImpl = async () => {
   // Recover failures queued before any renderer listener existed. The original
   // pending-open invoke remains first and retains its startup timing contract.
   await drainBookmarkWarning?.()
+  void syncNewWindowLabel()
   setTimeout(() => editorStore.END_BOOT_PHASE(), 0)
 }
 

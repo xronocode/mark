@@ -1,0 +1,82 @@
+import { expect, test, type Page } from '@playwright/test'
+import { bootEditor, openFileTab } from './fixtures/helpers'
+import { installTauriShim } from './fixtures/tauri-shim'
+
+// START_MODULE_CONTRACT
+//   PURPOSE: Exercise addressed editor menus and shared tab visibility across renderer instances.
+//   SCOPE: Two browser pages with injected native events and preference storage.
+//   DEPENDS: Playwright, built renderer, and the Tauri shim.
+//   LINKS: .grace/changes/active/C-EDITOR-MULTIWINDOW/plan.xml T-006 and T-007.
+//   ROLE: TEST
+//   MAP_MODE: LOCALS
+// END_MODULE_CONTRACT
+// START_MODULE_MAP
+//   prepareEditor - Install the shim and a shared preference transport double.
+//   emit - Deliver an event to one prepared renderer page.
+// END_MODULE_MAP
+
+async function prepareEditor(page: Page) {
+  await installTauriShim(page)
+  await page.addInitScript(() => {
+    const w = window as any
+    w.__invokeLog = []
+    w.__mockInvoke = {
+      ...(w.__mockInvoke || {}),
+      mt_cmd_new_editor_window: () => null,
+      mt_prefs_get: ({ key }: { key: string }) =>
+        key === 'tabBarVisibility' ? JSON.parse(localStorage.getItem(key) ?? 'null') : null,
+      mt_prefs_set: ({ key, value }: { key: string; value: unknown }) => {
+        if (key === 'tabBarVisibility') localStorage.setItem(key, JSON.stringify(value))
+      }
+    }
+  })
+}
+
+async function emit(page: Page, event: string, payload: unknown) {
+  const delivered = await page.evaluate(({ event, payload }) =>
+    (window as any).__emitFakeEvent(event, payload), { event, payload })
+  expect(delivered).toBeGreaterThan(0)
+}
+
+test('an addressed New Window preserves the source document and the second editor opens at Welcome', async ({ page, context }) => {
+  await prepareEditor(page)
+  await bootEditor(page)
+  await openFileTab(page, '/tmp/mark-e2e/first.md', '# First editor')
+  await emit(page, 'mt::editor-menu-invoked', 'file.new-window')
+  await expect.poll(() => page.evaluate(() => (window as any).__invokeLog
+    .filter((command: string) => command === 'mt_cmd_new_editor_window').length)).toBe(1)
+
+  const second = await context.newPage()
+  await prepareEditor(second)
+  await second.goto('/?type=editor&wid=1&udp=/tmp/mark-e2e&debug=0')
+  await second.waitForFunction(() => Array.from((window as any).__shimListeners?.values() ?? [])
+    .some((entry: any) => entry.event === 'mt::bootstrap-editor'))
+  await emit(second, 'mt::bootstrap-editor', { addBlankTab: false, markdownList: [], tabBarVisibility: true })
+  await expect(second.locator('.welcome-screen')).toBeVisible()
+  await expect(second.locator('.editor-tabs')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Document info' })).toHaveText('first.md')
+  await expect(page.locator('.editor-component h1')).toContainText('First editor')
+})
+
+test('addressed View toggle reaches the other editor through committed preference readback', async ({ page, context }) => {
+  const second = await context.newPage()
+  await prepareEditor(page)
+  await prepareEditor(second)
+  await bootEditor(page)
+  await bootEditor(second)
+  await openFileTab(page, '/tmp/mark-e2e/first.md', '# First editor')
+  await openFileTab(second, '/tmp/mark-e2e/second.md', '# Second editor')
+  await expect(page.locator('.editor-tabs')).toBeVisible()
+  await expect(second.locator('.editor-tabs')).toBeVisible()
+
+  await emit(page, 'mt::toggle-tabbar-menu-invoked', 'view.toggle-tabbar')
+  await expect(page.locator('.editor-tabs')).toBeHidden()
+  await expect(second.locator('.editor-tabs')).toBeVisible()
+  // The stored value is authoritative even when the event carries an older value.
+  await emit(second, 'mt::user-preference', { tabBarVisibility: true })
+  await expect(second.locator('.editor-tabs')).toBeHidden()
+  await expect(page.getByRole('button', { name: 'Document info' })).toHaveText('first.md')
+  await expect(second.getByRole('button', { name: 'Document info' })).toHaveText('second.md')
+  await expect(page.locator('.editor-component h1')).toContainText('First editor')
+  await expect(second.locator('.editor-component h1')).toContainText('Second editor')
+})

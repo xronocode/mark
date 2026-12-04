@@ -6,6 +6,7 @@
       <LegacySources>docs/knowledge-graph.xml; docs/development-plan.xml</LegacySources>
     </ProjectMetadata>
     <M-001>
+      <SummaryDelta>C-EDITOR-MULTIWINDOW T-006: New Window creates a distinct native editor. Forwarded CLI batches reuse current document owners, allocate one window for the other inputs, and select the last acknowledged entry after the batch.</SummaryDelta>
       <SummaryDelta>C-EDITOR-MULTIWINDOW T-005: app Quit requires approval from each registered editor, freezes document mutations, and durably commits one full profile before app exit. A valid external open cancels reversible Quit and is delivered after cancellation. Separate Close retires only its own saved editor.</SummaryDelta>
       <SummaryDelta>C-EDITOR-MULTIWINDOW T-004: editor session snapshots use stable native window IDs and require advancing renderer revisions. Startup seeds the primary identity and focus order from the persisted envelope. A frozen native restore batch resolves saved identities and focuses one successful destination. Editor window close requests carry a single-use token tied to the native lifetime.</SummaryDelta>
       <SummaryDelta>C-EDITOR-MULTIWINDOW T-003: Recently Closed processes recorded order and resolves each document through its native open owner. The batch selects a single acknowledged destination after the open results settle.</SummaryDelta>
@@ -2014,6 +2015,7 @@
       <LegacySource>docs/knowledge-graph.xml: M-008; docs/development-plan.xml: M-008</LegacySource>
     </M-008>
     <M-009>
+      <SummaryDelta>C-EDITOR-MULTIWINDOW T-006: application menu actions have native handlers, editor commands resolve the focused lifetime, and title-bar popup selections retain the invoking editor lifetime. Only the focused editor updates native checkmarks.</SummaryDelta>
       <SummaryDelta>C-EDITOR-TAB-STRIP-DEFAULT T-020: native Open documents and Toggle Tab Bar dispatch through targeted events. The menu bar uses the focused editor webview. The title-bar popup captures its invoking window and binds these selections to its own native menu invocation. Settings receives neither command.</SummaryDelta>
       <SummaryDelta>C-METADATA-SAVE-SAFETY T-002: existing EOL/encoding/final-newline command routes use a composition-first store action; format palettes refuse before delay/focus/dispatch. Native command IDs are unchanged.</SummaryDelta>
       <Name>mt-menu</Name>

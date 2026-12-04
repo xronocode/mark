@@ -320,14 +320,7 @@ pub fn register_global_shortcuts<R: tauri::Runtime>(
                 crate::m001_editor_windows::focus_editor_for_attention(app);
                 return;
             }
-            // Generic path: emit through the menu-invoked event so the
-            // renderer's menu-bridge dispatches via the static command
-            // registry (one path for both menu and global shortcut).
-            if let Err(e) = tauri::Emitter::emit(app, "mt::menu-invoked", &cmd_id_owned) {
-                safe_eprintln!(
-                    "[Shortcuts][on_global_fired][BLOCK_EMIT_FAILED shortcut={accel_owned} reason={e}]"
-                );
-            }
+            crate::m009_menu::dispatch_focused_editor_command(app, &cmd_id_owned, None);
         }) {
             Ok(()) => safe_eprintln!(
                 "[Shortcuts][register_global][BLOCK_OK shortcut={accel} cmd={cmd_id}]"

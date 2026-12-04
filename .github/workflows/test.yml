@@ -330,8 +330,11 @@ jobs:
       # FIX-025: native cross-block deletion (heading + list under a table,
       # Cut over a keyboard selection) also gates in WebKit — WKWebView
       # destroys the DOM selection on that native deletion.
-      - name: webkit footnote preferences, diagram appearance, keyboard selection, cross-block deletion, diff baselines and sessions
-        run: npx playwright test --project webkit-footnotes --project webkit-diagram-appearance --project webkit-keyboard --project webkit-cross-block-delete --project webkit-diff --project webkit-session --project webkit-live-stream
+      - name: WebKit footnotes, diagrams, keyboard, deletion, diff, sessions, streams and tabs
+        run: >-
+          npx playwright test --project webkit-footnotes --project webkit-diagram-appearance
+          --project webkit-keyboard --project webkit-cross-block-delete --project webkit-diff
+          --project webkit-session --project webkit-live-stream --project webkit-tab-strip
 
       - name: webkit large-document perf gate
         run: npx playwright test --project webkit-perf
