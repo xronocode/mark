@@ -292,6 +292,8 @@ pub struct DocumentWriteRequest {
     pub markdown: String,
     pub format: crate::m014_encoding::DocumentFormat,
     pub owned_paths: Vec<OwnedDocumentPath>,
+    #[serde(default)]
+    pub native_open_ticket: Option<String>,
 }
 #[derive(Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -303,6 +305,8 @@ pub struct DocumentWriteReply {
     pub source_path: String,
     pub pathname: String,
     pub filename: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub open_ticket: Option<String>,
     pub format: crate::m014_encoding::DocumentFormat,
 }
 
@@ -428,6 +432,7 @@ fn write_document_snapshot_at(
             .unwrap_or("")
             .to_string(),
         pathname: request.target_path,
+        open_ticket: None,
     })
 }
 
@@ -441,7 +446,10 @@ fn write_owned_document_snapshot(
     let picked = editors.consume_save_target(
         editor, &request.document_token, &request.request_id, &target,
     );
-    let current_document = !request.source_path.is_empty() && resolve_snapshot_path(&request.source_path)? == target;
+    let source = (!request.source_path.is_empty())
+        .then(|| resolve_snapshot_path(&request.source_path))
+        .transpose()?;
+    let current_document = source.as_deref() == Some(&target);
     if !picked && !current_document {
         return Err("MT_DOCUMENT_PATH_DENIED".into());
     }
@@ -457,10 +465,15 @@ fn write_owned_document_snapshot(
         }
         Err(error) => return Err(error.code.clone()),
     };
-    let _reservation = editors.reserve_save_target(editor, &target, current_document).map_err(|code| {
+    let reservation = editors.reserve_save_target(editor, source.as_deref(), &target).map_err(|code| {
         if code == "MT_DOCUMENT_PATH_OWNED" { "MT_DOCUMENT_DESTINATION_OWNED" } else { code }
     })?;
-    let reply = write_document_snapshot_at(fence, request, Some(&target))?;
+    let previous = editors.save_source_claim(
+        editor, source.as_deref(), request.native_open_ticket.as_deref(),
+    )?;
+    let mut reply = write_document_snapshot_at(fence, request, Some(&target))?;
+    reply.open_ticket = reservation.prepare_saved_document(editor, &target, previous)?
+        .map(|ticket| ticket.wire());
     if picked && access.is_err() {
         let _ = security.grant(editor, &target, GrantKind::File, None);
     }
@@ -701,6 +714,7 @@ mod tests {
             markdown: "fresh\n".into(),
             format: crate::m014_encoding::DocumentFormat { encoding: "utf8".into(), is_bom: false, line_ending: "lf".into(), final_newline: 3 },
             owned_paths: vec![],
+            native_open_ticket: None,
         }
     }
     #[test]
@@ -784,6 +798,55 @@ mod tests {
             );
         }
         assert_eq!(std::fs::read_to_string(path).unwrap(), "keep");
+    }
+
+    #[test]
+    fn native_save_as_changes_document_owner_only_after_acknowledgement() {
+        use crate::m001_editor_windows::OpenAdmission;
+
+        let editors = EditorWindows::default();
+        let a = editors.reserve_editor(None).unwrap();
+        let b = editors.reserve_editor(None).unwrap();
+        let security = SecurityCtx::default();
+        security.register_editor(&a);
+        let dir = TempDir::new().unwrap();
+        let source = dir.path().join("source.md");
+        std::fs::write(&source, "original").unwrap();
+        let source = resolve_snapshot_path(source.to_str().unwrap()).unwrap();
+        let destination = dir.path().join("saved-as.md");
+        let destination = resolve_snapshot_path(destination.to_str().unwrap()).unwrap();
+        let OpenAdmission::Deliver(old) = editors.reserve_open(&a, source.clone()).unwrap() else {
+            panic!("expected source ticket");
+        };
+        assert!(editors.begin_adoption(&a, &old.wire()));
+        assert!(editors.commit_adoption(&a, &old.wire()));
+
+        let write = |id: &str| {
+            let mut request = snapshot_request(&destination);
+            request.request_id = id.into();
+            request.source_path = source.to_string_lossy().into_owned();
+            request.native_open_ticket = Some(old.wire());
+            assert!(editors.begin_save_picker(&a, &request.document_token, id));
+            assert!(editors.settle_save_picker(&a, &request.document_token, id, Some(destination.clone())));
+            write_owned_document_snapshot(&editors, &security, &a, request)
+                .unwrap().open_ticket.unwrap()
+        };
+
+        let declined = write("first");
+        assert_eq!(editors.reserve_open(&b, source.clone()), Ok(OpenAdmission::Focus(a.clone())));
+        assert_eq!(editors.reserve_open(&b, destination.clone()), Ok(OpenAdmission::Pending(a.clone())));
+        assert!(!editors.commit_adoption(&b, &declined));
+        assert!(editors.decline_adoption(&a, &declined));
+        assert_eq!(editors.reserve_open(&b, source.clone()), Ok(OpenAdmission::Focus(a.clone())));
+
+        let accepted = write("second");
+        assert!(editors.commit_adoption(&a, &accepted));
+        assert_eq!(editors.reserve_open(&b, destination.clone()), Ok(OpenAdmission::Focus(a.clone())));
+        assert!(matches!(editors.reserve_open(&b, source.clone()), Ok(OpenAdmission::Deliver(_))));
+        assert!(!editors.release_document(&a, &old.wire()));
+        assert!(editors.release_document(&a, &accepted));
+        assert_eq!(std::fs::read_to_string(source).unwrap(), "original");
+        assert_eq!(std::fs::read_to_string(destination).unwrap(), "fresh\n");
     }
 
     #[test]

@@ -29,7 +29,7 @@ export const ipcDocumentSave = {
     return ipcInvoke('mt::document::choose_save_target', { request }, { timeoutMs: Infinity })
   },
   writeSnapshot(request: DocumentWriteRequest) {
-    const {requestId,documentToken,id,revision,sourcePath,targetPath,markdown,format,ownedPaths}=request
-    return ipcInvoke('mt::document::write_snapshot', { request:{requestId,documentToken,id,revision,sourcePath,targetPath,markdown,format:copyFormat(format),ownedPaths:ownedPaths.map(path=>({...path}))} }, { timeoutMs: Infinity })
+    const {requestId,documentToken,id,revision,sourcePath,targetPath,markdown,format,ownedPaths,nativeOpenTicket}=request
+    return ipcInvoke('mt::document::write_snapshot', { request:{requestId,documentToken,id,revision,sourcePath,targetPath,markdown,format:copyFormat(format),ownedPaths:ownedPaths.map(path=>({...path})), ...(nativeOpenTicket ? { nativeOpenTicket } : {})} }, { timeoutMs: Infinity })
   }
 }

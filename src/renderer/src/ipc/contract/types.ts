@@ -196,10 +196,12 @@ export interface DocumentWriteRequest {
   requestId: string; documentToken: string; id: string; revision: number;
   sourcePath: string; targetPath: string; markdown: string; format: DocumentFormat;
   ownedPaths: { documentToken: string; pathname: string }[]
+  nativeOpenTicket?: string
 }
 export interface DocumentWriteReply {
   requestId: string; documentToken: string; id: string; revision: number;
   sourcePath: string; pathname: string; filename: string; format: DocumentFormat
+  openTicket?: string
 }
 
 export interface CommandMap {

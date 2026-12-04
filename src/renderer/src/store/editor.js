@@ -561,6 +561,9 @@ export const useEditorStore = defineStore('editor', {
           inspectComposition: inspectDocumentComposition,
           chooseTarget: request => ipcDocumentSave.chooseTarget(request),
           writeSnapshot: request => ipcDocumentSave.writeSnapshot(request),
+          transitionDocument: (ticket, action) => ipcInvoke('mt::document::transition', {
+            ticket, action
+          }, { timeoutMs: Infinity }),
           defaultPath: () => getRootFolderFromState(useProjectStore()),
           samePath: (a,b) => window.fileUtils.isSamePathSync(a,b),
           confirm: ({kind,snapshots}) => askUnsavedClose({
