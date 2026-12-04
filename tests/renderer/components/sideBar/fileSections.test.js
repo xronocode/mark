@@ -20,6 +20,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-SIDEBAR-FILES-RECENTS T-030: verify delayed history mutations, watcher identity and pinned-menu positioning.
 //   - C-SIDEBAR-FILES-RECENTS T-030: check initial pin availability and focus and drag cancellation.
 //   - 2026-12-04: cover delayed activation during pane changes, retries for removed entries, and pinned-menu keyboard focus.
 //   LAST_CHANGE: v1.4.0 - 2026-12-03 C-SIDEBAR-FILES-RECENTS T-030: assert dated grouping, snapshot and activation guards, committed pin intent and bounded checks.
@@ -312,7 +313,9 @@ describe('components/sideBar/fileSections.vue', () => {
       dated('/tmp/a/basename.md', TODAY),
       dated('/tmp/first-today.md', TODAY - 1000),
       dated('/tmp/older.md', OLDER),
-      dated('/tmp/invalid.md', Infinity)
+      dated('/tmp/invalid.md', Infinity),
+      null,
+      dated('', TODAY)
     ]
     await mountSections()
     expect(pane().findAll('.section-day-toggle').map((button) => button.text())).toEqual([
@@ -337,6 +340,13 @@ describe('components/sideBar/fileSections.vue', () => {
     await wrapper.setProps({ activePane: 'recent' })
     await flushPromises()
     expect(pane().findAll('.section-day-toggle').every((button) => button.attributes('aria-expanded') === 'false')).toBe(true)
+    const firstDay = pane().findAll('.section-day-toggle')[0]
+    await firstDay.trigger('click')
+    expect(firstDay.attributes('aria-expanded')).toBe('true')
+    expect(row('/tmp/z-newest.md').isVisible()).toBe(true)
+    await firstDay.trigger('click')
+    expect(firstDay.attributes('aria-expanded')).toBe('false')
+
     const clear = pane().get('.section-action')
     clear.element.focus()
     await clear.trigger('click')
@@ -393,6 +403,25 @@ describe('components/sideBar/fileSections.vue', () => {
     expect(window.electron.ipcRenderer.send).toHaveBeenCalledWith('mt::open-file', path, {})
   })
 
+  it('remembers a removed pinned path while its pane is hidden', async () => {
+    const path = '/tmp/pin-a.md'
+    missingPaths.push(path)
+    await mountSections('files')
+    emitNative('mt::watch::event', { subscriptionId: 'folder', kind: 'remove', paths: [path] })
+    await flushPromises()
+    expect(usePinnedStore().isKnownMissing(path)).toBe(true)
+    expect(statReads()).toHaveLength(0)
+
+    await wrapper.setProps({ activePane: 'pinned' })
+    await flushPromises()
+    expect(row(path, 'pinned').get('.section-open').attributes('aria-disabled')).toBe('true')
+    missingPaths = missingPaths.filter((missing) => missing !== path)
+    emitNative('mt::watch::event', { subscriptionId: 'folder', kind: 'create', paths: [path] })
+    await flushPromises()
+    expect(row(path, 'pinned').get('.section-open').attributes('aria-disabled')).toBeUndefined()
+    expect(usePinnedStore().isKnownMissing(path)).toBe(false)
+  })
+
   it('checks preloaded pins only when visible and starts at most four stats at once', async () => {
     pinnedList = Array.from({ length: 6 }, (_, index) => `/tmp/pin-${index}.md`)
     const pending = new Map()
@@ -432,6 +461,25 @@ describe('components/sideBar/fileSections.vue', () => {
     expect(window.electron.ipcRenderer.send).not.toHaveBeenCalled()
     expect(names()).toEqual(['new.md'])
     expect(recentReads()).toHaveLength(3)
+  })
+
+  it.each([
+    ['secondary mouse button', { button: 2, isPrimary: true }],
+    ['secondary touch', { button: 0, isPrimary: false }]
+  ])('refuses a Recent pointer activation from %s', async (_, flags) => {
+    await mountSections()
+    const open = row('/tmp/z-newest.md').get('.section-open').element
+    const press = new MouseEvent('pointerdown', { button: flags.button, bubbles: true })
+    Object.defineProperty(press, 'isPrimary', { value: flags.isPrimary })
+    open.dispatchEvent(press)
+    open.dispatchEvent(new MouseEvent('click', { detail: 1, bubbles: true }))
+    await flushPromises()
+
+    expect(recentReads()).toHaveLength(1)
+    expect(window.electron.ipcRenderer.send).not.toHaveBeenCalled()
+    open.dispatchEvent(new MouseEvent('click', { detail: 0, bubbles: true }))
+    await flushPromises()
+    expect(window.electron.ipcRenderer.send).toHaveBeenCalledWith('mt::open-file', '/tmp/z-newest.md', {})
   })
 
   it('validates against committed history even when a native notification is still in transit', async () => {
@@ -541,6 +589,110 @@ describe('components/sideBar/fileSections.vue', () => {
 
     expect(window.electron.ipcRenderer.send).not.toHaveBeenCalled()
     expect(pane('pinned').isVisible()).toBe(true)
+  })
+
+  it('discards an obsolete read error after the native history changes', async () => {
+    await mountSections()
+    let rejectStale
+    invoke.mockImplementationOnce(() => new Promise((resolve, reject) => { rejectStale = reject }))
+    emitNative('mt::recent::changed')
+    await flushPromises()
+    expect(rejectStale).toBeTypeOf('function')
+
+    let finishReplacement
+    invoke.mockImplementationOnce(() => new Promise((resolve) => { finishReplacement = resolve }))
+    emitNative('mt::recent::changed')
+    rejectStale(new Error('Obsolete read error'))
+    await flushPromises()
+    expect(finishReplacement).toBeTypeOf('function')
+    expect(pane().find('[role="status"]').exists()).toBe(false)
+    expect(names()).toEqual(['z-newest.md', 'y-second.md'])
+
+    finishReplacement([dated('/tmp/latest.md', TODAY)])
+    await flushPromises()
+    expect(recentReads()).toHaveLength(3)
+    expect(names()).toEqual(['latest.md'])
+    expect(pane().find('[role="status"]').exists()).toBe(false)
+  })
+
+  it('ignores competing Recent actions while a removal is still pending', async () => {
+    await mountSections()
+    const removed = '/tmp/z-newest.md'
+    const survivor = '/tmp/y-second.md'
+    let finishRemoval
+    invoke.mockImplementation((command, args) => {
+      if (command === 'mt_recent_remove') {
+        return new Promise((resolve) => { finishRemoval = resolve })
+      }
+      return invokeFixture(command, args)
+    })
+    await row(removed).get('.section-remove').trigger('click')
+    await flushPromises()
+    expect(finishRemoval).toBeTypeOf('function')
+    expect(row(survivor).get('.section-remove').attributes('aria-disabled')).toBe('true')
+    const reads = recentReads().length
+    await row(survivor).get('.section-open').trigger('click')
+    await row(survivor).get('.section-remove').trigger('click')
+    expect(recentReads()).toHaveLength(reads)
+    expect(window.electron.ipcRenderer.send).not.toHaveBeenCalled()
+    expect(invoke.mock.calls.filter(([command]) => command === 'mt_recent_remove')).toHaveLength(1)
+
+    recentList = [dated(survivor)]
+    finishRemoval(0)
+    await flushPromises()
+    expect(names()).toEqual(['y-second.md'])
+    expect(row(survivor).get('.section-remove').attributes('aria-disabled')).toBeUndefined()
+  })
+
+  it('reconciles a removal that finishes after leaving Recent without stealing focus', async () => {
+    await mountSections()
+    const removed = '/tmp/z-newest.md'
+    let finishRemoval
+    invoke.mockImplementation((command, args) => {
+      if (command === 'mt_recent_remove') {
+        return new Promise((resolve) => { finishRemoval = resolve })
+      }
+      return invokeFixture(command, args)
+    })
+    const remove = row(removed).get('.section-remove')
+    remove.element.focus()
+    await remove.trigger('click')
+    await flushPromises()
+    expect(finishRemoval).toBeTypeOf('function')
+    await wrapper.setProps({ activePane: 'pinned' })
+    const pinnedHeading = pane('pinned').get('h2').element
+    pinnedHeading.focus()
+    const reads = recentReads().length
+
+    recentList = [dated('/tmp/y-second.md')]
+    finishRemoval(0)
+    await flushPromises()
+    expect(document.activeElement).toBe(pinnedHeading)
+    expect(recentReads()).toHaveLength(reads)
+
+    await wrapper.setProps({ activePane: 'recent' })
+    await flushPromises()
+    expect(recentReads()).toHaveLength(reads + 1)
+    expect(names()).toEqual(['y-second.md'])
+  })
+
+  it('reconciles a no-op removal after another window deletes the same entry', async () => {
+    await mountSections()
+    const removed = '/tmp/z-newest.md'
+    invoke.mockImplementation((command, args) => {
+      if (command === 'mt_recent_remove') {
+        recentList = recentList.filter(({ path }) => path !== args.path)
+        return null
+      }
+      return invokeFixture(command, args)
+    })
+    await row(removed).get('.section-remove').trigger('click')
+    await flushPromises()
+
+    expect(invoke).toHaveBeenCalledWith('mt_recent_remove', { path: removed })
+    expect(recentReads()).toHaveLength(3)
+    expect(names()).toEqual(['y-second.md'])
+    expect(pane().find('[role="status"]').exists()).toBe(false)
   })
 
   it('clears a failed removal when the retry finds the entry already gone', async () => {
@@ -735,6 +887,30 @@ describe('components/sideBar/fileSections.vue', () => {
     expect(panel.find('[role="menu"]').exists()).toBe(false)
     expect(document.activeElement).toBe(outside.element)
     expect(invoke.mock.calls.filter(([command]) => command === 'mt_prefs_mutate_pin')).toHaveLength(0)
+  })
+
+  it('opens pinned actions above an edge trigger and restores focus on a second click', async () => {
+    await mountSections('pinned')
+    const panel = pane('pinned')
+    const trigger = row('/tmp/pin-b.md', 'pinned').get('.section-row-actions')
+    vi.spyOn(trigger.element, 'getBoundingClientRect').mockReturnValue({
+      right: window.innerWidth - 12, top: window.innerHeight - 20, bottom: window.innerHeight
+    })
+    const menuHeight = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(60)
+    try {
+      await trigger.trigger('click')
+      const menu = panel.get('[role="menu"]')
+      expect(menu.element.style.right).toBe('12px')
+      expect(menu.element.style.top).toBe(`${window.innerHeight - 80}px`)
+      expect(trigger.attributes('aria-expanded')).toBe('true')
+
+      await trigger.trigger('click')
+      expect(panel.find('[role="menu"]').exists()).toBe(false)
+      expect(trigger.attributes('aria-expanded')).toBe('false')
+      expect(document.activeElement).toBe(trigger.element)
+    } finally {
+      menuHeight.mockRestore()
+    }
   })
 
   it('retries a refused pin write against the committed order', async () => {
