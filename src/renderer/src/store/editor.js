@@ -773,7 +773,8 @@ export const useEditorStore = defineStore('editor', {
     _sessionSnapshot() {
       const projectStore = useProjectStore()
       const tabs = this.tabs.map((t) => t.pathname).filter(Boolean)
-      const active = (this.currentFile && this.currentFile.pathname) || null
+      const currentPath = this.currentFile?.pathname
+      const active = tabs.includes(currentPath) ? currentPath : null
       const folders = (projectStore.projectTrees || []).map((r) => r.pathname).filter(Boolean)
       const formats = this.tabs.filter(tab => tab.pathname).flatMap(tab => {
         try { return [{ pathname: tab.pathname, ...captureFormatChoice(tab) }] } catch { return [] }
@@ -793,12 +794,16 @@ export const useEditorStore = defineStore('editor', {
       // MEMORY corner C-7), and the error is rethrown to the caller.
       let batchError = null
       try {
-        await ipcPrefs.setMany([
-          { key: 'lastSessionTabs', value: tabs },
-          { key: 'lastSessionActive', value: active },
-          { key: 'lastSessionFolders', value: folders },
-          { key: 'lastSessionFormats', value: formats }
-        ])
+        if (window.electron?.commitEditorSession) {
+          await window.electron.commitEditorSession({ tabs, active, folders, formats })
+        } else {
+          await ipcPrefs.setMany([
+            { key: 'lastSessionTabs', value: tabs },
+            { key: 'lastSessionActive', value: active },
+            { key: 'lastSessionFolders', value: folders },
+            { key: 'lastSessionFormats', value: formats }
+          ])
+        }
       } catch (error) {
         batchError = error
       }

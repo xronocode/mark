@@ -136,6 +136,7 @@ mod safe_log;
 
 mod dialog;
 mod m001_editor_windows;
+mod m001_editor_sessions;
 mod m001_lifecycle;
 mod m001_panic;
 mod m001_pdf;
@@ -516,6 +517,7 @@ fn main() {
     // command handler runs. SecurityCtx default is "/" (permissive); if
     // prefs has a valid workspaceRoot path, sandbox tightens immediately.
     let prefs = m005_prefs::PrefsState::boot();
+    let (primary_session, focus_base) = m001_editor_sessions::EditorSessions::profile_seed(&prefs);
     let sec_ctx = m013b::SecurityCtx::default();
     m005_prefs::restore_workspace(&prefs, &sec_ctx);
     // C-41 T-001: the M-025.3 followSystemTheme boot override was removed —
@@ -629,9 +631,10 @@ fn main() {
             use tauri::Manager;
             let handle = app.handle().clone();
             if let Some(main) = app.get_webview_window("main") {
-                let target = app
-                    .state::<m001_editor_windows::EditorWindows>()
-                    .register_primary()
+                let editors = app.state::<m001_editor_windows::EditorWindows>();
+                editors.seed_focus_order(focus_base);
+                let target = editors
+                    .register_primary_session(primary_session)
                     .ok_or_else(|| std::io::Error::other("duplicate primary editor registration"))?;
                 m001_editor_windows::track_window(&main, target);
             }
@@ -896,6 +899,7 @@ fn main() {
         .manage(m013b::SearchRegistry::default())
         .manage(PendingOpens::default())
         .manage(m001_editor_windows::EditorWindows::default())
+        .manage(m001_editor_sessions::EditorSessions::default())
         .manage(m045_ext::ExtRegistry::new())
         // C-38 T-007: Mica outcome state for mt_window_effects_state /
         // mt_window_set_mica_theme (false everywhere Mica is not live).
@@ -1005,6 +1009,7 @@ fn main() {
             // F-LIFECYCLE-WIRE / F-SAVE-FLOW-WIRE (B4-pre-alpha-step-3):
             m001_save_close::mt_document_choose_save_target,
             m001_editor_windows::mt_document_transition,
+            m001_editor_sessions::mt_commit_editor_session,
             m001_save_close::mt_document_write_snapshot,
             m001_save_close::mt_response_file_save,
             m001_save_close::mt_response_file_save_as,

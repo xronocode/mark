@@ -262,6 +262,19 @@ export async function installTauriShim(page: Page): Promise<void> {
         // session-restore sessionStorage store) keep working unchanged — a
         // set_many without its own override fans each entry through the
         // resolved mt_prefs_set handler.
+        if (cmd === 'mt_commit_editor_session' && !overrides[cmd]) {
+          const snapshot = (args as { snapshot: Record<string, unknown> }).snapshot
+          const perKey = overrides['mt_prefs_set'] || defaults['mt_prefs_set']
+          if (perKey) {
+            for (const [key, field] of [
+              ['lastSessionTabs', 'tabs'], ['lastSessionActive', 'active'],
+              ['lastSessionFolders', 'folders'], ['lastSessionFormats', 'formats']
+            ]) {
+              await Promise.resolve(perKey({ key, value: snapshot[field] }))
+            }
+          }
+          return null
+        }
         if (cmd === 'mt_prefs_set_many' && !overrides[cmd]) {
           const perKey = overrides['mt_prefs_set'] || defaults['mt_prefs_set']
           if (!perKey) return null // no per-key double installed — quiet no-op success

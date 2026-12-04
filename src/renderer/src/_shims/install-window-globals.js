@@ -361,7 +361,12 @@ const fileUtils = {
 //   - tmpDir / resourcesPath → static lookups; OS.tempdir() via
 //     @tauri-apps/plugin-os when wired
 
+let editorSessionRevision = 0
+
 const electron = {
+  commitEditorSession: snapshot => _tauriInvoke('mt_commit_editor_session', {
+    revision: ++editorSessionRevision, snapshot
+  }),
   reopenClosedFiles: (entries) => _tauriInvoke('mt_reopen_closed_files', { entries }),
   // ipcRenderer surface — minimal compat with v1 raw access
   ipcRenderer: {

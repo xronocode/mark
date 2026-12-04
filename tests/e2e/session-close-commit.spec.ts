@@ -4,7 +4,7 @@
 //   PURPOSE: C-SESSION-DURABILITY T-006 — the FIRST e2e close↔session-write
 //            ordering evidence in the tree. Three injected-write scenarios
 //            through the tauri-shim seams prove the window-close commit:
-//            (1) a slow mt_prefs_set_many settling UNDER the two-second
+//            (1) a slow mt_commit_editor_session settling UNDER the two-second
 //            bound closes only AFTER the write settles (a settlement
 //            sentinel lands in __invokeLog strictly before
 //            mt_close_window); (2) a never-settling write fires the bound
@@ -24,7 +24,7 @@
 //          __emitFakeEvent('mt::ask-for-close'). Ordering evidence reads
 //          the shim's __invokeLog (every invoke command is appended in
 //          call order); the settlement sentinel is pushed by the injected
-//          mt_prefs_set_many handler itself right before it resolves.
+//          mt_commit_editor_session handler itself right before it resolves.
 //   OPEN ITEM: hosted/native evidence of a REAL window destroy during an
 //          injected slow write stays a manual/open item per the
 //          predecessor's precedent — the shim proves the commit→command
@@ -57,13 +57,13 @@ import { test, expect, type Page } from '@playwright/test'
 import { installTauriShim } from './fixtures/tauri-shim'
 
 const BOOT_URL = '/?type=editor&wid=0&udp=/tmp/mark-e2e&debug=0'
-const SENTINEL_SETTLED = 'sentinel:mt_prefs_set_many-settled'
+const SENTINEL_SETTLED = 'sentinel:mt_commit_editor_session-settled'
 
 type ConsoleLine = { text: string }
 
 // Boot the real renderer with one NAMED tab open (so the session profile
 // carries a path), then hand back helpers to arm an injected
-// mt_prefs_set_many and fire the real close channel.
+// mt_commit_editor_session and fire the real close channel.
 async function bootCloseHarness(page: Page, consoleLines: ConsoleLine[]): Promise<void> {
   page.on('console', (msg) => {
     const text = msg.text()
@@ -134,7 +134,7 @@ test.describe('session close-commit ordering (C-SESSION-DURABILITY)', () => {
     // the invoke log carries the settlement point explicitly.
     await page.evaluate((sentinel) => {
       const w = window as any
-      w.__mockInvoke.mt_prefs_set_many = async () => {
+      w.__mockInvoke.mt_commit_editor_session = async () => {
         await new Promise((resolve) => setTimeout(resolve, 300))
         w.__invokeLog.push(sentinel)
         return null
@@ -166,7 +166,7 @@ test.describe('session close-commit ordering (C-SESSION-DURABILITY)', () => {
     // Never-settling write: only the honest bound can complete the close.
     await page.evaluate(() => {
       const w = window as any
-      w.__mockInvoke.mt_prefs_set_many = () => new Promise<void>(() => {})
+      w.__mockInvoke.mt_commit_editor_session = () => new Promise<void>(() => {})
     })
     await page.evaluate(() => {
       ;(window as any).__emitFakeEvent('mt::ask-for-close', null)
@@ -193,7 +193,7 @@ test.describe('session close-commit ordering (C-SESSION-DURABILITY)', () => {
     // completes.
     await page.evaluate(() => {
       const w = window as any
-      w.__mockInvoke.mt_prefs_set_many = async () => {
+      w.__mockInvoke.mt_commit_editor_session = async () => {
         await new Promise((resolve) => setTimeout(resolve, 50))
         throw new Error('MT_PREFS_SET_MANY_FAILED')
       }
