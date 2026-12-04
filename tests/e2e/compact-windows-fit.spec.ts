@@ -599,6 +599,33 @@ test.describe('Open documents at the editor minimum', () => {
     await expect(trigger).toBeFocused()
   })
 
+  test('closing a row while its menu is pending restores focus in Open documents at the editor minimum', async ({ page }, info) => {
+    await installCompactPrefs(page)
+    await atSize(page, 600, 400)
+    await bootEditor(page, { tabBarVisibility: false, sideBarVisibility: false })
+    await openFileTab(page, '/tmp/documents/first.md', '# First document')
+    await openFileTab(page, '/tmp/documents/second.md', '# Second document')
+    await page.evaluate(() => {
+      const fixture = window as any
+      fixture.__mockInvoke.mt_window_popup_context_menu = () => new Promise((resolve) => {
+        fixture.__finishOpenDocumentsMenu = () => resolve(null)
+      })
+      fixture.__emitFakeEvent('mt::open-documents-menu-invoked', 'view.open-documents')
+    })
+    const popup = page.getByRole('dialog', { name: 'Open documents' })
+    const first = popup.getByRole('button', { name: 'first.md · /tmp/documents' })
+    const second = popup.getByRole('button', { name: 'second.md · /tmp/documents' })
+    await expect(first).toBeFocused()
+    await focusThroughKeyboard(page, second, info, 'open-documents-second-row')
+    await page.keyboard.press('Shift+F10')
+    await expect.poll(() => page.evaluate(() => typeof (window as any).__finishOpenDocumentsMenu)).toBe('function')
+    await page.evaluate(() => (window as any).__bus.emit('cmd::execute', 'file.close-tab'))
+    await expect(second).toHaveCount(0)
+    await expect(popup).toBeVisible()
+    await page.evaluate(() => (window as any).__finishOpenDocumentsMenu())
+    await expect(first).toBeFocused()
+  })
+
   test('Settings search reaches the strip switch and View persists the same preference', async ({ page, context }) => {
     const settings = await context.newPage()
     await installCompactPrefs(settings)
