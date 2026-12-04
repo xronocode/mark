@@ -342,30 +342,21 @@ pub async fn mt_app_quit(app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Real unwatch for `mt::close-project-root` (C-2 closed the
-/// F-WATCH-WIRE-PROJECT TODO): drops every WatchRegistry subscription
-/// registered for `pathname` (raw + canonical key forms). This is
-/// defense-in-depth — the renderer already unsubscribes via
-/// mt::watch::unsubscribe on CLOSE_PROJECT — so a lost renderer-side
-/// dispose (crash, missed promise) cannot leak a live notify watcher
-/// for the rest of the session.
+/// Unwatch the requesting editor's subscriptions for a closed root.
 #[tauri::command]
 pub async fn mt_close_project_root(
     pathname: String,
     registry: tauri::State<'_, crate::m013b::WatchRegistry>,
+    editors: tauri::State<'_, crate::m001_editor_windows::EditorWindows>,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let owner = editors.target(window.label()).ok_or("The editor window is unavailable")?;
     safe_eprintln!("[m_fs_ops][close_project_root][BLOCK_RECEIVED path={pathname}]");
-    let removed = close_project_root(&pathname, &registry);
+    let removed = registry.remove_by_path(&owner, std::path::Path::new(&pathname));
     safe_eprintln!(
         "[m_fs_ops][close_project_root][BLOCK_UNREGISTERED path={pathname} watchers={removed}]"
     );
     Ok(())
-}
-
-/// Testable core of mt_close_project_root: drop every watcher registered
-/// for `pathname`. Returns how many were removed (0 = nothing watched).
-fn close_project_root(pathname: &str, registry: &crate::m013b::WatchRegistry) -> usize {
-    registry.remove_by_path(std::path::Path::new(pathname))
 }
 
 /// Legacy v1 channels — kept as thin shims around mt_pick_folder for
@@ -1493,8 +1484,10 @@ mod tests {
     async fn mt_close_project_root_unwatches_nothing_when_registry_empty() {
         // C-2: the command is a real unwatch now. With no watchers
         // registered it must stay Ok + remove nothing (idempotent core).
-        assert_eq!(close_project_root("/some/path", &crate::m013b::WatchRegistry::default()), 0);
-        assert_eq!(close_project_root("", &crate::m013b::WatchRegistry::default()), 0);
+        let owner = crate::m001_editor_windows::EditorWindows::default().register_primary().unwrap();
+        let watches = crate::m013b::WatchRegistry::default();
+        assert_eq!(watches.remove_by_path(&owner, std::path::Path::new("/some/path")), 0);
+        assert_eq!(watches.remove_by_path(&owner, std::path::Path::new("")), 0);
     }
 
     #[tokio::test]
