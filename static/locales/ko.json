@@ -146,7 +146,16 @@
     "alignCenter": "가운데 정렬",
     "alignRight": "오른쪽 정렬"
   },
+  "openDocuments": {
+    "empty": "열린 문서가 없습니다",
+    "untitled": "제목 없는 문서",
+    "unsaved": "저장되지 않은 변경 사항",
+    "closeDocument": "{name} 닫기",
+    "saveAll": "모두 저장",
+    "closeAll": "모두 닫기"
+  },
   "titleBar": {
+    "applicationMenu": "애플리케이션 메뉴",
     "popover": {
       "rename": "이름 바꾸기…",
       "words": "단어",
@@ -545,6 +554,7 @@
         "title": "창 및 패널",
         "titleBarStyle": "창 제목 표시줄",
         "titleBarStyleNative": "시스템",
+        "showEditorTabs": "편집기 탭 표시",
         "statusBarHelp": "창 하단에 줄, 단어, 글자 수와 읽기 시간을 표시합니다 (보기 › 상태 표시줄에서도 전환할 수 있습니다).",
         "titleBarStyleCustom": "사용자 정의",
         "statusBar": "상태 표시줄 보기",
@@ -706,6 +716,7 @@
         "autoPairQuote": "따옴표 자동 닫기",
         "textDirection": "텍스트 방향",
         "imagePreferRelativeDirectory": "문서 옆에 이미지 저장",
+        "tabBarVisibility": "편집기 탭 표시",
         "statusBarVisibility": "상태 표시줄 보기(줄, 단어, 글자 수, 읽기 시간)",
         "language": "앱 언어",
         "codeFontSize": "코드 텍스트 크기",
@@ -776,6 +787,9 @@
     "addToDictionary": "사전에 추가",
     "cut": "잘라내기",
     "tabs": {
+      "pinUnavailableUntitled": "파일 고정 (먼저 문서를 저장하세요)",
+      "pinUnavailableFormat": "파일 고정 (Markdown 파일만 가능)",
+      "pinUnavailableMissing": "파일 고정 (파일을 찾을 수 없음)",
       "showInFolder": "폴더에서 보기",
       "close": "닫기",
       "rename": "이름 바꾸기",
@@ -1037,6 +1051,7 @@
       "help": "도움말"
     },
     "view": {
+      "openDocuments": "열린 문서",
       "focus": "집중 모드",
       "toggleSidebar": "사이드바 토글",
       "reloadWindow": "창 새로고침",
@@ -1753,6 +1768,29 @@
     "heading4": "제목 4"
   },
   "sideBar": {
+    "panes": {
+      "label": "사이드바",
+      "noPinned": "저장된 Markdown 탭을 여기에 끌어 놓거나 탭 메뉴에서 ‘{action}’을 선택하세요.",
+      "noPinnedHidden": "저장된 Markdown 파일의 문서 정보를 열고 ‘{action}’을 선택하세요.",
+      "noPinnedTitle": "고정된 파일이 없습니다",
+      "historyEmpty": "기록이 비어 있습니다",
+      "historyEmptyHint": "열거나 저장한 파일이 여기에 표시됩니다.",
+      "historyDates": "날짜는 파일이 기록에 마지막으로 추가되거나 맨 위로 이동한 시점을 나타냅니다.",
+      "today": "오늘",
+      "yesterday": "어제",
+      "unknownDate": "날짜 알 수 없음",
+      "removeHistory": "기록에서 제거 · {name}",
+      "rowActions": "작업 · {name}",
+      "moveUp": "위로 이동",
+      "moveDown": "아래로 이동",
+      "fileMissing": "파일을 찾을 수 없습니다",
+      "historyReadFailed": "최근 파일을 불러올 수 없습니다.",
+      "historyWriteFailed": "최근 파일을 업데이트할 수 없습니다.",
+      "retry": "다시 시도",
+      "fileUnavailable": "파일을 사용할 수 있는지 확인하지 못했습니다.",
+      "pinDropCue": "놓아서 파일 고정",
+      "showRecentTab": "최근 탭 표시"
+    },
     "tree": {
       "closeAll": "모두 닫기",
       "openFolder": "폴더 열기",
@@ -1790,8 +1828,11 @@
       "toc": "목차"
     },
     "pinned": {
+      "retryWrite": "다시 시도",
+      "dropAdded": "파일이 고정되었습니다",
+      "dropAlreadyPinned": "이미 고정된 파일입니다",
       "writeFailedTitle": "핀 저장 안 됨",
-      "writeFailedBody": "핀 목록을 저장하지 못했습니다 — 변경 사항은 이 창에 유지되며 다음 핀 동작 때 다시 시도됩니다."
+      "writeFailedBody": "마지막 변경 사항이 저장되지 않았습니다. 다시 시도하세요."
     }
   },
   "rollback": {

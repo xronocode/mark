@@ -1503,6 +1503,7 @@
           <SummaryDelta>C-SESSION-WRITE-ATOMICITY (2026-11-21): mt_prefs_set_many applies the session profile in one transaction — one PrefsState mutex acquisition, one atomic save, one mt::user-preference broadcast — and quarantine-on-load moves a corrupt preferences.json to the preferences.json.corrupt sibling (BLOCK_PREFS_QUARANTINED / BLOCK_PREFS_QUARANTINE_FAILED) before the empty-defaults fallback; the single-key mt_prefs_set surface and the save_is_atomic temp+sync_all+rename write are unchanged.</SummaryDelta>
           <SummaryDelta>C-SESSION-DURABILITY (2026-11-23): the read-batch mirror — PrefsState::get_many takes the store mutex exactly once and answers every requested key (absent keys as Value::Null, the mt_prefs_get null-for-absent facade semantics) strictly read-only: no insert, no save, no generation change and NO broadcast (the deliberate read/write asymmetry — a read never fans out); the #[tauri::command] mt_prefs_get_many logs [Prefs][get_many][BLOCK_INVOKED keys=N] and invoke_handler registers m005_prefs::mt_prefs_get_many beside mt_prefs_set_many only. The single-key and get_all surfaces, the write batch and quarantine-on-load are unchanged; no backend stat-batch command. Pinned by get_many_returns_requested_keys_without_persisting (raw-bytes byte-identity + no .tmp sibling).</SummaryDelta>
           <SummaryDelta>C-RECENTS-SERIALIZE (2026-11-23): the encompassing single-key read-modify-write — PrefsState::update mirrors the set_many discipline verbatim: the store mutex is taken exactly ONCE, the transform closure receives the key's current value read under the guard and produces the next value under the same acquisition (never calling back into the non-reentrant Mutex — parking inside the closure would deadlock rather than pass, the recorded design guard), and save() runs at most once while the lock is still held; a None transform outcome signals «unchanged» and persists NOTHING (no save, no tmp file, no rename, no generation change, no broadcast); the #[cfg(test)] update_with_rename twin injects the final rename exactly as set_many_with_rename does. Pinned by update_persists_the_transformed_value_with_exactly_one_save and update_skips_the_save_when_the_transform_signals_unchanged. The single-key get/set and get_all surfaces, the write batch, get_many and quarantine-on-load are unchanged; the module stays generic — no caller key literal.</SummaryDelta>
+      <SummaryDelta>C-SIDEBAR-FILES-RECENTS T-020: update_many reads and updates related keys under one preference lock and rolls back captured values if the save fails. Pin intents are idempotent set and path-anchored move operations on the committed pinnedFiles order. Invalidation emits only after a changed save.</SummaryDelta>
 </M-005>
     <M-006>
       <Name>mt-shortcuts</Name>
@@ -2006,6 +2007,7 @@
       <LegacySource>docs/knowledge-graph.xml: M-008; docs/development-plan.xml: M-008</LegacySource>
     </M-008>
     <M-009>
+      <SummaryDelta>C-EDITOR-TAB-STRIP-DEFAULT T-020: native Open documents and Toggle Tab Bar dispatch to the focused editor webview through targeted events. A focused Settings window receives neither command.</SummaryDelta>
       <SummaryDelta>C-METADATA-SAVE-SAFETY T-002: existing EOL/encoding/final-newline command routes use a composition-first store action; format palettes refuse before delay/focus/dispatch. Native command IDs are unchanged.</SummaryDelta>
       <Name>mt-menu</Name>
       <DisplayName>mt-menu</DisplayName>
@@ -2241,6 +2243,7 @@
         </Attribute>
       </LegacyAttributes>
       <LegacySource>docs/knowledge-graph.xml: M-009; docs/development-plan.xml: M-009</LegacySource>
+      <SummaryDelta>C-SIDEBAR-FILES-RECENTS T-040 and T-050: View Open documents dispatches only to the focused editor webview and has a scoped native label update. Document and file context menus preserve public IDs and may carry finite glyph state.</SummaryDelta>
     </M-009>
     <M-010>
       <Name>mt-security</Name>
@@ -2638,6 +2641,10 @@
           <SummaryDelta>C-SEC-SAVE-HANDLE: check_path semantics unchanged (stdlib-only); the shared writer now calls it a second time immediately before the open and denies when the canonical answer changed in the race window.</SummaryDelta>
 </M-010>
     <M-011>
+      <SummaryDelta>C-EDITOR-TAB-STRIP-DEFAULT T-040: the editor derives one stable pinned-first projection from canonical tabs and committed pathname pins. The strip, Open documents, cycling and close successor consume that order. Recently Closed stores batch positions before removal. Strip drag commits a group-local canonical move or a sidebar pin, and validates membership before using the drop destination.</SummaryDelta>
+      <SummaryDelta>C-EDITOR-TAB-STRIP-DEFAULT T-020/T-030: editor-tab visibility uses the canonical preference across the Settings switch and focused View command. Rejected writes preserve the current layout. Broadcasts invalidate an authoritative read instead of applying a stale payload. The strip exposes a named keyboard-operable New Tab button and shares the pinnedFiles intent owner between the document-info disclosure and the Pinned empty state.</SummaryDelta>
+      <SummaryDelta>C-EDITOR-TAB-STRIP-DEFAULT T-020 startup: editor bootstrap respects the canonical boolean and defaults the strip on. The editor page renders it only after initialization with live documents. Saved, blank, guide, live-document and folder opens no longer force strip visibility, and layout bootstrap dispatch keeps the sidebar payload.</SummaryDelta>
+      <SummaryDelta>C-EDITOR-TAB-STRIP-DEFAULT T-010: util/editorTabVisibility.js defines canonical boolean resolution and the render gate from readiness and live documents. util/editorTabOrder.js defines stable pin projection, group-local canonical moves and pre-close displayed successor. These pure policies perform no persistence or presentation.</SummaryDelta>
       <SummaryDelta>C-RELOAD-SAVED-CHECKPOINT: documentFormat owns the saved-checkpoint capture and strict identity comparison used across both async reload reads.</SummaryDelta>
 <SummaryDelta>C-FIX-024-SAVE-ECHO-SUPPRESSION (2026-11-30): util/documentFormat.js gains the serializedSavedText export — the renderer mirror of the m014 encode_document write view (EOL normalization plus the final-newline policy, sourced from the saved snapshot's policy with a load-verified fallback; null for mixed EOL where the backend refuses to write) — which APPLY_FILE_CHANGE's save-echo classification compares the disk probe against, so line-ending and final-newline conversions can neither disguise Mark's own autosave echo nor swallow a real external edit.</SummaryDelta>
 <SummaryDelta>C-EDITOR-A11Y-CSS: every remaining all:unset Settings-window control carries the C-SETTINGS-KEYBOARD-FOCUS canon outline — 2px solid var(--prefAccent), 1px offset, :focus-visible only — beside its own chrome (the row push button, the numeric stepper buttons, the Appearance family tiles, the dictionary remove button, the image-folder buttons, the Reset confirm buttons, the Custom CSS sheet buttons, the keybindings sheet buttons; selected/active state keeps its box-shadow ring and fills, pointer activation stays outline-free), and the two body-teleported imperative dialogs (unsaved-close, workspace mode) render in the chrome system font via font-family: var(--chromeFontFamily) on their own box selectors; a source-walk inventory guard keeps the all:unset/:focus-visible pairing from regressing.</SummaryDelta>
@@ -3008,6 +3015,15 @@
         General › Files and saving «Show all files», schema-searchable
         + resettable) restores the everything-visible tree live without
         a re-walk.
+        C-SIDEBAR-FILES-RECENTS T-010: components/sideBar/index.vue
+        owns a fixed Files, Recent and Pinned tablist with window-local
+        selection in store/layout.js. It keeps tree.vue mounted and
+        displays Recent and Pinned through separate accessible panels
+        in fileSections.vue. The panels ignore legacy collapse preferences
+        and request history or missing-file checks only while active.
+        An explicit root add selects Files through the existing layout
+        path. The legacy Opened files list remains below workspace roots
+        until the dedicated document surface replaces it.
         C-51 T-002: store/pinned.js is the persisted Pinned list
         (ipcPrefs key pinnedFiles; append on pin, drag reorder via
         MOVE_PINNED, sanitize on load) and components/sideBar/
@@ -3861,6 +3877,7 @@
       <SummaryDelta>C-SESSION-DURABILITY (2026-11-23): the restore read hygiene — the live RESTORE_SESSION and the BOOT_SESSION cold-start capture read the four-key profile as ONE batched ipcPrefs.getMany (mt_prefs_get_many via raw invoke, outside the typed M-013-A contract; the frozen-payload path keeps reading no preferences), all folder/file existence checks hoist into ONE concurrent stat pass BEFORE the first open (the exists-helper verdict semantics unchanged, already-open roots still unstatted), and the per-tab format lookup is an O(1) Map keyed by pathname — behavior-preserving because documentFormat.js dedups session format records by pathname (MT_ENC_INVALID_POLICY on a duplicate, seen.add only after a successful capture); saveFilePosition caps the store with the existing capStoreFiles so the on-disk position store can never silently outgrow MAX_POSITION_FILES between reads; the recently-closed verdict is the shared exported tri-state statFileExists — an entry drops ONLY on a confirmed missing verdict (isFile:false or an MT_FS_NOT_FOUND-coded rejection), a cannot-tell verdict keeps the entry behind its own localized notices (recent.recentlyClosed.unverifiedNotice / someUnverifiedNotice in all ten locales), missing counts confirmed-missing only, and the REOPEN_ALL empty-list early return keeps its exact { reopened: 0, missing: 0 } shape without an active key; the close-after-write ordering becomes proven coverage — the flush-inclusive unit pin (close_commit_confirms_per_tab_position_flushes_before_destroy) holds the per-tab position flushes inside the awaited confirmation scope and the new session-close-commit e2e spec injects slow/never-settling/rejecting mt_prefs_set_many through the shim (the settlement sentinel lands in __invokeLog strictly before mt_close_window; BLOCK_SESSION_COMMIT_TIMEOUT / BLOCK_SESSION_WRITE_FAILED on the console with the close still completing); the stale affordance-audit fixme is rewritten as a real pin on the shipped C-FIX-009 contract shape and wel-002 names it as the automating cover. The two-second bound, the timeout-still-closes trade, the batched write, GET_SESSION_PATHS's single-key read, documentOperations.js and the m001 close state machine are unchanged.</SummaryDelta>
       <SummaryDelta>C-RECENTS-SERIALIZE (2026-11-23): the recent.ts facade serialization narrates here because M-017's Sources list only src-tauri/src/m017_recent.rs and recent.ts appears nowhere else in the runtime graph (the review-minor-1 resolution) — the M-017 frontend facade serializes ipcRecent.add behind ONE module-local chained-promise queue whose rejections fail only their own caller while the queue tail swallows them to stay alive and keep serializing, so BOTH editor.js fire-and-forget call sites (onSaved and the open path) stay byte-identical: the facade owns the discipline, the callers do not change — per the C-SESSION-DURABILITY precedent where the prefs.ts raw-invoke facade note rode this node.</SummaryDelta>
       <SummaryDelta>C-SURFACE-OWNERSHIP (2026-11-24): one file-local surface-ownership definition owner in editor.vue (START_BLOCK_SURFACE_OWNERSHIP) owning the four surface answers — the read-only axis (preview || locked || mirror), the mirror axis, the split/source axis (followsStore/unified/sourceFocused) and the rendered-identity axis (renderedTabId/renderedDocumentOwner with the writeRenderedIdentity writer and the mismatch rule kept in START_BLOCK_RENDER_OWNER_MISMATCH); every guard site consumes the owned answers and the four provably redundant disjuncts (the locked disjunct of the inline-format and paragraph shortcut guards, the mirror disjunct of the undo/redo guards) are absorbed by inclusion into the read-only predicate they sit beside, while sites with non-member terms (id-equality, checkbox-target, imagePath/editor, isDiffMode, isRenderingFromStore, the jumpClick conjuncts) keep their extra terms and only re-source the shared ones; the save-authority axis stays consumed verbatim from the C-SPLIT-SAVE-AUTHORITY OWNED_SAVE_SNAPSHOT registration and the START_BLOCK_EXT_TEXT_OPS ext targeting zone stays byte-identical. Plus one live-document closure volume in editor.js: the store-internal _deactivateLiveDocument path (count-only [editor][live][BLOCK_LIVE_BINDING_DEACTIVATED] marker carrying tab and session identifiers only) with the eager FORCE_CLOSE_TAB deactivation synchronous with the tab splice and the _commitDocumentWindow routing on the committed window close, while CLOSE_LIVE_DOCUMENT keeps its documented binding-only stream-end vocabulary (the streamed tab remains as a requiresExplicitSave document) and the lazy PATCH heal stays as defense-in-depth.</SummaryDelta>
+      <SummaryDelta>C-SIDEBAR-FILES-RECENTS T-030 through T-050: Recent groups the coherent dated rows and guards visible identity during pointer and focus interaction. Pinned commits path-keyed intents. The window shell serves Open documents from View or editor-strip overflow and stays mounted at Welcome. The old Opened files stack and inline pin marks are retired. A single editor-tab drag owns either tab reorder or a validated pin intent.</SummaryDelta>
 </M-011>
     <M-012>
       <SummaryDelta>Tab-switch render cost (2026-11-23): StateRender.collectLabels also builds the per-pass block key index and the C-24 callout first-line check resolves its quote block through getBlockForKey (START_BLOCK_RENDER_KEY_INDEX). That check ran contentState.getBlock — a whole-tree scan without early exit — for the first paragraph of every list item, table cell and quote, so each full render (tab switch, document open, theme/font re-render) was quadratic in the block count: a 3,899-block document with 901 first paragraphs spent about three quarters of a tab switch in those scans. getBlock is unchanged; a replaced tree or an unknown key still goes to it, so the answer is the one getBlock gives.</SummaryDelta>
@@ -5505,6 +5522,7 @@ C-TABLE-BAR-MENU-OVERLAP (2026-11-09): the table drag-pill
         </Attribute>
       </LegacyAttributes>
       <LegacySource>docs/knowledge-graph.xml: M-013-A; docs/development-plan.xml: M-013-A</LegacySource>
+      <SummaryDelta>C-SIDEBAR-FILES-RECENTS T-020 and T-040: additive typed pin, dated history and removal receipt commands share the native invoke registry and fixture. Open documents can update its own native menu label.</SummaryDelta>
     </M-013-A>
     <M-013-B>
       <SummaryDelta>C-METADATA-SAVE-SAFETY T-002: documentSave validates the shared codec catalog and complete policy at dispatch, then defensively copies format and owned paths. Settlement still tracks the actual native request; logical authority remains with the coordinator.</SummaryDelta>
@@ -6672,6 +6690,7 @@ C-TABLE-BAR-MENU-OVERLAP (2026-11-09): the table drag-pill
         </Attribute>
       </LegacyAttributes>
       <LegacySource>docs/knowledge-graph.xml: M-017; docs/development-plan.xml: M-017</LegacySource>
+      <SummaryDelta>C-SIDEBAR-FILES-RECENTS T-020: recentDocuments remains the legacy path array. UTC promotion metadata and the clear epoch share each atomic mutation. Dated reads are coherent, and the new Welcome removal receipt preserves the original time without overwriting a newer promotion or undoing a clear.</SummaryDelta>
     </M-017>
     <M-018>
       <Name>mt-screenshot</Name>
@@ -7874,6 +7893,7 @@ C-TABLE-BAR-MENU-OVERLAP (2026-11-09): the table drag-pill
         <C-51/>
         <C-TITLEBAR-MODE-CHIPS/>
       </ChangeRefs>
+      <SummaryDelta>C-SIDEBAR-FILES-RECENTS T-010: the Recent and Pinned tab destinations use the approved final mock's history and pin-solid path geometry. The sidebar pin uses the exact 32 degree rotation and 1.35 stroke from the mock. The legacy row pin keeps its own descriptor.</SummaryDelta>
     </M-057>
 
     <M-058>

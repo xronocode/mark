@@ -200,13 +200,13 @@ describe('contextMenu/tabs — C-40 T-004 entries', () => {
     const payload = window.electron.ipcRenderer.invoke.mock.calls[0][1]
     const ids = payload.items.filter((i) => i.type !== 'separator').map((i) => i.id)
     expect(ids).toEqual([
-      'closeThisTab', 'closeOtherTabs', 'closeSavedTabs', 'closeAllTabs',
+      'pinFile', 'closeThisTab', 'closeOtherTabs', 'closeSavedTabs', 'closeAllTabs',
       'lockDocument', 'splitView', 'copyAsMarkdown', 'copyAsHtml',
-      'copyAsStructuredText', 'renameFile', 'copyPath', 'pinFile', 'showInFolder',
+      'copyAsStructuredText', 'renameFile', 'copyPath', 'showInFolder',
       // C-NATIVE-DOCX-RTF-EXPORT: the per-tab export entries (pdf/html/docx).
       'tabExportPdf', 'tabExportHtml', 'tabExportDocx'
     ])
-    // Separators between the groups.
-    expect(payload.items.filter((i) => i.type === 'separator').length).toBe(3)
+    // Pin has its own group before the close, document, file and export actions.
+    expect(payload.items.filter((i) => i.type === 'separator')).toHaveLength(4)
   })
 })

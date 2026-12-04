@@ -21,6 +21,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-TAB-STRIP-DEFAULT: reconcile a committed visibility write after a racing read.
 //   LAST_CHANGE: v2.3.0 - 2026-11-23 C-PREFS-WRITE-TRUTH: the
 //   SET_SINGLE_PREFERENCE write-truth rollback boundary — the optimistic
 //   apply and the happy path stay byte-identical, but a rejected
@@ -150,6 +151,7 @@ import { SYSTEM_LANGUAGE, resolveSystemLocale } from '../i18n/systemLocale'
 import { resolveAutoTheme } from '../util/autoTheme'
 import { migrateThemePreferences } from '../util/themeMigration'
 import { defaultStatusBarVisibility } from '../util/docStats'
+import { resolveTabBarPreference } from '../util/editorTabVisibility'
 // C-PREFS-TRUTH (F-007): the documented preference schema is the hydration
 // validation source (see START_BLOCK_HYDRATION_VALIDATION below).
 import preferenceSchema from '../_shims/preferences/schema.json'
@@ -174,6 +176,10 @@ let fontSizePersistTimer = null
 // user has changed since store creation. Module-scoped so Pinia never
 // proxies it; cleared after the one boot hydration.
 const bootDirtyKeys = new Set()
+const tabVisibilityRevisions = new WeakMap()
+const tabVisibilityBootstrapped = new WeakSet()
+const tabVisibilityReads = new WeakMap()
+const tabVisibilityWrites = new WeakMap()
 
 // C-45: window languagechange/focus listeners bind once per renderer
 // (module scope — not Pinia state — so repeated LISTEN_SYSTEM_LANGUAGE
@@ -263,6 +269,7 @@ export const preferenceDefaults = () => ({
     // folders with Markdown anywhere below) by default; this Settings ›
     // Files switch restores the pre-C-51 everything-visible tree.
     treeShowAllFiles: false,
+    showRecentTab: true,
     fileSortBy: 'created',
     startUpAction: 'openLastFolder',
     restoreLayoutState: true,
@@ -363,7 +370,7 @@ export const preferenceDefaults = () => ({
 
     // Default values that are overwritten with the entries below.
     sideBarVisibility: false,
-    tabBarVisibility: false,
+    tabBarVisibility: true,
     // C-40 T-003: the «On this page» outline rail is on by default
     // (View › Outline toggles it; the rail self-hides below 1000 px of
     // editor width, in source/split/diff modes, and on short documents).
@@ -460,7 +467,7 @@ export const preferenceDefaults = () => ({
 // rows (schema-backed preferences + the exposed previewModeOnFinderOpen).
 // Deliberately excluded: user data (imageFolderPath, currentUploader,
 // imageBed, githubToken, cliScript), window/view state
-// (sideBarVisibility, tabBarVisibility, sourceCodeModeEnabled,
+// (sideBarVisibility, sourceCodeModeEnabled,
 // splitView*), search internals, behavior keys toggled from menus
 // (liveReload, markdownLint, diffMode), the one-time migration marker
 // (codeBlockLineNumbersMigrated) and the retired zoom key.
@@ -483,6 +490,8 @@ export const RESETTABLE_PREFERENCE_KEYS = Object.freeze([
   'hideScrollbar',
   'wordWrapInToc',
   'treeShowAllFiles',
+  'showRecentTab',
+  'tabBarVisibility',
   'titleBarStyle',
   'statusBarVisibility',
   'autoPairBracket',
@@ -650,6 +659,7 @@ export const usePreferencesStore = defineStore('preferences', {
 
       const prefKeys = preference && typeof preference === 'object' ? Object.keys(preference) : []
       prefKeys.forEach((key) => {
+        if (key === 'tabBarVisibility') return
         // C-38 T-004 (IA §5 bug 15): bootstrap.js fills absent URL params
         // with null; a null must never stomp a real default (it used to
         // null-stomp codeFontSize/codeFontFamily/titleBarStyle before the first
@@ -744,6 +754,70 @@ export const usePreferencesStore = defineStore('preferences', {
         setLanguage(this.language)
       }
     },
+    SEED_TAB_BAR_VISIBILITY(stored, editorBootstrap = false) {
+      if (!tabVisibilityRevisions.has(this) && !tabVisibilityBootstrapped.has(this)) {
+        this.tabBarVisibility = resolveTabBarPreference(stored)
+      }
+      if (editorBootstrap) tabVisibilityBootstrapped.add(this)
+      return this.tabBarVisibility
+    },
+    REFRESH_TAB_BAR_VISIBILITY() {
+      const pending = tabVisibilityReads.get(this)
+      if (pending) {
+        pending.generation++
+        return pending.result
+      }
+      const read = { generation: 0, result: null }
+      tabVisibilityReads.set(this, read)
+      read.result = (async () => {
+        try {
+          let generation
+          do {
+            generation = read.generation
+            try {
+              const stored = await invoke('mt_prefs_get', { key: 'tabBarVisibility' })
+              if (generation === read.generation) {
+                tabVisibilityRevisions.set(this, (tabVisibilityRevisions.get(this) || 0) + 1)
+                this.tabBarVisibility = resolveTabBarPreference(stored)
+              }
+            } catch (error) {
+              console.warn('[prefs][tab-visibility][BLOCK_READ_FAILED]', error)
+            }
+          } while (generation !== read.generation)
+        } finally {
+          tabVisibilityReads.delete(this)
+        }
+      })()
+      return read.result
+    },
+    SET_TAB_BAR_VISIBILITY(value) {
+      const previous = tabVisibilityWrites.get(this) || Promise.resolve()
+      const operation = previous.then(async () => {
+        if (this.tabBarVisibility === value) return
+        const revision = tabVisibilityRevisions.get(this)
+        try {
+          await invoke('mt_prefs_set', { key: 'tabBarVisibility', value })
+          const pendingRead = tabVisibilityReads.get(this)
+          if (pendingRead) pendingRead.generation++
+          if (revision === tabVisibilityRevisions.get(this)) {
+            tabVisibilityRevisions.set(this, (revision || 0) + 1)
+            this.tabBarVisibility = value
+          } else {
+            // A read completed during the write. Read again after the
+            // commit, even if its cross-window event was lost.
+            await this.REFRESH_TAB_BAR_VISIBILITY()
+          }
+        } catch (error) {
+          console.error('[ipc][prefs_set][BLOCK_INVOKE_FAILED key=tabBarVisibility]', error)
+          notice.notify({ source: 'settings', severity: 'error',
+            title: t('preferences.writeFailure.title'),
+            message: t('preferences.writeFailure.body') })
+          return false
+        }
+      })
+      tabVisibilityWrites.set(this, operation)
+      return operation
+    },
     SET_MODE({ type, checked }) {
       this[type] = checked
     },
@@ -795,6 +869,7 @@ export const usePreferencesStore = defineStore('preferences', {
           // payload, so a raced user pick is never overwritten.
           const themeChanges = migrateThemePreferences(hydrated)
           // END_BLOCK_MIGRATE_RETIRED_THEMES
+          this.SEED_TAB_BAR_VISIBILITY(hydrated.tabBarVisibility)
           this.SET_USER_PREFERENCE(hydrated)
           if (themeChanges.length > 0) {
             try {
@@ -846,6 +921,7 @@ export const usePreferencesStore = defineStore('preferences', {
     // refusal skips the restore and logs the distinct
     // BLOCK_PREFS_WRITE_ROLLBACK_SUPERSEDED marker instead.
     async SET_SINGLE_PREFERENCE({ type, value }) {
+      if (type === 'tabBarVisibility') return this.SET_TAB_BAR_VISIBILITY(value)
       if (type === 'defaultEncoding' && !getEncodingCapability(value)?.supported) {
         notice.notify({ source:'settings', severity:'error', title:t('fileFormat.title'),
           message:t(getEncodingCapability(value) ? 'fileFormat.errors.unsupported' : 'fileFormat.errors.unknown') })
@@ -859,7 +935,9 @@ export const usePreferencesStore = defineStore('preferences', {
         return
       }
       const previousValue = this[type]
-      this[type] = value
+      // Preserve the current pane until the visibility change commits.
+      const commitFirst = type === 'showRecentTab'
+      if (!commitFirst) this[type] = value
       bootDirtyKeys.add(type)
 
       if (type === 'language') {
@@ -868,6 +946,7 @@ export const usePreferencesStore = defineStore('preferences', {
 
       try {
         await invoke('mt_prefs_set', { key: type, value })
+        if (commitFirst && this[type] === previousValue) this[type] = value
         console.log(`[ipc][prefs_set][BLOCK_INVOKE_OK key=${type}]`)
       } catch (e) {
         // Guard audit f-003: roll back only while the store still holds
@@ -876,7 +955,9 @@ export const usePreferencesStore = defineStore('preferences', {
         // this attempt's pre-write value would clobber the user's
         // confirmed re-edit. The failed attempt itself still surfaces the
         // localized notice and answers false.
-        if (this[type] === value) {
+        if (commitFirst) {
+          bootDirtyKeys.delete(type)
+        } else if (this[type] === value) {
           this[type] = previousValue
           if (type === 'language') {
             setLanguage(previousValue)
@@ -1195,6 +1276,12 @@ export const usePreferencesStore = defineStore('preferences', {
       const defaults = preferenceDefaults()
       const results = await Promise.allSettled(
         RESETTABLE_PREFERENCE_KEYS.map(async (key) => {
+          if (key === 'showRecentTab' || key === 'tabBarVisibility') {
+            if (await this.SET_SINGLE_PREFERENCE({ type: key, value: defaults[key] }) === false) {
+              throw new Error('The visibility preference was not saved')
+            }
+            return
+          }
           this[key] = defaults[key]
           await invoke('mt_prefs_set', { key, value: defaults[key] })
         })

@@ -247,8 +247,7 @@ describe('store/project', () => {
       store.ADD_PROJECT('/foo')
       expect(layoutStubRef.SET_LAYOUT).toHaveBeenCalledWith({
         rightColumn: 'files',
-        showSideBar: true,
-        showTabBar: true
+        showSideBar: true
       })
       expect(layoutStubRef.DISPATCH_LAYOUT_MENU_ITEMS).toHaveBeenCalled()
     })

@@ -42,7 +42,6 @@
  *   - SELECTION_CHANGE — cross-line selection, table/code block affiliation
  *   - adjustTrailingNewlines — options 0 and 1
  *   - createApplicationMenuState — code-block, table, list affiliation branches
- *   - SHOW_TAB_VIEW (always=true)
  *   - NEW_TAB_WITH_CONTENT — close untitled blank tab, selected=false
  *   - ASK_FOR_IMAGE_AUTO_PATH — with pathname
  *   - FORCE_CLOSE_TAB — clear autoSave timer, clear toc on last tab
@@ -865,16 +864,6 @@ describe('store/editor — coverage gaps', () => {
       await editor.EXPORT({ type: 'pdf', pageOptions: {} })
       expect(invoke).not.toHaveBeenCalled()
       expect(notice.notify).not.toHaveBeenCalled()
-    })
-  })
-
-  // ─── SHOW_TAB_VIEW ────────────────────────────────────────────────
-
-  describe('SHOW_TAB_VIEW', () => {
-    it('always=true → layout SET_LAYOUT called even with multiple tabs', async () => {
-      editor.tabs = [makeTab({ id: 'a' }), makeTab({ id: 'b' })]
-      editor.SHOW_TAB_VIEW(true)
-      expect(__layoutStub.SET_LAYOUT).toHaveBeenCalledWith({ showTabBar: true })
     })
   })
 

@@ -889,6 +889,10 @@ fn main() {
                 return;
             }
             safe_eprintln!("[menu][on_event][BLOCK_DISPATCH menu_id={id_str}]");
+            if matches!(id_str.as_str(), "view.open-documents" | "view.toggle-tabbar") {
+                m009_menu::dispatch_focused_editor_view(app_handle, &id_str);
+                return;
+            }
             // ⌘W / Ctrl+W while the Settings window is focused closes that
             // window. Broadcasting file.close-tab instead was ignored by
             // Settings and closed a TAB in the editor window behind it
@@ -939,6 +943,7 @@ fn main() {
             m013b::watch::mt_watch_unsubscribe,
             m001_pdf::mt_print_to_pdf,
             m005_prefs::mt_prefs_get,
+            m005_prefs::mt_prefs_mutate_pin,
             m005_prefs::mt_prefs_set,
             m005_prefs::mt_prefs_set_many,
             m005_prefs::mt_prefs_get_many,
@@ -950,6 +955,9 @@ fn main() {
             m017_recent::mt_recent_clear,
             m017_recent::mt_recent_remove,
             m017_recent::mt_recent_insert,
+            m017_recent::mt_recent_restore,
+            m017_recent::mt_recent_remove_with_receipt,
+            m017_recent::mt_recent_list_dated,
             m006_shortcuts::mt_shortcut_register,
             m006_shortcuts::mt_shortcut_unregister,
             m006_shortcuts::mt_shortcut_list,
@@ -957,6 +965,7 @@ fn main() {
             m007_spell::mt_spell_set_enabled,
             m007_spell::mt_spell_set_lang,
             m009_menu::mt_menu_taxonomy,
+            m009_menu::mt_menu_set_open_documents_label,
             m009_menu::mt_window_popup_app_menu,
             m009_menu::mt_window_popup_context_menu,
             m009_menu::mt_update_line_ending_menu,

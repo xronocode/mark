@@ -101,7 +101,7 @@ describe('sideBar/treeFile.vue', () => {
     expect(style).not.toContain('padding-left')
   })
 
-  // ── C-51 T-011: the trailing pin mark on pinned rows ──
+  // Pin state must not add a trailing control or change the row layout.
   const mountFile = async (pathname) => {
     const TreeFile = (await import('@/components/sideBar/treeFile.vue')).default
     return shallowMount(TreeFile, {
@@ -120,44 +120,16 @@ describe('sideBar/treeFile.vue', () => {
     })
   }
 
-  it('a pinned row shows the pin mark with its localized «Pinned» label (C-51 T-011)', async () => {
+  it('pinning a path keeps its tree row free of pin controls', async () => {
     const { usePinnedStore } = await import('@/store/pinned')
     const pinnedStore = usePinnedStore()
+    const wrapper = await mountFile('/tmp/readme.md')
+    const row = wrapper.find('.side-bar-file')
+    const original = row.html()
+
     pinnedStore.pinnedFiles = ['/tmp/readme.md']
-
-    const wrapper = await mountFile('/tmp/readme.md')
-    const mark = wrapper.find('.side-bar-file > .pin-mark')
-    expect(mark.exists()).toBe(true)
-    expect(mark.attributes('title')).toBe('Pinned')
-    expect(mark.attributes('aria-label')).toBe('Pinned')
-    expect(mark.attributes('role')).toBe('img')
-  })
-
-  it('no pin mark while unpinned; pin and unpin update the row immediately (C-51 T-011)', async () => {
-    const { usePinnedStore } = await import('@/store/pinned')
-    const pinnedStore = usePinnedStore()
-    pinnedStore.pinnedFiles = []
-
-    const wrapper = await mountFile('/tmp/readme.md')
-    expect(wrapper.find('.side-bar-file > .pin-mark').exists()).toBe(false)
-
-    // pin from any surface (tree context menu / Pinned section) — the
-    // reactive store drives the mark.
-    await pinnedStore.PIN_FILE('/tmp/readme.md')
     await nextTick()
-    expect(wrapper.find('.side-bar-file > .pin-mark').exists()).toBe(true)
-
-    await pinnedStore.UNPIN_FILE('/tmp/readme.md')
-    await nextTick()
-    expect(wrapper.find('.side-bar-file > .pin-mark').exists()).toBe(false)
-  })
-
-  it('another file being pinned does not mark this row (path-keyed)', async () => {
-    const { usePinnedStore } = await import('@/store/pinned')
-    const pinnedStore = usePinnedStore()
-    pinnedStore.pinnedFiles = ['/tmp/other.md']
-
-    const wrapper = await mountFile('/tmp/readme.md')
-    expect(wrapper.find('.side-bar-file > .pin-mark').exists()).toBe(false)
+    expect(row.html()).toBe(original)
+    expect(row.find('.pin-mark').exists()).toBe(false)
   })
 })

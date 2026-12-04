@@ -154,8 +154,7 @@ describe('store/project — coverage gaps', () => {
       expect(channels).toContain('SIDEBAR::copy-cut')
       expect(channels).toContain('SIDEBAR::paste')
       expect(channels).toContain('SIDEBAR::rename')
-      // C-51 T-002: the tree context-menu Pin/Unpin toggle.
-      expect(channels).toContain('SIDEBAR::pin-file')
+      expect(channels).not.toContain('SIDEBAR::pin-file')
     })
 
     it('show-in-folder handler calls shell.showItemInFolder', async () => {

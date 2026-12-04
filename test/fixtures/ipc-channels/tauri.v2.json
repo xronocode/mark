@@ -178,6 +178,14 @@
       "has_result": true
     },
     {
+      "name": "mt::menu::set_open_documents_label",
+      "direction": "renderer->main",
+      "transport": "invoke",
+      "layer": "M-013-A",
+      "has_args": true,
+      "has_result": true
+    },
+    {
       "name": "mt::menu::taxonomy",
       "direction": "renderer->main",
       "transport": "invoke",
@@ -234,6 +242,14 @@
       "has_result": true
     },
     {
+      "name": "mt::prefs::mutate_pin",
+      "direction": "renderer->main",
+      "transport": "invoke",
+      "layer": "M-013-A",
+      "has_args": true,
+      "has_result": true
+    },
+    {
       "name": "mt::print_to_pdf",
       "direction": "renderer->main",
       "transport": "invoke",
@@ -275,6 +291,30 @@
     },
     {
       "name": "mt::recent::remove",
+      "direction": "renderer->main",
+      "transport": "invoke",
+      "layer": "M-013-A",
+      "has_args": true,
+      "has_result": true
+    },
+    {
+      "name": "mt::recent::list_dated",
+      "direction": "renderer->main",
+      "transport": "invoke",
+      "layer": "M-013-A",
+      "has_args": true,
+      "has_result": true
+    },
+    {
+      "name": "mt::recent::remove_with_receipt",
+      "direction": "renderer->main",
+      "transport": "invoke",
+      "layer": "M-013-A",
+      "has_args": true,
+      "has_result": true
+    },
+    {
+      "name": "mt::recent::restore",
       "direction": "renderer->main",
       "transport": "invoke",
       "layer": "M-013-A",

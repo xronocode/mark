@@ -1,31 +1,40 @@
 // FILE: tests/renderer/components/sideBar/fileSections.test.js
-// VERSION: 1.3.0
+// VERSION: 1.4.0
 // START_MODULE_CONTRACT
-//   PURPOSE: C-51 T-002 unit tests for components/sideBar/fileSections.vue — Recent/Pinned sections render with order + cap, missing rows greyed with Remove, unpin/remove actions, click-to-open (tab select vs mt::open-file), collapse persistence, and drag-reorder dispatch to the pinned store; C-51 T-013 pins the icon-less regular-weight rows.
-//   SCOPE: real mount over the mocked @tauri-apps/api/core invoke (recent list, prefs, fs stat) with ChromeIcon stubbed.
+//   PURPOSE: Verify Recent and Pinned behavior through the mounted sidebar panels and mocked native IPC.
+//   SCOPE: Date groups, guarded snapshots, stale activation, mutation and focus, availability limits, and IPC listener lifecycle.
 //   DEPENDS: components/sideBar/fileSections.vue, store/{editor,pinned}, tests/renderer/setup.ts.
-//   LINKS: .grace/changes/archive/C-51 T-002/T-013; .grace/verification/runtime.xml V-M-011.
+//   LINKS: .grace/changes/active/C-SIDEBAR-FILES-RECENTS T-030; .grace/verification/runtime.xml V-M-011.
 //   ROLE: TEST
 //   MAP_MODE: LOCALS
 // END_MODULE_CONTRACT
 //
 // START_MODULE_MAP
-//   flush - settle the component's async onMounted chain.
-//   i18n - test fixture / helper.
+//   i18n - test locale with the production English UI strings.
+//   dated - construct a dated history entry.
+//   TODAY - test clock instant.
+//   YESTERDAY - a late hour on the prior local day.
+//   OLDER - an earlier local day.
+//   NOT_FOUND - missing-file IPC error fixture.
+//   DENIED - inaccessible-file IPC error fixture.
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
-//   LAST_CHANGE: v1.3.0 - 2026-10-19 C-67: Clear Recent broom pins (clear call, empty section, failure path).
-//   v1.1.0 - 2026-10-17 C-51 T-013: rows render no
-//   file-type icon (the name span leads the row) — the FileIcon stub and
-//   the muya fileIcons mock are gone with the component's own import.
+//   LAST_CHANGE: v1.4.0 - 2026-12-03 C-SIDEBAR-FILES-RECENTS T-030: assert dated grouping, snapshot and activation guards, committed pin intent and bounded checks.
+//   v1.3.0 - 2026-10-19 C-67: Clear Recent broom tests.
+//   v1.1.0 - 2026-10-17 C-51 T-013: icon-less list rows.
 //   v1.0.0 - 2026-10-16 C-51 T-002: initial tests.
 // END_CHANGE_SUMMARY
 
 import { setupTestPinia } from '../../pinia'
 import { mount, flushPromises } from '@vue/test-utils'
 import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 import { createI18n } from 'vue-i18n'
+import { useEditorStore } from '@/store/editor'
+import { usePinnedStore } from '@/store/pinned'
+import FileSections from '@/components/sideBar/fileSections.vue'
+import english from '../../../../static/locales/en.json'
 
 vi.mock('@/bus', () => ({
   default: { on: vi.fn(), off: vi.fn(), emit: vi.fn() }
@@ -35,227 +44,513 @@ vi.mock('@/services/notification', () => ({
   default: { notify: vi.fn() }
 }))
 
-const i18n = createI18n({
-  legacy: false,
-  locale: 'en',
-  messages: {
-    en: {
-      sideBar: {
-        tree: {
-          recentFiles: 'Recent',
-          clearRecent: 'Clear Recent',
-          pinnedFiles: 'Pinned',
-          remove: 'Remove',
-          unpin: 'Unpin'
-        }
-      }
-    }
-  }
-})
+const i18n = createI18n({ legacy: false, locale: 'en', messages: { en: english } })
+const dated = (path, promotedAt = null) => ({ path, promotedAt })
+const TODAY = new Date(2026, 10, 24, 12).valueOf()
+const YESTERDAY = new Date(2026, 10, 23, 23).valueOf()
+const OLDER = new Date(2026, 10, 20, 11).valueOf()
+const NOT_FOUND = { code: 'MT_FS_NOT_FOUND', message: 'No such file' }
+const DENIED = { code: 'MT_FS_PERMISSION', message: 'Access is denied' }
 
-const flush = () => flushPromises()
-
-describe('components/sideBar/fileSections.vue (C-51 T-002)', () => {
+describe('components/sideBar/fileSections.vue', () => {
+  let wrapper
   let recentList
   let pinnedList
   let missingPaths
-  let FileSections
-  let usePinnedStore
+  let unavailablePaths
+  let failRead
+  let failRecentWrite
+  let failPinWrite
+  let listeners
+  let unlisten
 
-  const installInvoke = () => {
-    // ipcInvoke translates 'mt::xxx::yyy' to 'mt_xxx_yy' before invoke.
-    invoke.mockImplementation(async (cmd, args) => {
-      if (cmd === 'mt_recent_list') return [...recentList]
-      if (cmd === 'mt_prefs_get') {
-        if (args?.key === 'pinnedFiles') return [...pinnedList]
+  async function invokeFixture(command, args) {
+    switch (command) {
+      case 'mt_recent_list_dated':
+        if (failRead) throw new Error('Read failed')
+        return [...recentList]
+      case 'mt_recent_remove':
+        if (failRecentWrite) throw new Error('Write failed')
+        recentList = recentList.filter(({ path }) => path !== args.path)
+        emitNative('mt::recent::changed')
+        return 0
+      case 'mt_recent_clear':
+        if (failRecentWrite) throw new Error('Write failed')
+        recentList = []
+        emitNative('mt::recent::changed')
         return null
-      }
-      if (cmd === 'mt_fs_stat') {
-        if (missingPaths.includes(args?.path)) {
-          // Tauri rejects with the structured error object, not an Error.
-          throw { code: 'MT_FS_NOT_FOUND', message: 'No such file', command: 'mt::fs::stat' }
+      case 'mt_prefs_get':
+        return args?.key === 'pinnedFiles' ? [...pinnedList] : null
+      case 'mt_prefs_mutate_pin': {
+        if (failPinWrite) throw new Error('Write failed')
+        const { kind, path, pinned, destination, position } = args.intent
+        pinnedList = pinnedList.filter((pin) => pin !== path)
+        if (kind === 'set') {
+          if (pinned) pinnedList.unshift(path)
+        } else {
+          pinnedList.splice(pinnedList.indexOf(destination) + Number(position === 'after'), 0, path)
         }
-        return { isFile: true, isDirectory: false, size: 1, mtimeMs: 0 }
+        return true
       }
-      return undefined
-    })
+      case 'mt_fs_stat':
+        if (missingPaths.includes(args.path)) throw NOT_FOUND
+        if (unavailablePaths.includes(args.path)) throw DENIED
+        return { isFile: true }
+      default:
+        return undefined
+    }
   }
 
-  beforeEach(async () => {
-    recentList = ['/tmp/z-newest.md', '/tmp/y-second.md']
+  function emitNative(event, payload) {
+    listeners.get(event)?.({ event, payload })
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(TODAY)
+    recentList = [dated('/tmp/z-newest.md', TODAY), dated('/tmp/y-second.md')]
     pinnedList = ['/tmp/pin-a.md', '/tmp/pin-b.md', '/tmp/pin-gone.md']
     missingPaths = ['/tmp/pin-gone.md']
-    installInvoke()
-    setupTestPinia()
-    FileSections = (await import('@/components/sideBar/fileSections.vue')).default
-    ;({ usePinnedStore } = await import('@/store/pinned'))
+    unavailablePaths = []
+    failRead = false
+    failRecentWrite = false
+    failPinWrite = false
+    listeners = new Map()
+    unlisten = vi.fn((event) => listeners.delete(event))
+    listen.mockImplementation(async (event, handler) => {
+      listeners.set(event, handler)
+      return () => unlisten(event)
+    })
+    invoke.mockImplementation(invokeFixture)
   })
 
-  const mountSections = async () => {
-    const wrapper = mount(FileSections, {
+  afterEach(async () => {
+    wrapper?.unmount()
+    wrapper = null
+    await flushPromises()
+    vi.useRealTimers()
+  })
+
+  async function mountSections(activePane = 'recent') {
+    const pinia = setupTestPinia()
+    await usePinnedStore(pinia).LOAD_PINNED_FILES()
+    wrapper = mount(FileSections, {
+      props: { activePane },
       attachTo: document.body,
-      global: {
-        plugins: [setupTestPinia(), i18n],
-        stubs: { ChromeIcon: true }
-      }
+      global: { plugins: [pinia, i18n], stubs: { ChromeIcon: true } }
     })
-    // recent load → pinned load → per-path stat checks: several async hops.
-    for (let i = 0; i < 6; i++) await flush()
+    await flushPromises()
     return wrapper
   }
 
-  it('renders Recent rows newest-first with the localized header', async () => {
-    const wrapper = await mountSections()
-    const recent = wrapper.find('[data-section="recent"]')
-    expect(recent.exists()).toBe(true)
-    expect(recent.find('.section-title span').text()).toBe('Recent')
-    const names = recent.findAll('.section-file-name').map((n) => n.text())
-    expect(names).toEqual(['z-newest.md', 'y-second.md'])
-  })
+  const pane = (id = 'recent') => wrapper.get(`[data-section="${id}"]`)
+  const names = (id) => pane(id).findAll('.section-file-name').map((node) => node.text())
+  const row = (path, id) => pane(id).get(`[data-path="${path}"]`)
+  const recentReads = () => invoke.mock.calls.filter(([command]) => command === 'mt_recent_list_dated')
+  const statReads = () => invoke.mock.calls.filter(([command]) => command === 'mt_fs_stat')
+  const notifyHistory = async (list) => {
+    recentList = list
+    emitNative('mt::recent::changed')
+    await flushPromises()
+  }
 
-  it('section rows carry no file-type icon — the name span leads the row (C-51 T-013)', async () => {
-    const wrapper = await mountSections()
-    expect(wrapper.find('.file-icon').exists()).toBe(false)
-    for (const section of ['recent', 'pinned']) {
-      const rows = wrapper.find(`[data-section="${section}"]`).findAll('.section-file')
-      expect(rows.length).toBeGreaterThan(0)
-      for (const row of rows) {
-        const first = row.element.firstElementChild
-        expect(first.tagName).toBe('SPAN')
-        expect(first.className).toContain('section-file-name')
-        expect(row.find('svg').exists()).toBe(false)
-      }
-    }
-  })
-
-  it('caps the Recent list at 10 entries', async () => {
-    recentList = Array.from({ length: 14 }, (_, i) => `/tmp/f${i}.md`)
-    const wrapper = await mountSections()
-    expect(wrapper.find('[data-section="recent"]').findAll('.section-file')).toHaveLength(10)
-    expect(wrapper.find('[data-section="recent"]').findAll('.section-file-name')[0].text()).toBe('f0.md')
-  })
-
-  it('renders Pinned rows in store order and greys missing ones with a Remove tooltip', async () => {
-    const wrapper = await mountSections()
-    const pinned = wrapper.find('[data-section="pinned"]')
-    const names = pinned.findAll('.section-file-name').map((n) => n.text())
-    expect(names).toEqual(['pin-a.md', 'pin-b.md', 'pin-gone.md'])
-
-    const missingRow = pinned.findAll('.section-file').at(2)
-    expect(missingRow.classes()).toContain('missing')
-    expect(missingRow.find('.section-remove').attributes('title')).toBe('Remove')
-    const presentRow = pinned.findAll('.section-file').at(0)
-    expect(presentRow.classes()).not.toContain('missing')
-    expect(presentRow.find('.section-remove').attributes('title')).toBe('Unpin')
-  })
-
-  it('Remove on a Recent row drops it through ipcRecent.remove', async () => {
-    const wrapper = await mountSections()
-    const row = wrapper.find('[data-section="recent"]').findAll('.section-file').at(1)
-    await row.find('.section-remove').trigger('click')
-    await flush()
-    const removeCall = invoke.mock.calls.find((c) => c[0] === 'mt_recent_remove')
-    expect(removeCall?.[1]).toEqual({ path: '/tmp/y-second.md' })
-    const names = wrapper.find('[data-section="recent"]').findAll('.section-file-name').map((n) => n.text())
-    expect(names).toEqual(['z-newest.md'])
-  })
-
-  it('C-67: the Recent header broom clears the whole list through ipcRecent.clear', async () => {
-    const wrapper = await mountSections()
-    const broom = wrapper.find('[data-section="recent"] .section-title .section-action')
-    expect(broom.exists()).toBe(true)
-    expect(broom.attributes('title')).toBe('Clear Recent')
-    expect(broom.attributes('aria-label')).toBe('Clear Recent')
-    await broom.trigger('click')
-    await flush()
-    expect(invoke.mock.calls.some((c) => c[0] === 'mt_recent_clear')).toBe(true)
-    // The section hides once the list is empty (v-if on recentRows).
-    expect(wrapper.find('[data-section="recent"]').exists()).toBe(false)
-  })
-
-  it('C-67: a failed backend clear still empties the local rows and warns', async () => {
-    const wrapper = await mountSections()
-    const base = invoke.getMockImplementation()
-    invoke.mockImplementation(async (cmd, args) => {
-      if (cmd === 'mt_recent_clear') throw new Error('boom')
-      return base(cmd, args)
-    })
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    await wrapper.find('[data-section="recent"] .section-title .section-action').trigger('click')
-    await flush()
-    expect(wrapper.find('[data-section="recent"]').exists()).toBe(false)
-    expect(warn).toHaveBeenCalledWith('[SideBar][clearRecent][BLOCK_RECENT_CLEARED] persisted=false', expect.any(Error))
-    warn.mockRestore()
-  })
-
-  it('the pinned row X unpins (persists the shorter list)', async () => {
-    const wrapper = await mountSections()
-    const row = wrapper.find('[data-section="pinned"]').findAll('.section-file').at(0)
-    await row.find('.section-remove').trigger('click')
-    await flush()
-    const pinnedStore = usePinnedStore()
-    expect(pinnedStore.pinnedFiles).toEqual(['/tmp/pin-b.md', '/tmp/pin-gone.md'])
-    const setCall = invoke.mock.calls.filter((c) => c[0] === 'mt_prefs_set' && c[1]?.key === 'pinnedFiles').pop()
-    expect(setCall?.[1]?.value).toEqual(['/tmp/pin-b.md', '/tmp/pin-gone.md'])
-  })
-
-  it('clicking a row opens the file through mt::open-file; a missing row is inert', async () => {
-    window.fileUtils.isSamePathSync = vi.fn(() => false)
-    window.electron.ipcRenderer.send.mockClear()
-    const wrapper = await mountSections()
-    const rows = wrapper.find('[data-section="pinned"]').findAll('.section-file')
-    await rows.at(0).trigger('click')
-    expect(window.electron.ipcRenderer.send).toHaveBeenCalledWith('mt::open-file', '/tmp/pin-a.md', {})
-    window.electron.ipcRenderer.send.mockClear()
-    await rows.at(2).trigger('click') // missing → nothing
-    expect(window.electron.ipcRenderer.send).not.toHaveBeenCalled()
-  })
-
-  it('collapsing a section persists and hides its list', async () => {
-    const wrapper = await mountSections()
-    expect(wrapper.find('[data-section="recent"] .section-list').isVisible()).toBe(true)
-    await wrapper.find('[data-section="recent"] .section-title').trigger('click')
-    await flush()
-    expect(wrapper.find('[data-section="recent"] .section-list').isVisible()).toBe(false)
-    const setCall = invoke.mock.calls.find(
-      (c) => c[0] === 'mt_prefs_set' && c[1]?.key === 'sideBarRecentCollapsed'
-    )
-    expect(setCall?.[1]?.value).toBe(true)
-  })
-
-  it('a stored collapsed section starts hidden', async () => {
-    invoke.mockImplementation(async (cmd, args) => {
-      if (cmd === 'mt_recent_list') return [...recentList]
-      if (cmd === 'mt_prefs_get') {
-        if (args?.key === 'pinnedFiles') return [...pinnedList]
-        if (args?.key === 'sideBarPinnedCollapsed') return true
-        return null
-      }
-      return { isFile: true, isDirectory: false, mtimeMs: 0 }
-    })
-    const wrapper = await mountSections()
-    expect(wrapper.find('[data-section="pinned"] .section-list').isVisible()).toBe(false)
-    expect(wrapper.find('[data-section="recent"] .section-list').isVisible()).toBe(true)
-  })
-
-  it('drag reorder routes through MOVE_PINNED and reorders the persisted list', async () => {
-    const wrapper = await mountSections()
-    const dataTransfer = { effectAllowed: '', setData: vi.fn() }
-    wrapper.vm.onDragStart(0, { dataTransfer })
-    expect(dataTransfer.effectAllowed).toBe('move')
-    wrapper.vm.onDrop(2)
-    await flush()
-    const pinnedStore = usePinnedStore()
-    expect(pinnedStore.pinnedFiles).toEqual(['/tmp/pin-b.md', '/tmp/pin-gone.md', '/tmp/pin-a.md'])
-    const names = wrapper.find('[data-section="pinned"]').findAll('.section-file-name').map((n) => n.text())
-    expect(names).toEqual(['pin-b.md', 'pin-gone.md', 'pin-a.md'])
-  })
-
-  it('sections hide entirely while their lists are empty', async () => {
-    recentList = []
+  it('late modify on still-missing file must issue no pin IPC', async () => {
+    const pathname = '/tmp/first.md'
     pinnedList = []
-    const wrapper = await mountSections()
-    expect(wrapper.find('[data-section="recent"]').exists()).toBe(false)
-    expect(wrapper.find('[data-section="pinned"]').exists()).toBe(false)
+    missingPaths = [pathname]
+    await mountSections('files')
+    const editor = useEditorStore()
+    editor.tabs = [{ id: 'first', pathname }]
+    editor.currentFile = editor.tabs[0]
+    emitNative('mt::watch::event', { subscriptionId: 'folder', kind: 'remove', paths: [pathname] })
+    expect(usePinnedStore().isKnownMissing(pathname)).toBe(true)
+    emitNative('mt::watch::event', { subscriptionId: 'folder', kind: 'modify', paths: [pathname] })
+    await flushPromises()
+    await wrapper.setProps({ activePane: 'pinned' })
+    const action = pane('pinned').find('.section-pin-current')
+    if (action.exists()) {
+      await action.trigger('click')
+      await flushPromises()
+    }
+    expect(invoke.mock.calls.filter(([cmd]) => cmd === 'mt_prefs_mutate_pin')).toHaveLength(0)
+    expect(pinnedList).toEqual([])
+  })
+
+  it('failed CTA retry after A→B→A must issue no second pin IPC', async () => {
+    const pathname = '/tmp/first.md'
+    pinnedList = []
+    failPinWrite = true
+    await mountSections('pinned')
+    const editor = useEditorStore()
+    editor.tabs = [{ id: 'first', pathname }]
+    editor.currentFile = editor.tabs[0]
+    await flushPromises()
+    await pane('pinned').get('.section-pin-current').trigger('click')
+    await flushPromises()
+    expect(usePinnedStore().pinWriteFailed).toBe(true)
+    editor.tabs[0].pathname = '/tmp/other.md'
+    await flushPromises()
+    editor.tabs[0].pathname = pathname
+    await flushPromises()
+    failPinWrite = false
+    await usePinnedStore().RETRY_PIN_MUTATION()
+    expect(invoke.mock.calls.filter(([cmd]) => cmd === 'mt_prefs_mutate_pin')).toHaveLength(1)
+    expect(pinnedList).toEqual([])
+  })
+
+  it('keeps a removed open path unavailable until the latest stat proves recovery', async () => {
+    const pathname = '/tmp/first.md'
+    pinnedList = []
+    await mountSections('files')
+    const editor = useEditorStore()
+    editor.tabs = [{ id: 'first', pathname }]
+    editor.currentFile = editor.tabs[0]
+    const stats = []
+    invoke.mockImplementation((command, args) => {
+      if (command === 'mt_fs_stat' && args.path === pathname) {
+        return new Promise((resolve) => stats.push(resolve))
+      }
+      return invokeFixture(command, args)
+    })
+    emitNative('mt::watch::event', { subscriptionId: 'folder', kind: 'remove', paths: [pathname] })
+    emitNative('mt::watch::event', { subscriptionId: 'folder', kind: 'modify', paths: [pathname] })
+    expect(stats).toHaveLength(2)
+    stats[0]({ isFile: true })
+    await flushPromises()
+    expect(usePinnedStore().isKnownMissing(pathname)).toBe(true)
+    stats[1]({ isFile: true })
+    await flushPromises()
+    expect(usePinnedStore().isKnownMissing(pathname)).toBe(false)
+    await wrapper.setProps({ activePane: 'pinned' })
+    expect(pane('pinned').find('.section-pin-current').exists()).toBe(true)
+  })
+
+  it('pins the only saved document from the empty pane and moves focus to its new row', async () => {
+    pinnedList = []
+    await mountSections('pinned')
+    const editor = useEditorStore()
+    const tab = { id: 'first', pathname: '/tmp/first.md' }
+    editor.tabs = [tab]
+    editor.currentFile = editor.tabs[0]
+    await flushPromises()
+    const button = pane('pinned').get('.section-pin-current')
+    button.element.focus()
+    await button.trigger('keydown', { key: 'Enter' })
+    await button.trigger('click')
+    await flushPromises()
+
+    expect(pinnedList).toEqual([tab.pathname])
+    expect(pane('pinned').find('.section-pin-current').exists()).toBe(false)
+    expect(document.activeElement).toBe(row(tab.pathname, 'pinned').get('.section-open').element)
+  })
+
+  it('does not pin a different document when the active tab changes during a press', async () => {
+    pinnedList = []
+    await mountSections('pinned')
+    const editor = useEditorStore()
+    const first = { id: 'first', pathname: '/tmp/first.md' }
+    const second = { id: 'second', pathname: '/tmp/second.md' }
+    editor.tabs = [first, second]
+    editor.currentFile = editor.tabs[0]
+    await flushPromises()
+    const button = pane('pinned').get('.section-pin-current')
+    await button.trigger('pointerdown')
+    editor.currentFile = editor.tabs[1]
+    await button.trigger('click')
+    await flushPromises()
+
+    expect(pinnedList).toEqual([])
+    expect(invoke.mock.calls.some(([command]) => command === 'mt_prefs_mutate_pin')).toBe(false)
+  })
+
+  it('groups by local day, retains MRU order and exposes duplicate paths and localized times', async () => {
+    recentList = [
+      dated('/tmp/missing-date.md'),
+      dated('/tmp/a/basename.md', YESTERDAY),
+      dated('/tmp/b/basename.md', TODAY),
+      dated('/tmp/a/basename.md', TODAY),
+      dated('/tmp/first-today.md', TODAY - 1000),
+      dated('/tmp/older.md', OLDER),
+      dated('/tmp/invalid.md', Infinity)
+    ]
+    await mountSections()
+    expect(pane().findAll('.section-day-toggle').map((button) => button.text())).toEqual([
+      'Today', 'Yesterday', 'Nov 20, 2026', 'Unknown date'
+    ])
+    expect(names()).toEqual(['basename.md', 'first-today.md', 'basename.md', 'older.md', 'missing-date.md', 'invalid.md'])
+    const duplicate = row('/tmp/b/basename.md')
+    expect(duplicate.get('.section-open').attributes('aria-label')).toBe('/tmp/b/basename.md')
+    expect(duplicate.get('.section-open').attributes('aria-description')).toContain('November 24, 2026')
+    expect(duplicate.get('.section-subtitle').text()).toBe('/tmp/b')
+    expect(duplicate.get('time').attributes('datetime')).toBe(new Date(TODAY).toISOString())
+  })
+
+  it('folds day groups and keeps Clear reachable with every group folded', async () => {
+    await mountSections()
+    for (const button of pane().findAll('.section-day-toggle')) {
+      await button.trigger('click')
+      expect(button.attributes('aria-expanded')).toBe('false')
+    }
+    expect(pane().findAll('.section-file').every((file) => !file.isVisible())).toBe(true)
+    await wrapper.setProps({ activePane: 'pinned' })
+    await wrapper.setProps({ activePane: 'recent' })
+    await flushPromises()
+    expect(pane().findAll('.section-day-toggle').every((button) => button.attributes('aria-expanded') === 'false')).toBe(true)
+    const clear = pane().get('.section-action')
+    clear.element.focus()
+    await clear.trigger('click')
+    await flushPromises()
+    expect(names()).toEqual([])
+    expect(pane().get('.section-empty').text()).toContain('History is empty')
+    expect(document.activeElement).toBe(pane().get('h2').element)
+  })
+
+  it('caps distinct paths and keeps missing and inaccessible files distinct', async () => {
+    recentList = Array.from({ length: 14 }, (_, i) => dated(`/tmp/f${i}.md`))
+    missingPaths = ['/tmp/f1.md']
+    unavailablePaths = ['/tmp/f2.md']
+    await mountSections()
+    expect(names()).toHaveLength(10)
+    const missing = row('/tmp/f1.md')
+    const unavailable = row('/tmp/f2.md')
+    expect(missing.classes()).toContain('missing')
+    expect(missing.get('.section-open').attributes('aria-disabled')).toBe('true')
+    expect(unavailable.classes()).not.toContain('missing')
+    expect(unavailable.get('.section-open').attributes('aria-description')).toContain('File availability')
+    await missing.get('.section-open').trigger('click')
+    expect(window.electron.ipcRenderer.send).not.toHaveBeenCalled()
+    await unavailable.get('.section-open').trigger('click')
+    await flushPromises()
+    expect(window.electron.ipcRenderer.send).toHaveBeenCalledWith('mt::open-file', '/tmp/f2.md', {})
+  })
+
+  it('rejects a remotely removed pressed or keyboard target before applying the queued snapshot', async () => {
+    await mountSections()
+    const old = row('/tmp/z-newest.md').get('.section-open')
+    old.element.focus()
+    await pane().trigger('pointerenter')
+    old.element.dispatchEvent(new MouseEvent('pointerdown', { button: 0, bubbles: true }))
+    await notifyHistory([dated('/tmp/new.md', TODAY)])
+    expect(names()).toEqual(['z-newest.md', 'y-second.md'])
+    old.element.dispatchEvent(new MouseEvent('click', { detail: 1, bubbles: true }))
+    await old.trigger('click')
+    await pane().trigger('pointerleave')
+    expect(names()).toEqual(['z-newest.md', 'y-second.md'])
+    old.element.blur()
+    await flushPromises()
+    expect(window.electron.ipcRenderer.send).not.toHaveBeenCalled()
+    expect(names()).toEqual(['new.md'])
+    expect(recentReads()).toHaveLength(3)
+  })
+
+  it('validates against committed history even when a native notification is still in transit', async () => {
+    await mountSections()
+    const removed = row('/tmp/z-newest.md').get('.section-open')
+    removed.element.focus()
+    removed.element.dispatchEvent(new MouseEvent('pointerdown', { button: 0, bubbles: true }))
+    recentList = [dated('/tmp/y-second.md')]
+    removed.element.dispatchEvent(new MouseEvent('click', { detail: 1, bubbles: true }))
+    await flushPromises()
+    expect(window.electron.ipcRenderer.send).not.toHaveBeenCalled()
+    expect(names()).toEqual(['z-newest.md', 'y-second.md'])
+    removed.element.blur()
+    await flushPromises()
+    expect(names()).toEqual(['y-second.md'])
+  })
+
+  it('keeps the day label while focused, then updates at local midnight without reading history again', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    vi.setSystemTime(new Date(2026, 10, 24, 23, 59, 59))
+    await mountSections()
+    const label = pane().get('.section-day-toggle')
+    label.element.focus()
+    expect(label.text()).toBe('Today')
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(label.text()).toBe('Today')
+    label.element.blur()
+    await flushPromises()
+    expect(pane().get('.section-day-toggle').text()).toBe('Yesterday')
+    expect(recentReads()).toHaveLength(1)
+  })
+
+  it('cancels a gesture on blur and reconciles once before accepting a fresh activation', async () => {
+    await mountSections()
+    const rowButton = row('/tmp/z-newest.md').get('.section-open')
+    rowButton.element.focus()
+    rowButton.element.dispatchEvent(new MouseEvent('pointerdown', { button: 0, bubbles: true }))
+    window.dispatchEvent(new Event('blur'))
+    recentList = [dated('/tmp/new.md')]
+    emitNative('mt::recent::changed')
+    await flushPromises()
+    expect(recentReads()).toHaveLength(1)
+    window.dispatchEvent(new Event('focus'))
+    rowButton.element.dispatchEvent(new MouseEvent('click', { detail: 1, bubbles: true }))
+    await flushPromises()
+    expect(names()).toEqual(['new.md'])
+    expect(recentReads()).toHaveLength(2)
+    expect(window.electron.ipcRenderer.send).not.toHaveBeenCalled()
+    await row('/tmp/new.md').get('.section-open').trigger('click')
+    await flushPromises()
+    expect(window.electron.ipcRenderer.send).toHaveBeenCalledOnce()
+  })
+
+  it('preserves the focused path and action when it moves to another day on return', async () => {
+    await mountSections()
+    const previous = row('/tmp/y-second.md').get('.section-remove')
+    previous.element.focus()
+    window.dispatchEvent(new Event('blur'))
+    recentList = [dated('/tmp/y-second.md', TODAY), dated('/tmp/z-newest.md', TODAY)]
+    emitNative('mt::recent::changed')
+    window.dispatchEvent(new Event('focus'))
+    await flushPromises()
+    const current = row('/tmp/y-second.md').get('.section-remove')
+    expect(current.element).not.toBe(previous.element)
+    expect(document.activeElement).toBe(current.element)
+  })
+
+  it('applies a local removal over a queued reorder and focuses the next row without moving it', async () => {
+    recentList = [dated('/tmp/a.md'), dated('/tmp/b.md'), dated('/tmp/c.md')]
+    await mountSections()
+    const remove = row('/tmp/b.md').get('.section-remove')
+    remove.element.focus()
+    await notifyHistory([dated('/tmp/new.md', TODAY), dated('/tmp/c.md'), dated('/tmp/b.md'), dated('/tmp/a.md')])
+    await remove.trigger('click')
+    await flushPromises()
+    expect(names()).toEqual(['a.md', 'c.md'])
+    expect(document.activeElement).toBe(row('/tmp/c.md').get('.section-open').element)
+    document.activeElement.blur()
+    await flushPromises()
+    expect(names()).toEqual(['new.md', 'c.md', 'a.md'])
+  })
+
+  it('leaves committed rows visible on write failure and offers retry', async () => {
+    await mountSections()
+    failRecentWrite = true
+    await pane().get('.section-action').trigger('click')
+    await flushPromises()
+    expect(names()).toEqual(['z-newest.md', 'y-second.md'])
+    expect(pane().get('[role="status"]').text()).toContain('Could not update recent files')
+    failRecentWrite = false
+    await pane().get('.section-message button').trigger('click')
+    await flushPromises()
+    expect(names()).toEqual([])
+    expect(pane().get('.section-empty').text()).toContain('History is empty')
+  })
+
+  it('distinguishes a read failure from empty history and retries', async () => {
+    failRead = true
+    await mountSections()
+    expect(pane().find('.section-empty').exists()).toBe(false)
+    expect(pane().get('[role="status"]').text()).toContain('Could not load recent files')
+    failRead = false
+    await pane().get('.section-message button').trigger('click')
+    await flushPromises()
+    expect(names()).toEqual(['z-newest.md', 'y-second.md'])
+  })
+
+  it('discards an invalidated read, coalesces a notification burst and does no work on idle pointer movement', async () => {
+    await mountSections()
+    let resolveStale
+    invoke.mockImplementationOnce(() => new Promise((resolve) => { resolveStale = resolve }))
+    emitNative('mt::recent::changed')
+    await flushPromises()
+    recentList = [dated('/tmp/latest.md')]
+    for (let i = 0; i < 15; i++) emitNative('mt::recent::changed')
+    resolveStale([dated('/tmp/stale.md')])
+    await flushPromises()
+    expect(names()).toEqual(['latest.md'])
+    expect(recentReads()).toHaveLength(3)
+    expect(statReads().some(([, args]) => args.path === '/tmp/stale.md')).toBe(false)
+    const calls = invoke.mock.calls.length
+    for (let i = 0; i < 100; i++) await pane().trigger('pointermove')
+    await pane().trigger('pointerleave')
+    expect(invoke.mock.calls).toHaveLength(calls)
+  })
+
+  it('pauses work while hidden and shares the four-call stat budget between panes', async () => {
+    recentList = Array.from({ length: 10 }, (_, i) => dated(`/tmp/f${i}.md`))
+    const active = new Map()
+    invoke.mockImplementation((command, args) => {
+      if (command === 'mt_fs_stat') return new Promise((resolve) => active.set(args.path, resolve))
+      return invokeFixture(command, args)
+    })
+    await mountSections('files')
+    expect(recentReads()).toHaveLength(0)
+    expect(statReads()).toHaveLength(0)
+    await wrapper.setProps({ activePane: 'recent' })
+    await flushPromises()
+    expect(statReads()).toHaveLength(4)
+    await wrapper.setProps({ activePane: 'pinned' })
+    await flushPromises()
+    expect(statReads()).toHaveLength(4)
+    active.get('/tmp/f0.md')({})
+    await flushPromises()
+    expect(statReads()).toHaveLength(5)
+    expect(statReads().at(-1)[1].path).toBe('/tmp/pin-a.md')
+    await wrapper.setProps({ activePane: 'files' })
+    for (const resolve of active.values()) resolve({})
+    for (let i = 0; i < 15; i++) emitNative('mt::recent::changed')
+    await flushPromises()
+    expect(recentReads()).toHaveLength(1)
+    expect(statReads()).toHaveLength(5)
+  })
+
+  it('moves pins by captured destination and focuses the next action trigger after an unpin', async () => {
+    await mountSections('pinned')
+    const first = row('/tmp/pin-a.md', 'pinned').get('.section-row-actions')
+    await first.trigger('click')
+    expect(pane('pinned').get('[role="menu"]').findAll('button').map((button) => button.element.disabled)).toEqual([true, false, false])
+    const [, down] = pane('pinned').get('[role="menu"]').findAll('button')
+    expect(document.activeElement).toBe(down.element)
+    await down.trigger('click')
+    await flushPromises()
+    expect(names('pinned')).toEqual(['pin-b.md', 'pin-a.md', 'pin-gone.md'])
+    expect(invoke).toHaveBeenCalledWith('mt_prefs_mutate_pin', {
+      intent: { kind: 'move', path: '/tmp/pin-a.md', destination: '/tmp/pin-b.md', position: 'after' }
+    })
+
+    await first.trigger('click')
+    await pane('pinned').get('[role="menu"]').findAll('button')[2].trigger('click')
+    await flushPromises()
+    expect(names('pinned')).toEqual(['pin-b.md', 'pin-gone.md'])
+    expect(document.activeElement).toBe(row('/tmp/pin-gone.md', 'pinned').get('.section-row-actions').element)
+  })
+
+  it('retries a refused pin write against the committed order', async () => {
+    await mountSections('pinned')
+    failPinWrite = true
+    await row('/tmp/pin-a.md', 'pinned').get('.section-row-actions').trigger('click')
+    await pane('pinned').get('[role="menu"]').findAll('button')[1].trigger('click')
+    await flushPromises()
+    expect(names('pinned')).toEqual(['pin-a.md', 'pin-b.md', 'pin-gone.md'])
+    expect(pane('pinned').get('[role="status"]').isVisible()).toBe(true)
+    failPinWrite = false
+    await pane('pinned').get('.section-message button').trigger('click')
+    await flushPromises()
+    expect(names('pinned')).toEqual(['pin-b.md', 'pin-a.md', 'pin-gone.md'])
+  })
+
+  it('routes pinned drag reorder by path and destination midpoint', async () => {
+    await mountSections('pinned')
+    const dataTransfer = { effectAllowed: '', setData: vi.fn() }
+    await row('/tmp/pin-a.md', 'pinned').trigger('dragstart', { dataTransfer })
+    expect(dataTransfer.effectAllowed).toBe('move')
+    await row('/tmp/pin-gone.md', 'pinned').trigger('drop', { clientY: 1 })
+    await flushPromises()
+    expect(names('pinned')).toEqual(['pin-b.md', 'pin-gone.md', 'pin-a.md'])
+  })
+
+  it('releases both IPC listeners after repeated pane changes and disposal', async () => {
+    await mountSections()
+    for (let i = 0; i < 20; i++) {
+      await wrapper.setProps({ activePane: 'pinned' })
+      await wrapper.setProps({ activePane: 'recent' })
+    }
+    expect(listen.mock.calls.filter(([event]) => event === 'mt::recent::changed')).toHaveLength(1)
+    expect(listen.mock.calls.filter(([event]) => event === 'mt::watch::event')).toHaveLength(1)
+    wrapper.unmount()
+    wrapper = null
+    await flushPromises()
+    expect(unlisten.mock.calls).toEqual([['mt::recent::changed'], ['mt::watch::event']])
   })
 })

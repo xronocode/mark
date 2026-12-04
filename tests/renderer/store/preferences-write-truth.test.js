@@ -102,6 +102,93 @@ describe('C-PREFS-WRITE-TRUTH T-003: preference write truth (SET_SINGLE_PREFEREN
     currentProfile = {}
   })
 
+  it('commits a tab visibility write once, ignores raw echoes and keeps failures invisible', async () => {
+    const store = await hydrate()
+    expect(store.tabBarVisibility).toBe(true)
+    let resolveWrite
+    invokeMock.mockImplementationOnce(() => new Promise((resolve) => { resolveWrite = resolve }))
+    const pending = store.SET_SINGLE_PREFERENCE({ type: 'tabBarVisibility', value: false })
+    expect(store.tabBarVisibility).toBe(true)
+    await vi.waitFor(() => expect(resolveWrite).toBeTypeOf('function'))
+    resolveWrite(null)
+    await pending
+    expect(store.tabBarVisibility).toBe(false)
+    store.SET_USER_PREFERENCE({ tabBarVisibility: true })
+    expect(store.tabBarVisibility).toBe(false)
+    rejectingWrite()
+    expect(await store.SET_SINGLE_PREFERENCE({ type: 'tabBarVisibility', value: true })).toBe(false)
+    expect(store.tabBarVisibility).toBe(false)
+  })
+
+  it('keeps window bootstrap truth when the earlier general hydration replies late', async () => {
+    const { usePreferencesStore } = await import('@/store/preferences')
+    const store = usePreferencesStore()
+    let resolveHydration
+    invokeMock.mockImplementationOnce(() => new Promise((resolve) => { resolveHydration = resolve }))
+    const pending = store.ASK_FOR_USER_PREFERENCE()
+    await vi.waitFor(() => expect(resolveHydration).toBeTypeOf('function'))
+    expect(store.SEED_TAB_BAR_VISIBILITY(false, true)).toBe(false)
+    resolveHydration({ tabBarVisibility: true })
+    await pending
+    expect(store.tabBarVisibility).toBe(false)
+  })
+
+  it('discards a visibility read invalidated by a newer commit before rendering', async () => {
+    const store = await hydrate()
+    let resolveOldRead
+    invokeMock.mockImplementationOnce(() => new Promise((resolve) => { resolveOldRead = resolve }))
+    invokeMock.mockResolvedValueOnce(true)
+    const pending = store.REFRESH_TAB_BAR_VISIBILITY()
+    invokeMock.mockClear()
+    const queued = store.REFRESH_TAB_BAR_VISIBILITY()
+    expect(invokeMock).not.toHaveBeenCalled()
+    resolveOldRead(false)
+    await Promise.all([pending, queued])
+    expect(invokeMock).toHaveBeenCalledExactlyOnceWith('mt_prefs_get', { key: 'tabBarVisibility' })
+    expect(store.tabBarVisibility).toBe(true)
+    expect(store.SEED_TAB_BAR_VISIBILITY(false)).toBe(true)
+  })
+
+  it('a local accepted write survives an older read and a missed event', async () => {
+    const store = await hydrate()
+    expect(store.tabBarVisibility).toBe(true)
+    let resolveRead
+    let resolveWrite
+    let disk = true
+    let reads = 0
+    invokeMock.mockImplementation((command, args) => {
+      if (command === 'mt_prefs_get') {
+        if (++reads > 1) return Promise.resolve(disk)
+        return new Promise((resolve) => { resolveRead = resolve })
+      }
+      if (command === 'mt_prefs_set') return new Promise((resolve) => {
+        resolveWrite = () => { disk = args.value; resolve(null) }
+      })
+      throw new Error(command)
+    })
+    const read = store.REFRESH_TAB_BAR_VISIBILITY()
+    const write = store.SET_TAB_BAR_VISIBILITY(false)
+    await vi.waitFor(() => expect(resolveWrite).toBeTypeOf('function'))
+    resolveRead(true)
+    await read
+    resolveWrite()
+    await write
+    expect(reads).toBe(2)
+    expect(disk).toBe(false)
+    expect(store.tabBarVisibility).toBe(false)
+  })
+
+  it('keeps the current sidebar visibility until a write commits', async () => {
+    const store = await hydrate()
+    expect(store.showRecentTab).toBe(true)
+    rejectingWrite()
+    const pending = store.SET_SINGLE_PREFERENCE({ type: 'showRecentTab', value: false })
+    expect(store.showRecentTab).toBe(true)
+    expect(await pending).toBe(false)
+    expect(store.showRecentTab).toBe(true)
+    expect(notice.notify).toHaveBeenCalledWith(expect.objectContaining({ source: 'settings' }))
+  })
+
   it('set_single_preference_rolls_back_the_store_value_when_the_write_is_rejected', async () => {
     const { usePreferencesStore } = await import('@/store/preferences')
     const store = usePreferencesStore()

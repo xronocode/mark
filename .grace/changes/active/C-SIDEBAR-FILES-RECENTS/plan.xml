@@ -1,0 +1,219 @@
+<GraceChangePlan graceVersion="4.0" status="approved">
+  <C-SIDEBAR-FILES-RECENTS>
+    <IntentSummary>Separate the sidebar panes from open document buffers. Deliver the agreed interaction and persistence contracts in independently testable increments. The first increment is the sidebar shell and window-scoped pane state. Keep the existing document actions reachable throughout integration. The final acceptance gate covers the complete approved specification.</IntentSummary>
+    <BaselineAssertions>
+      <MustExist>
+        <Value>M-001</Value>
+      </MustExist>
+      <MustExist>
+        <Value>M-005</Value>
+      </MustExist>
+      <MustExist>
+        <Value>M-009</Value>
+      </MustExist>
+      <MustExist>
+        <Value>M-011</Value>
+      </MustExist>
+      <MustExist>
+        <Value>M-013-A</Value>
+      </MustExist>
+      <MustExist>
+        <Value>M-017</Value>
+      </MustExist>
+      <MustExist>
+        <Value>M-036</Value>
+      </MustExist>
+      <MustExist>
+        <Value>M-055</Value>
+      </MustExist>
+      <MustExist>
+        <Value>M-057</Value>
+      </MustExist>
+    </BaselineAssertions>
+    <TargetAssertions>
+      <MustVerify>
+        <Module>M-001</Module>
+      </MustVerify>
+      <MustVerify>
+        <Module>M-005</Module>
+      </MustVerify>
+      <MustVerify>
+        <Module>M-009</Module>
+      </MustVerify>
+      <MustVerify>
+        <Module>M-011</Module>
+      </MustVerify>
+      <MustVerify>
+        <Module>M-013-A</Module>
+      </MustVerify>
+      <MustVerify>
+        <Module>M-017</Module>
+      </MustVerify>
+      <MustVerify>
+        <Module>M-036</Module>
+      </MustVerify>
+      <MustVerify>
+        <Module>M-055</Module>
+      </MustVerify>
+      <MustVerify>
+        <Module>M-057</Module>
+      </MustVerify>
+      <MustPassCommand>
+        <Command>node node_modules/vitest/vitest.mjs run tests/renderer/components/sideBar</Command>
+      </MustPassCommand>
+      <MustPassCommand>
+        <Command>node node_modules/vitest/vitest.mjs run tests/renderer/ipc/runtime-prefs.test.ts tests/renderer/ipc/runtime-recent.test.ts tests/renderer/store/pinned.test.js</Command>
+      </MustPassCommand>
+      <MustPassCommand>
+        <Command>node node_modules/vitest/vitest.mjs run tests/renderer/contextMenu/pin-menus.test.js tests/renderer/commands/menu-consistency.test.js tests/renderer/components/tabs-scroll.test.js</Command>
+      </MustPassCommand>
+      <MustPassCommand>
+        <Command>npm run build</Command>
+      </MustPassCommand>
+    </TargetAssertions>
+    <DurableScope>
+      <GraphAnchors>
+        <M-001 />
+        <M-005 />
+        <M-009 />
+        <M-011 />
+        <M-013-A />
+        <M-017 />
+        <M-036 />
+        <M-055 />
+        <M-057 />
+      </GraphAnchors>
+      <VerificationAnchors>
+        <V-M-001 />
+        <V-M-005 />
+        <V-M-009 />
+        <V-M-011 />
+        <V-M-013-A />
+        <V-M-017 />
+        <V-M-036 />
+        <V-M-055 />
+        <V-M-057 />
+      </VerificationAnchors>
+    </DurableScope>
+    <ObservedWriteScope>
+      <File>src/renderer/src/pages/app.vue</File>
+      <File>src/renderer/src/store/layout.js</File>
+      <File>src/renderer/src/store/project.js</File>
+      <File>src/renderer/src/store/editor.js</File>
+      <File>src/renderer/src/store/pinned.js</File>
+      <File>src/renderer/src/store/preferences.js</File>
+      <File>src/renderer/src/components/icons/chromeIcons.js</File>
+      <File>src/renderer/src/prefComponents/tabs/appearance/index.vue</File>
+      <File>src/renderer/src/_shims/preferences/schema.json</File>
+      <File>src/renderer/src/components/recent/index.vue</File>
+      <File>src/renderer/src/commands/index.js</File>
+      <File>src/renderer/src/commands/descriptions.js</File>
+      <File>src/renderer/src/menu-bridge.js</File>
+      <File>src-tauri/src/main.rs</File>
+      <File>src-tauri/src/m001_validate.rs</File>
+      <File>src-tauri/src/m005_prefs.rs</File>
+      <File>src-tauri/src/m009_menu.rs</File>
+      <File>src-tauri/src/m017_recent.rs</File>
+      <File>test/fixtures/ipc-channels/tauri.v2.json</File>
+      <File>tests/e2e/fixtures/tauri-shim.ts</File>
+      <File>tests/e2e/sidebar-tree-redesign.spec.ts</File>
+      <File>tests/e2e/sidebar-toggle.spec.ts</File>
+      <File>tests/e2e/sidebar-empty-state.spec.ts</File>
+      <File>tests/e2e/multi-root-workspace.spec.ts</File>
+      <File>tests/e2e/settings-shell.spec.ts</File>
+      <File>tests/e2e/compact-windows-fit.spec.ts</File>
+      <Glob>src/renderer/src/components/sideBar/*.vue</Glob>
+      <Glob>src/renderer/src/components/editorWithTabs/*.vue</Glob>
+      <Glob>src/renderer/src/components/titleBar/*.vue</Glob>
+      <Glob>src/renderer/src/contextMenu/tabs/*.js</Glob>
+      <Glob>src/renderer/src/contextMenu/sideBar/*.js</Glob>
+      <Glob>src/renderer/src/ipc/runtime/*.ts</Glob>
+      <Glob>static/locales/*.json</Glob>
+      <Glob>tests/renderer/components/sideBar/*.test.js</Glob>
+      <Glob>tests/renderer/store/*.test.js</Glob>
+      <Glob>tests/renderer/ipc/*.test.ts</Glob>
+      <Glob>tests/renderer/contextMenu/*.test.js</Glob>
+    </ObservedWriteScope>
+    <ImplementationPlan>
+      <T-010>
+        <Title>Measure the legacy tree and establish the sidebar pane shell</Title>
+        <DependsOn />
+        <AcceptanceCriteria>
+          <Criterion>Record per-frame root and sentinel coordinates, scroll position and fixed-point hit path in the legacy layout, using the same fixture and instrument as final validation.</Criterion>
+          <Criterion>The shell owns one in-memory active pane per editor window. Files is the initial pane. Keep one tree instance. Preserve scroll and expansion through pane changes, sidebar visibility, Search and Outline. Explicit Files reveal still wins.</Criterion>
+          <Criterion>Render the approved Files, Recent and Pinned tablist with localized names, fixed order and stable header geometry at 220 CSS px. Supply roving focus and keep hidden panels outside focus traversal.</Criterion>
+          <Criterion>Keep existing Opened files actions reachable during the staged implementation. The full tree geometry gate applies once the Open documents route replaces the stacked list.</Criterion>
+        </AcceptanceCriteria>
+        <Verification>
+          <Command>node node_modules/vitest/vitest.mjs run tests/renderer/components/sideBar</Command>
+          <Command>npx playwright test tests/e2e/sidebar-tree-redesign.spec.ts tests/e2e/sidebar-toggle.spec.ts tests/e2e/multi-root-workspace.spec.ts --project=chromium</Command>
+        </Verification>
+      </T-010>
+      <T-020>
+        <Title>Persist pin intent and dated recent history in their existing backend owners</Title>
+        <DependsOn />
+        <AcceptanceCriteria>
+          <Criterion>Use coherent reads and atomic writes. Keep legacy path-array IPC and preference data readable. A stale or failed pin move cannot overwrite a concurrent commit.</Criterion>
+          <Criterion>Store bounded UTC promotion metadata alongside recentDocuments. Preserve Welcome Undo and invalidate outstanding receipts after Clear recent. Keep bookmark handling outside the history lock.</Criterion>
+          <Criterion>Wire supported additions through native invocation, startup parity and typed renderer IPC. Prove two-window races, rollback and restart with real storage.</Criterion>
+        </AcceptanceCriteria>
+        <Verification>
+          <Command>node node_modules/vitest/vitest.mjs run tests/renderer/ipc/runtime-prefs.test.ts tests/renderer/ipc/runtime-recent.test.ts tests/renderer/store/pinned.test.js</Command>
+          <Command>cargo test --manifest-path src-tauri/Cargo.toml m017_recent</Command>
+          <Command>cargo test --manifest-path src-tauri/Cargo.toml m005_prefs</Command>
+        </Verification>
+      </T-020>
+      <T-030>
+        <Title>Complete Recent and Pinned views and the Recent visibility preference</Title>
+        <DependsOn>T-010, T-020</DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>Provide day groups, guarded visible snapshots, stable path activation, empty and retry states and keyboard pin reordering. Restore focus after removed rows.</Criterion>
+          <Criterion>Keep background list and stat work off while the pane is hidden. Bound visible stat concurrency and suppress stale results.</Criterion>
+          <Criterion>Expose and reset the default-on appearance setting across windows. Hiding selected Recent falls back to Files. Hiding it with Pinned active preserves Pinned.</Criterion>
+        </AcceptanceCriteria>
+        <Verification>
+          <Command>node node_modules/vitest/vitest.mjs run tests/renderer/components/sideBar</Command>
+          <Command>node node_modules/vitest/vitest.mjs run tests/renderer/ipc/runtime-prefs.test.ts tests/renderer/ipc/runtime-recent.test.ts tests/renderer/store/pinned.test.js</Command>
+          <Command>npx playwright test tests/e2e/sidebar-tree-redesign.spec.ts --project=chromium --project=webkit-tree</Command>
+        </Verification>
+      </T-030>
+      <T-040>
+        <Title>Move Open documents to the window shell and route it through View and editor overflow</Title>
+        <DependsOn>T-010</DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>Register View open-documents for the originating editor window, including with zero documents and hidden sidebar or strip. Keep the list mounted across the last document transition to Welcome.</Criterion>
+          <Criterion>Use intrinsic strip width before reserving space for the overflow control. Preserve equal-fit, keyboard routes, editor order, dirty close, Save all, cancellation and focus fallback.</Criterion>
+          <Criterion>Remove the stacked Opened files surface only after the replacement provides its document actions. Then prove the Files tree retains its scroll position and fixed-point hit path through unrelated actions.</Criterion>
+        </AcceptanceCriteria>
+        <Verification>
+          <Command>node node_modules/vitest/vitest.mjs run tests/renderer/contextMenu/pin-menus.test.js tests/renderer/commands/menu-consistency.test.js tests/renderer/components/tabs-scroll.test.js</Command>
+          <Command>npx playwright test tests/e2e/tab-switch-scroll.spec.ts tests/e2e/compact-windows-fit.spec.ts --project=chromium</Command>
+        </Verification>
+      </T-040>
+      <T-050>
+        <Title>Route context menus and editor-tab drops through captured pin intent</Title>
+        <DependsOn>T-020, T-030, T-040</DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>Keep document-tab and tree-file command IDs, routing and required counts. Place pin first for document tabs, remove tree-file pin and keep keyboard action parity through Open documents.</Criterion>
+          <Criterion>Reject stale, foreign and ineligible drags. A successful drop commits only the pin, without moving any tab, changing the selected pane or writing history. Preserve each existing drag route and verify zero IPC on hover.</Criterion>
+        </AcceptanceCriteria>
+        <Verification>
+          <Command>node node_modules/vitest/vitest.mjs run tests/renderer/contextMenu/pin-menus.test.js tests/renderer/commands/menu-consistency.test.js tests/renderer/components/tabs-scroll.test.js</Command>
+          <Command>npx playwright test tests/e2e/sidebar-tree-redesign.spec.ts --project=chromium --project=webkit-tree</Command>
+        </Verification>
+      </T-050>
+      <T-060>
+        <Title>Verify the complete candidate and synchronize durable evidence</Title>
+        <DependsOn>T-050</DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>Collect per-action geometry, listener and IPC counts, accessibility and focus evidence at minimum and normal sizes. Verify platform routing and dialogs on macOS and Windows, plus supported Linux chrome.</Criterion>
+          <Criterion>Record evidence against all seven approved acceptance criteria and keep the graph, verification entries and changed module contracts synchronized. Integrate only the exact candidate that passed required checks.</Criterion>
+        </AcceptanceCriteria>
+        <Verification>
+          <Command>npm run build</Command>
+          <Command>npx playwright test tests/e2e/sidebar-tree-redesign.spec.ts --project=chromium --project=webkit-tree</Command>
+        </Verification>
+      </T-060>
+    </ImplementationPlan>
+  </C-SIDEBAR-FILES-RECENTS>
+</GraceChangePlan>

@@ -22,9 +22,15 @@
 //     M-013-A contract stays untouched.
 
 import { ipcInvoke } from '../contract'
+import type { PinIntent } from '../contract'
 import { invoke as rawInvoke } from '@tauri-apps/api/core'
 
 export const ipcPrefs = {
+  mutatePin(intent: PinIntent): Promise<boolean> {
+    return ipcInvoke('mt::prefs::mutate_pin', { intent })
+  },
+
+
   /** Read a single pref. Returns null if key is absent. */
   async get<T = unknown>(key: string): Promise<T | null> {
     const v = await ipcInvoke('mt::prefs::get', { key })

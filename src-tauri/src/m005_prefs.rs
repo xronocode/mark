@@ -30,6 +30,7 @@
 //   STATUS:  Phase-B3 step-1 lite shipped.
 //
 // CHANGE_SUMMARY:
+//   - 2026-12-03 C-SIDEBAR-FILES-RECENTS T-020: atomic grouped read/modify/save and path-keyed pin intent with post-commit invalidation.
 //   - 2026-04-29 B3-step-1: lite store + workspace-set + corrupt-fallback.
 //   - 2026-10-15 C-41 T-001: remove the M-025.3
 //     override_unimplemented_follow_system_theme boot override — the
@@ -488,6 +489,46 @@ impl PrefsState {
         Ok(())
     }
 
+    /// Hold the preference lock across a logical edit of related keys.
+    /// The result becomes observable only once the entire edit is saved.
+    pub(crate) fn update_many<T>(
+        &self,
+        edit: impl FnOnce(&Map<String, Value>) -> (Vec<PrefsEntry>, T),
+    ) -> std::io::Result<T> {
+        self.update_many_with_save(edit, PrefsStore::save)
+    }
+
+    fn update_many_with_save<T>(
+        &self,
+        edit: impl FnOnce(&Map<String, Value>) -> (Vec<PrefsEntry>, T),
+        save: impl FnOnce(&PrefsStore) -> std::io::Result<()>,
+    ) -> std::io::Result<T> {
+        let mut guard = self.inner.lock().expect("PrefsState mutex poisoned");
+        let (entries, result) = edit(&guard.data);
+        if entries.is_empty() {
+            return Ok(result);
+        }
+        let batch_size = entries.len();
+        let previous = Self::capture_pre_call_values(&mut guard, entries.iter());
+        for entry in entries {
+            guard.set(entry.key, entry.value);
+        }
+        if let Err(error) = save(&guard) {
+            Self::rollback_captured_values(&mut guard, previous, format!("batch={batch_size}"), &error);
+            return Err(error);
+        }
+        Ok(result)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn update_many_with_rename<T>(
+        &self,
+        edit: impl FnOnce(&Map<String, Value>) -> (Vec<PrefsEntry>, T),
+        rename: &dyn Fn(&Path, &Path) -> std::io::Result<()>,
+    ) -> std::io::Result<T> {
+        self.update_many_with_save(edit, |store| store.save_with_rename(rename))
+    }
+
     /// C-SESSION-DURABILITY: the read-batch mirror of set_many — ONE
     /// mutex acquisition answering every requested key (absent keys as
     /// Value::Null, preserving the mt_prefs_get null-for-absent facade
@@ -631,6 +672,84 @@ pub fn replace_prefs_from_snapshot(
 }
 
 // ─── Tauri commands ─────────────────────────────────────────────────
+
+// START_BLOCK_PIN_INTENT
+const KEY_PINNED_FILES: &str = "pinnedFiles";
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PinPosition {
+    Before,
+    After,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum PinIntent {
+    Set { path: String, pinned: bool },
+    Move { path: String, destination: String, position: PinPosition },
+}
+
+fn pin_edit(
+    intent: PinIntent,
+) -> impl FnOnce(&Map<String, Value>) -> (Vec<PrefsEntry>, bool) {
+    move |data| {
+        let mut seen = std::collections::HashSet::new();
+        let mut paths: Vec<String> = data.get(KEY_PINNED_FILES)
+            .and_then(Value::as_array)
+            .into_iter().flatten()
+            .filter_map(Value::as_str)
+            .filter(|path| !path.is_empty() && !path.contains('\0') && seen.insert(*path))
+            .map(str::to_owned)
+            .collect();
+        let previous = paths.clone();
+        match intent {
+            PinIntent::Set { path, pinned } => {
+                if pinned {
+                    if path.is_empty() || path.contains('\0') || paths.contains(&path) {
+                        return (Vec::new(), false);
+                    }
+                    paths.push(path);
+                } else {
+                    paths.retain(|entry| entry != &path);
+                }
+            }
+            PinIntent::Move { path, destination, position } => {
+                if path == destination || !paths.contains(&destination) {
+                    return (Vec::new(), false);
+                }
+                let Some(source) = paths.iter().position(|entry| entry == &path) else {
+                    return (Vec::new(), false);
+                };
+                let item = paths.remove(source);
+                let target = paths.iter().position(|entry| entry == &destination)
+                    .expect("validated pin destination");
+                paths.insert(target + usize::from(matches!(position, PinPosition::After)), item);
+            }
+        }
+        if paths == previous {
+            return (Vec::new(), false);
+        }
+        (vec![PrefsEntry { key: KEY_PINNED_FILES.to_string(), value: serde_json::json!(paths) }], true)
+    }
+}
+
+/// Apply one idempotent pin operation to the latest persisted order.
+#[tauri::command]
+pub async fn mt_prefs_mutate_pin(
+    intent: PinIntent,
+    app: tauri::AppHandle,
+    prefs: State<'_, PrefsState>,
+) -> Result<bool, String> {
+    let changed = prefs.update_many(pin_edit(intent)).map_err(|error| error.to_string())?;
+    if changed {
+        if let Err(error) = app.emit("mt::pins::changed", ()) {
+            safe_eprintln!("[Prefs][pins][BLOCK_EMIT_FAILED err={error}]");
+        }
+    }
+    Ok(changed)
+}
+// END_BLOCK_PIN_INTENT
 
 /// Read a single pref by key.
 #[tauri::command]
@@ -796,6 +915,48 @@ mod tests {
     use super::*;
     use serde_json::json;
     use tempfile::TempDir;
+
+    #[test]
+    fn pin_intent_is_idempotent_and_reorders_against_committed_paths() {
+        let dir = TempDir::new().unwrap();
+        let file = dir.path().join("preferences.json");
+        let prefs = PrefsState::from_path(file.clone());
+        for path in ["/a.md", "/b.md", "/c.md"] {
+            assert!(prefs.update_many(pin_edit(PinIntent::Set { path: path.into(), pinned: true })).unwrap());
+        }
+        assert!(!prefs.update_many(pin_edit(PinIntent::Set { path: "/a.md".into(), pinned: true })).unwrap());
+        std::thread::scope(|scope| {
+            let add = scope.spawn(|| prefs.update_many(pin_edit(PinIntent::Set {
+                path: "/concurrent.md".into(), pinned: true,
+            })));
+            let reorder = scope.spawn(|| prefs.update_many(pin_edit(PinIntent::Move {
+                path: "/a.md".into(), destination: "/c.md".into(), position: PinPosition::After,
+            })));
+            assert!(add.join().unwrap().unwrap());
+            assert!(reorder.join().unwrap().unwrap());
+        });
+        assert!(prefs.update_many(pin_edit(PinIntent::Set { path: "/c.md".into(), pinned: false })).unwrap());
+        assert!(!prefs.update_many(pin_edit(PinIntent::Move {
+            path: "/b.md".into(), destination: "/c.md".into(), position: PinPosition::Before
+        })).unwrap());
+        assert_eq!(PrefsState::from_path(file).get(KEY_PINNED_FILES),
+            Some(json!(["/b.md", "/a.md", "/concurrent.md"])));
+    }
+
+    #[test]
+    fn pin_failed_write_keeps_the_committed_order_for_the_next_writer() {
+        let dir = TempDir::new().unwrap();
+        let file = dir.path().join("preferences.json");
+        let prefs = PrefsState::from_path(file.clone());
+        prefs.set(KEY_PINNED_FILES.into(), json!(["/a.md", "/b.md"])).unwrap();
+        let fail_rename = |_: &Path, _: &Path| Err(std::io::Error::other("injected pin write failure"));
+        assert!(prefs.update_many_with_rename(pin_edit(PinIntent::Move {
+            path: "/a.md".into(), destination: "/b.md".into(), position: PinPosition::After
+        }), &fail_rename).is_err());
+        assert!(prefs.update_many(pin_edit(PinIntent::Set { path: "/new.md".into(), pinned: true })).unwrap());
+        assert_eq!(PrefsState::from_path(file).get(KEY_PINNED_FILES),
+            Some(json!(["/a.md", "/b.md", "/new.md"])));
+    }
 
     #[test]
     fn first_launch_returns_empty_store() {

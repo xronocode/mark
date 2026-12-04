@@ -1552,6 +1552,7 @@
         <Command>cargo test --manifest-path src-tauri/Cargo.toml m005_prefs</Command>
       </Commands>
       <Scenarios>
+        <Scenario>C-SIDEBAR-FILES-RECENTS T-020: a stale pin destination is a no-op, concurrent additions survive, and an injected save failure cannot change committed order or influence the next writer.</Scenario>
         <Scenario>C-PREFS-TRUTH (2026-11-21): the hydration repair matrix — a stored "autoSave": "false" string repairs to the schema default (true, C-AUTOSAVE-DEFAULT-ON parity) with exactly one [PREFERENCES][BLOCK_PREFERENCES_REPAIR] marker naming key/raw/reason, autoSaveDelay 0/10001 and a non-number each repair to 5000 with one marker (reason min/max/type), a fully valid profile loads with zero repairs and zero markers, the legacy codeFontSize '14px' string (the C-49 consumer contract) passes through unvalidated and unmarked, unknown keys and the session-only experimental keys keep the pass-through, and the corrected store values are what the autosave gate (store/editor.js autoSave/autoSaveDelay) and the General-tab seconds presentation read. Repair is in-memory only — the preferences file is never rewritten and the Rust store keeps its loose-typed load_from. Evidence: tests/renderer/store/preferences-load-repair.test.js and the schema/factory consistency pin in tests/renderer/store/preference-defaults.test.js (schema autoSave/autoSaveDelay defaults equal preferenceDefaults()). Focused command: node node_modules/vitest/vitest.mjs run tests/renderer/store/preferences-load-repair.test.js tests/renderer/store/preference-defaults.test.js --maxWorkers=2. No cargo filter: validation is the renderer's job.</Scenario>
         <Scenario>T-003: session-restore and editor-session-coldstart units prove named-path format records, text exclusion, frozen offers and legacy/invalid records. Internal format records are not user-reset settings.</Scenario>
         <Scenario>scenario-5 (C-PUBLIC-REPOSITORY-HYGIENE): the complete retained legacy fixture corpus has six valid JSON examples, synthetic home paths and an exact SHA-256/size manifest; captured profiles and browser runtime files are absent. Exact obsolete QA, handoff and generated showcase paths stay absent and ignored, while authored work and release screenshot evidence stay present. Checkout attributes pin the seven hashed example/manifest files to LF, and verification uses portable path separators and manifest line delimiters on Windows.</Scenario>
@@ -2393,6 +2394,7 @@
       <Command>npx --no-install vitest run tests/renderer/util/split-commands.test.js tests/renderer/commands/index.test.js</Command>
       </Commands>
       <Scenarios>
+        <Scenario>C-SIDEBAR-FILES-RECENTS T-050: sidebar and document-tab menus resolve built-in glyphs from opt-in public IDs and finite pin or lock state. Roles, separators and legacy text-only callers use their existing native paths.</Scenario>
         <scenario-metadata-t002-vm009>T-002: palette and native/bus format paths retain canonical text and dirty state; Unicode BOM variants are explicit, unavailable choices explain refusal, mixed source has no implied LF selection, and composition blocks before delay/palette/dispatch.</scenario-metadata-t002-vm009>
         <Scenario>
           scenario-1: All 128 menu items have explicit command-id and dispatch
@@ -3348,6 +3350,11 @@
     <V-M-011>
       <Priority>critical</Priority>
       <Commands>
+        <Command>node node_modules/vitest/vitest.mjs run tests/renderer/store/preferences-write-truth.test.js tests/renderer/components/titleBar-popover.test.js tests/renderer/contextMenu/pin-menus.test.js</Command>
+        <Command>node node_modules/@playwright/test/cli.js test tests/e2e/compact-windows-fit.spec.ts tests/e2e/recently-closed.spec.ts --project=chromium --project=webkit-tab-strip</Command>
+        <Command>node node_modules/vitest/vitest.mjs run tests/renderer/util/editor-tab-visibility.test.js tests/renderer/util/editor-tab-order.test.js --coverage.enabled --coverage.include=src/renderer/src/util/editorTabVisibility.js --coverage.include=src/renderer/src/util/editorTabOrder.js --coverage.thresholds.perFile --coverage.thresholds.statements=100 --coverage.thresholds.lines=100 --coverage.thresholds.functions=100 --coverage.thresholds.branches=100</Command>
+        <Command>node node_modules/vitest/vitest.mjs run tests/renderer/components/sideBar tests/renderer/i18n/locale-keys.test.js</Command>
+        <Command>npx playwright test tests/e2e/sidebar-tree-redesign.spec.ts --project=chromium --project=webkit-tree</Command>
         <Command>npx --no-install vitest run tests/renderer/components/editor-export-images.test.js tests/renderer/store/export-docx-dispatch.test.js tests/renderer/store/export-defaults-dispatch.test.js tests/renderer/i18n/locale-keys.test.js</Command>
         <Command>npx --no-install playwright test --project=chromium tests/e2e/export-document-pin.spec.ts tests/e2e/export-html-images.spec.ts tests/e2e/export-office.spec.ts</Command>
         <Command>node node_modules/vitest/vitest.mjs run tests/renderer/prefComponents/tabsBar.test.js tests/renderer/pages/common/sheet.test.js</Command>
@@ -3563,6 +3570,10 @@
         <Command>npx --no-install playwright test --project=chromium tests/e2e/unsaved-dialog-theme.spec.ts</Command>
       </Commands>
       <Scenarios>
+        <Scenario>C-SIDEBAR-FILES-RECENTS T-030 through T-050: browser coverage exercises stable dated history targets, pane visibility and focus, open documents at overflow and hidden strip, and exclusive pin drops without hover IPC.</Scenario>
+        <Scenario>C-SIDEBAR-FILES-RECENTS: a late modify or stale stat cannot make a deleted open document pinnable. A fresh stat can restore availability. A failed pin intent cannot retry after the captured path changes away and back.</Scenario>
+        <Scenario>C-EDITOR-TAB-STRIP-DEFAULT AC-04: a committed visibility write reconciles the authoritative value when a prior read raced the acknowledgement and the native event was missed.</Scenario>
+        <Scenario>C-SIDEBAR-FILES-RECENTS T-010: Files is initially selected. The fixed tablist fits at compact width, supports roving focus with wrap, Home and End, and keeps empty panels reachable. Mounted panes preserve tree state through selection changes. Hidden data panes do no history reads or missing-path checks and ignore legacy collapse preferences.</Scenario>
         <Scenario>
           C-COMPACT-WINDOWS-FIT: at the fixed 640x620 Settings window the
           overflow walker covers .pref-toolbar and .pref-toolbar * beside
@@ -8894,6 +8905,7 @@
         </Command>
       </Commands>
       <Scenarios>
+        <Scenario>C-SIDEBAR-FILES-RECENTS T-020: typed pin intents and dated history receipt operations round-trip through the native invoke names and preserve existing path-list calls.</Scenario>
         <scenario-metadata-t002-vm013a>T-002: DocumentFormat is exported, complete and readonly; both correlated write DTOs require it and negative type cases enforce unsupported final-newline policy/missing field rejection.</scenario-metadata-t002-vm013a>
         <Scenario>C-SAVE-CLOSE-DATA-SAFETY: types.ts includes SaveTargetRequest/Reply and DocumentWriteRequest/Reply plus the two document command mappings; generated fixture and M-001 registration stay synchronized. Evidence: document-snapshot.test.js, document-operations.test.js, document-save-surfaces.test.js, ipc/document-save.test.ts, the owned editor/bootstrap/workspace tests, Rust m001_save_close/m001_validate tests and perf/save-close-safety.spec.ts. Native IME and on-disk acceptance are recorded separately; no renderer double claims native verification.</Scenario>
         <Scenario>
@@ -10654,6 +10666,7 @@
         <Command>cargo test --manifest-path src-tauri/Cargo.toml recent</Command>
       </Commands>
       <Scenarios>
+        <Scenario>C-SIDEBAR-FILES-RECENTS T-020: unchanged head skips a save, dated reads survive restart, removal receipts preserve promotion time, and Clear invalidates outstanding Undo.</Scenario>
         <scenario-bookmark-durability-v-m-017>C-BOOKMARK-PERSISTENCE-DURABILITY: recent-add retains its existing behavior when bookmark persistence fails and emits the queued guidance instead of suppressing the failure.</scenario-bookmark-durability-v-m-017>
         <Scenario>scenario-1: Add 20 paths; list returns last 12 deduplicated.</Scenario>
         <Scenario>scenario-2: macOS: NSDocumentController.noteNewRecentDocumentURL invoked.</Scenario>
@@ -13236,11 +13249,13 @@
       <Commands>
         <Command>npx vitest run tests/renderer/components/chrome-icons.test.js tests/renderer/components/chrome-icon-swap.test.js tests/renderer/chrome/chrome-icons-static.test.js</Command>
         <Command>npx playwright test tests/e2e/chrome-native-theme.spec.ts --project=chromium --project=webkit</Command>
+        <Command>npx playwright test tests/e2e/sidebar-tree-redesign.spec.ts --project=chromium --project=webkit-tree -g "sidebar tabs activate"</Command>
       </Commands>
       <Scenarios>
         <Scenario>scenario-1 (C-40 T-002): the drawn chrome icon set (16 px grid, 1.4 stroke, round caps) — every descriptor renders an svg with currentColor and unknown names render nothing; the title bar draws its icons from this module.</Scenario>
         <Scenario>scenario-2 (C-38 T-006 N4 d): the set covers the whole chrome on the single 0 0 16 16 grid — the full glyph inventory, the 1.4 stroke with round caps on every stroked path, no colour literals (currentColor only), the svg.chrome-icon class, the fill/cap rendering overrides and the chromeIconMarkup string twin for the notification service; the swapped components (tree, treeFolder, treeOpenedTab, tabs, find bar, notifications) render the right glyph with aria/click targets preserved; the static scan keeps every sprite / assets-icons / #icon- reference out of components, prefComponents and pages; e2e asserts every svg in the chrome containers is a chrome-icon at stroke 1.4.</Scenario>
               <Scenario>scenario-mode-glyphs (C-TITLEBAR-MODE-CHIPS): the six mode-* descriptors (standard, split, source, diff, typewriter, focus) exist on the 0 0 16 16 grid with the shared 1.4 stroke and round caps, keep distinct path data, and render only the focus centre dot as fill.</Scenario>
+        <Scenario>C-SIDEBAR-FILES-RECENTS T-010: the Recent and Pinned tabs render the approved history path and filled pin body with its original rotation.</Scenario>
 </Scenarios>
       <Markers/>
     </V-M-057>

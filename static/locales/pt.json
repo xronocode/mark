@@ -146,7 +146,16 @@
     "alignCenter": "Alinhar ao Centro",
     "alignRight": "Alinhar à Direita"
   },
+  "openDocuments": {
+    "empty": "Nenhum documento aberto",
+    "untitled": "Documento sem título",
+    "unsaved": "Alterações não salvas",
+    "closeDocument": "Fechar {name}",
+    "saveAll": "Salvar Todos",
+    "closeAll": "Fechar Todos"
+  },
   "titleBar": {
+    "applicationMenu": "Menu do aplicativo",
     "popover": {
       "rename": "Renomear…",
       "words": "palavras",
@@ -545,6 +554,7 @@
         "title": "Janela e painéis",
         "titleBarStyle": "Barra de título da janela",
         "titleBarStyleNative": "Sistema",
+        "showEditorTabs": "Mostrar abas do editor",
         "statusBarHelp": "Linhas, palavras, caracteres e tempo de leitura na parte inferior da janela (também em Visualizar › Barra de status).",
         "titleBarStyleCustom": "Personalizada",
         "statusBar": "Mostrar a barra de status",
@@ -706,6 +716,7 @@
         "autoPairQuote": "Fechar aspas automaticamente",
         "textDirection": "Direção do texto",
         "imagePreferRelativeDirectory": "Salvar imagens junto ao documento",
+        "tabBarVisibility": "Mostrar abas do editor",
         "statusBarVisibility": "Mostrar a barra de status (linhas, palavras, caracteres, tempo de leitura)",
         "language": "Idioma do aplicativo",
         "codeFontSize": "Tamanho do texto do código",
@@ -778,6 +789,9 @@
     "addToDictionary": "Adicionar ao Dicionário",
     "cut": "Cortar",
     "tabs": {
+      "pinUnavailableUntitled": "Fixar arquivo (salve o documento primeiro)",
+      "pinUnavailableFormat": "Fixar arquivo (somente Markdown)",
+      "pinUnavailableMissing": "Fixar arquivo (arquivo não encontrado)",
       "showInFolder": "Mostrar na pasta",
       "close": "Fechar",
       "rename": "Renomear",
@@ -1039,6 +1053,7 @@
       "help": "Ajuda"
     },
     "view": {
+      "openDocuments": "Documentos abertos",
       "focus": "Modo Foco",
       "toggleSidebar": "Alternar Barra Lateral",
       "reloadWindow": "Recarregar Janela",
@@ -1762,6 +1777,29 @@
     "heading4": "Cabeçalho 4"
   },
   "sideBar": {
+    "panes": {
+      "label": "Barra lateral",
+      "noPinned": "Arraste uma aba Markdown salva para cá ou escolha “{action}” no menu da aba.",
+      "noPinnedHidden": "Abra as informações de um arquivo Markdown salvo e escolha “{action}”.",
+      "noPinnedTitle": "Nenhum arquivo fixado",
+      "historyEmpty": "O histórico está vazio",
+      "historyEmptyHint": "Os arquivos abertos ou salvos aparecem aqui.",
+      "historyDates": "A data indica quando o arquivo foi adicionado ou movido para o início do histórico pela última vez.",
+      "today": "Hoje",
+      "yesterday": "Ontem",
+      "unknownDate": "Data desconhecida",
+      "removeHistory": "Remover do histórico · {name}",
+      "rowActions": "Ações · {name}",
+      "moveUp": "Mover para cima",
+      "moveDown": "Mover para baixo",
+      "fileMissing": "Arquivo não encontrado",
+      "historyReadFailed": "Não foi possível carregar os arquivos recentes.",
+      "historyWriteFailed": "Não foi possível atualizar os arquivos recentes.",
+      "retry": "Tentar novamente",
+      "fileUnavailable": "Não foi possível verificar a disponibilidade do arquivo.",
+      "pinDropCue": "Solte para fixar",
+      "showRecentTab": "Mostrar aba Recentes"
+    },
     "tree": {
       "closeAll": "Fechar Todos",
       "openFolder": "Abrir Pasta",
@@ -1799,8 +1837,11 @@
       "toc": "Índice"
     },
     "pinned": {
+      "retryWrite": "Tentar novamente",
+      "dropAdded": "Arquivo fixado",
+      "dropAlreadyPinned": "O arquivo já está fixado",
       "writeFailedTitle": "Pin não salvo",
-      "writeFailedBody": "Não foi possível salvar a lista de pins — a alteração permanece nesta janela e será tentada novamente na próxima ação de pin."
+      "writeFailedBody": "A última alteração não foi salva. Tente novamente."
     }
   },
   "rollback": {

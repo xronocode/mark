@@ -12,7 +12,7 @@
 //          model (dot-entry parity with the Rust walk), recent-folders
 //          persistence, sidebar context-menu bus handlers, create/rename.
 //   DEPENDS: stores/editor (tabs, FORCE_CLOSE_TAB, APPLY_SAVE_OUTCOME),
-//          stores/layout, stores/pinned, ipc/runtime (watch/fs/prefs),
+//          stores/layout, ipc/runtime (watch/fs/prefs),
 //          services/notification, i18n, util/fileSystem, store/treeCtrl.
 //   LINKS: .grace/graph/features.xml M-036; .grace/verification/features.xml
 //          V-M-036; .grace/changes/archive/C-MULTI-SOURCE-WORKSPACE;
@@ -78,7 +78,6 @@ import { i18n } from '../i18n'
 import { getFileStateFromData } from './help'
 import { useLayoutStore } from './layout'
 import { useEditorStore } from './editor'
-import { usePinnedStore } from './pinned'
 import { ipcWatch, ipcFs, ipcPrefs } from '../ipc/runtime'
 
 // C-51 notes:
@@ -87,8 +86,6 @@ import { ipcWatch, ipcFs, ipcPrefs } from '../ipc/runtime'
 //     as the initial Rust walk — so both event paths agree; the
 //     Markdown-only display rule lives in store/treeFilter.js at the
 //     render level (treeShowAllFiles preference restores everything).
-//   - 2026-10-16 C-51 T-002: SIDEBAR::pin-file bus handler toggles the
-//     active tree file in the persisted Pinned list (store/pinned).
 
 // C-52 notes:
 //   - 2026-10-16 C-52 T-001: OPEN_FOLDER_AS_WORKSPACE opens a folder as
@@ -397,11 +394,11 @@ export const useProjectStore = defineStore('project', {
         })
       }
 
-      // Layout: ensure sidebar shows Files when first root is opened.
+      // Adding a root explicitly reveals Files in this window.
+      layoutStore.sideBarPane = 'files'
       const layout = {
         rightColumn: 'files',
-        showSideBar: true,
-        showTabBar: true
+        showSideBar: true
       }
       layoutStore.SET_LAYOUT(layout)
       layoutStore.DISPATCH_LAYOUT_MENU_ITEMS()
@@ -890,13 +887,6 @@ export const useProjectStore = defineStore('project', {
       bus.on('SIDEBAR::show-in-folder', () => {
         const { pathname } = this.activeItem
         window.electron.shell.showItemInFolder(pathname)
-      })
-      // C-51 T-002: Pin/Unpin from the tree file context menu — toggles
-      // the active file in the persisted Pinned sidebar list.
-      bus.on('SIDEBAR::pin-file', () => {
-        const { pathname } = this.activeItem
-        if (!pathname) return
-        usePinnedStore().TOGGLE_PIN(pathname)
       })
       bus.on('SIDEBAR::new', (type) => {
         const { pathname, isDirectory } = this.activeItem
