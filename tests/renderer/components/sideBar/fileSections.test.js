@@ -615,6 +615,38 @@ describe('components/sideBar/fileSections.vue', () => {
     expect(invoke.mock.calls.filter(([command]) => command === 'mt_prefs_mutate_pin')).toHaveLength(0)
   })
 
+  it('lets Tab leave pinned actions and keeps focus on an outside dismissal', async () => {
+    await mountSections('pinned')
+    const panel = pane('pinned')
+    const trigger = row('/tmp/pin-b.md', 'pinned').get('.section-row-actions')
+    const outside = row('/tmp/pin-a.md', 'pinned').get('.section-open')
+    await trigger.trigger('click')
+    const menu = panel.get('[role="menu"]')
+    const [up, , unpin] = menu.findAll('button')
+    expect(document.activeElement).toBe(up.element)
+
+    await menu.trigger('keydown', { key: 'End' })
+    expect(document.activeElement).toBe(unpin.element)
+    const unrelatedKey = new KeyboardEvent('keydown', { key: 'q', bubbles: true, cancelable: true })
+    unpin.element.dispatchEvent(unrelatedKey)
+    expect(unrelatedKey.defaultPrevented).toBe(false)
+    expect(document.activeElement).toBe(unpin.element)
+
+    const tabKey = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+    unpin.element.dispatchEvent(tabKey)
+    await flushPromises()
+    expect(tabKey.defaultPrevented).toBe(false)
+    expect(panel.find('[role="menu"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(trigger.element)
+
+    await trigger.trigger('click')
+    outside.element.focus()
+    await outside.trigger('pointerdown')
+    expect(panel.find('[role="menu"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(outside.element)
+    expect(invoke.mock.calls.filter(([command]) => command === 'mt_prefs_mutate_pin')).toHaveLength(0)
+  })
+
   it('retries a refused pin write against the committed order', async () => {
     await mountSections('pinned')
     failPinWrite = true
