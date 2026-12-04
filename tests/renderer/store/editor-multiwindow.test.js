@@ -128,6 +128,33 @@ describe('Save As document ownership', () => {
 })
 
 describe('App Quit preparation', () => {
+  it('keeps the native window editable if the application Quit request rejects', async () => {
+    setActivePinia(setupTestPinia())
+    const { useEditorStore } = await import('@/store/editor')
+    const { invoke } = await import('@tauri-apps/api/core')
+    const editor = useEditorStore()
+    editor.nativeSessionRole = 'primary'
+    editor.tabs = [{ id: 'local', documentToken: 'draft', markdown: '# keep this draft', locked: false, isSaved: false }]
+    const report = vi.spyOn(editor, '_notifyDocumentOperation').mockImplementation(() => {})
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const error = new Error('native Quit was unavailable')
+    vi.mocked(invoke).mockRejectedValueOnce(error)
+    try {
+      await editor.QUIT_APP()
+
+      expect(invoke).toHaveBeenCalledWith('mt_app_quit')
+      expect(report).toHaveBeenCalledWith(
+        { status: 'failed', reason: 'operation-failed' },
+        { kind: 'quit', owners: [{ id: 'local', documentToken: 'draft' }] }
+      )
+      expect(editor.documentWindowClosing).toBe(false)
+      expect(editor.tabs[0]).toMatchObject({ markdown: '# keep this draft', locked: false, isSaved: false })
+    } finally {
+      report.mockRestore()
+      warning.mockRestore()
+    }
+  })
+
   it('reports Discard to the Quit coordinator without writing the draft', async () => {
     const { owner, tab, deps, operations } = saveFixture()
     const commit = vi.fn()
@@ -237,5 +264,54 @@ describe('App Quit preparation', () => {
     expect(commit).toHaveBeenCalledTimes(1)
     expect(tab.markdown).toBe('# keep draft until the final app commit')
     expect(tab.isSaved).toBe(false)
+  })
+})
+
+describe('Native editor session recovery', () => {
+  it('offers the native paths on a primary launch with automatic restore disabled', async () => {
+    setActivePinia(setupTestPinia())
+    const { useEditorStore } = await import('@/store/editor')
+    const { usePreferencesStore } = await import('@/store/preferences')
+    const { invoke } = await import('@tauri-apps/api/core')
+    const editor = useEditorStore()
+    editor.nativeSessionRole = 'primary'
+    usePreferencesStore().restoreSessionOnLaunch = false
+    editor.START_SESSION_AUTOSAVE = vi.fn()
+    const tabs = ['/workspace/primary.md', '/workspace/secondary.md']
+    vi.mocked(invoke).mockResolvedValueOnce(tabs)
+
+    await editor.BOOT_SESSION({ restore: true })
+
+    expect(invoke).toHaveBeenCalledWith('mt_editor_restore_offer')
+    expect(invoke).not.toHaveBeenCalledWith('mt_restore_editor_profile')
+    expect(editor.coldStartSession).toEqual({ tabs })
+    expect(editor.tabs).toEqual([])
+    expect(editor.START_SESSION_AUTOSAVE).toHaveBeenCalledOnce()
+  })
+
+  it('keeps Last session available for a retry after native restore fails', async () => {
+    setActivePinia(setupTestPinia())
+    const { useEditorStore } = await import('@/store/editor')
+    const { invoke } = await import('@tauri-apps/api/core')
+    const editor = useEditorStore()
+    editor.nativeSessionRole = 'primary'
+    const offer = { tabs: ['/workspace/primary.md', '/workspace/secondary.md'] }
+    editor.coldStartSession = offer
+    const error = new Error('native session storage was temporarily unavailable')
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.mocked(invoke).mockRejectedValueOnce(error)
+    try {
+      await expect(editor.RESTORE_SESSION()).resolves.toEqual({ folders: 0, tabs: 0, skipped: 0 })
+      expect(editor.coldStartSession).toEqual(offer)
+      expect(warning).toHaveBeenCalledWith('[EditorStore][bootSession][BLOCK_NATIVE_RESTORE_FAILED]', error)
+
+      const restored = { folders: 0, tabs: 2, skipped: 0 }
+      vi.mocked(invoke).mockResolvedValueOnce(restored)
+      await expect(editor.RESTORE_SESSION()).resolves.toEqual(restored)
+      expect(invoke).toHaveBeenLastCalledWith('mt_restore_editor_profile')
+      expect(editor.coldStartSession).toBeNull()
+    } finally {
+      warning.mockRestore()
+    }
   })
 })
