@@ -2642,6 +2642,7 @@
 <SummaryDelta>C-FIX-024-SAVE-ECHO-SUPPRESSION (2026-11-30): util/documentFormat.js gains the serializedSavedText export — the renderer mirror of the m014 encode_document write view (EOL normalization plus the final-newline policy, sourced from the saved snapshot's policy with a load-verified fallback; null for mixed EOL where the backend refuses to write) — which APPLY_FILE_CHANGE's save-echo classification compares the disk probe against, so line-ending and final-newline conversions can neither disguise Mark's own autosave echo nor swallow a real external edit.</SummaryDelta>
 <SummaryDelta>C-EDITOR-A11Y-CSS: every remaining all:unset Settings-window control carries the C-SETTINGS-KEYBOARD-FOCUS canon outline — 2px solid var(--prefAccent), 1px offset, :focus-visible only — beside its own chrome (the row push button, the numeric stepper buttons, the Appearance family tiles, the dictionary remove button, the image-folder buttons, the Reset confirm buttons, the Custom CSS sheet buttons, the keybindings sheet buttons; selected/active state keeps its box-shadow ring and fills, pointer activation stays outline-free), and the two body-teleported imperative dialogs (unsaved-close, workspace mode) render in the chrome system font via font-family: var(--chromeFontFamily) on their own box selectors; a source-walk inventory guard keeps the all:unset/:focus-visible pairing from regressing.</SummaryDelta>
 <SummaryDelta>C-PRINT-LIFECYCLE-TESTS: the docx export branch proves its observable lifecycle at component level in editor-print-clearup.test.js – exactly one store EXPORT dispatch carries the post-embed HTML beside pageOptions and the additive exportPin, one Word-filtered save dialog, one conversion, one binary write, and the print container is never engaged (renderMarkdown and clearup both zero); the render-stage failure leg surfaces the editor.export.failed notice through editor.vue's own catch with zero dispatches, and the conversion-failure handoff reaches the store's catch through exactly one dispatch with no duplicate editor.vue-level notice. The C-61-delivered e2e print net (print-export.spec.ts) carries its paired START_BLOCK_PRINT_EXPORT_LIFECYCLE/END_BLOCK_PRINT_EXPORT_LIFECYCLE semantic block and the zero-disk-write companion: the print pin's invoke-order filter now also covers mt_fs_write/mt_fs_write_binary while still expecting exactly ['mt_print_webview'], and V-M-052's playwright command re-aims at --project=chromium (the dangling --project=webkit selector dropped; V-M-057's identical selector stays the recorded lane-wide follow-up).</SummaryDelta>
+      <SummaryDelta>Tab-switch render cost (2026-11-23): editor.vue holds the Muya instance in a shallowRef — the deep ref handed the engine a reactive Proxy as this, so every editor.value call ran through Proxy traps (a tab switch renders the whole document through them). No template, computed or watch source reads the engine's internals; behavior is unchanged, the same measure as sourceCode.vue's CodeMirror instance.</SummaryDelta>
       <SummaryDelta>C-EXPORT-DOCUMENT-PIN: export pins one immutable document identity per run — captureExportPin freezes owner/revision/pathname/documentDir/default-name pieces plus a baseline SHA-256 at handleExport entry, before the first consent card; verifyExportPin guards every await that can observe a document change in all four branches (identity pinned before the single pdf/print render and verified before mt_export_pdf/mt_print_webview, neither consent gate run — the stricter refusal inside their narrower windows is the accepted trade-off); the embed directory and the consent card copy re-source per export from the pin; the store re-verifies owner + revision + pathname (rename window closed) plus the on-disk HASH-OVER-BYTES digest (a stat short-circuit may refuse early and never waives the compare) after each save dialog and before any write; mismatches refuse with exactly one localized notice in four new editor.export keys across all ten locales and the count-only BLOCK_EXPORT_PIN_MISMATCH marker; pin-absent callers keep today's path; named residual: muya-model content not yet synced into tab.markdown can render without moving contentRevision — flushSplit covers only the entry moment.</SummaryDelta>
       <SummaryDelta>C-SEARCH-LIFECYCLE-DISCARD: the store claims its generation on every runSearch path — one claim per invocation ahead of every early return, so clearing the keyword, losing the roots or an invalid max file size discards a prior generation's late completion and stale matches cannot resurrect over a cleared query — and caps delivered matches at the named SEARCH_RESULT_CAP = 100 through the #303 partial voice (the crossing envelope sliced to the exact remaining count, the walk cancelled through the existing raw-promise cancel seam, no capped set presented as complete) with the error voice freed from the dead English string; the dead didSearchPaths limits are removed from store and quickOpen (the searchedPaths event never exists on the wire; the dormant searcher dispatch case stays documented dead-parallel); quickOpen unload cancels the in-flight walk through the _cancelFn seam — now closing over the raw thenable, fixing the chained-promise cancel drop — while still clearing subcommands; and the palette guards updateCommands writes by request sequence (the linkPathPicker precedent, both the .then and .catch paths) with searcherBusy hygiene on dialog close.</SummaryDelta>
       <SummaryDelta>C-COMPACT-WINDOWS-FIT: the Settings toolbar tabs shrink with label ellipsis inside the fixed 640x620 window on both style variants (mac 76px floor kept, base min-width: 0), the toolbar tab carries the keyboard-focus outline, and the shared Advanced sheet traps focus — initial focus inside the panel, both-direction Tab wrap, restore to the invoking control on close — via the element-plus focus-trap deep import.</SummaryDelta>
@@ -3385,10 +3386,18 @@
               <Value>
                 editorWithTabs/editor.vue scrollspy (C-19): debounced off
                 muya scroll, publishes toc-active-heading with the slug of
-                the last heading above a fixed 80px band from the viewport top
-                (document-end edge pins the final heading); consumed by the
-                C-40 T-003 outline rail&apos;s current-section highlight
-                (formerly the retired sideBar/toc.vue scoped-slot tree)
+                the last heading above a fixed 80px band from the viewport
+                top (the scroll container&apos;s top edge, TOC_ACTIVE_BAND_Y;
+                document-end edge pins the final heading);
+                scrollToHeader lands a jumped heading 60px inside that
+                band, measured from the same edge
+                (HEADING_JUMP_OFFSET_Y), so the section a jump targets is
+                the one highlighted after it (2026-11-24 heading-jump
+                alignment fix: the upstream 320px viewport offset landed
+                below the band and kept the previous section current);
+                consumed by the C-40 T-003 outline rail&apos;s
+                current-section highlight (formerly the retired
+                sideBar/toc.vue scoped-slot tree)
               </Value>
             </Attribute>
           </LegacyAttributes>
@@ -3854,6 +3863,7 @@
       <SummaryDelta>C-SURFACE-OWNERSHIP (2026-11-24): one file-local surface-ownership definition owner in editor.vue (START_BLOCK_SURFACE_OWNERSHIP) owning the four surface answers — the read-only axis (preview || locked || mirror), the mirror axis, the split/source axis (followsStore/unified/sourceFocused) and the rendered-identity axis (renderedTabId/renderedDocumentOwner with the writeRenderedIdentity writer and the mismatch rule kept in START_BLOCK_RENDER_OWNER_MISMATCH); every guard site consumes the owned answers and the four provably redundant disjuncts (the locked disjunct of the inline-format and paragraph shortcut guards, the mirror disjunct of the undo/redo guards) are absorbed by inclusion into the read-only predicate they sit beside, while sites with non-member terms (id-equality, checkbox-target, imagePath/editor, isDiffMode, isRenderingFromStore, the jumpClick conjuncts) keep their extra terms and only re-source the shared ones; the save-authority axis stays consumed verbatim from the C-SPLIT-SAVE-AUTHORITY OWNED_SAVE_SNAPSHOT registration and the START_BLOCK_EXT_TEXT_OPS ext targeting zone stays byte-identical. Plus one live-document closure volume in editor.js: the store-internal _deactivateLiveDocument path (count-only [editor][live][BLOCK_LIVE_BINDING_DEACTIVATED] marker carrying tab and session identifiers only) with the eager FORCE_CLOSE_TAB deactivation synchronous with the tab splice and the _commitDocumentWindow routing on the committed window close, while CLOSE_LIVE_DOCUMENT keeps its documented binding-only stream-end vocabulary (the streamed tab remains as a requiresExplicitSave document) and the lazy PATCH heal stays as defense-in-depth.</SummaryDelta>
 </M-011>
     <M-012>
+      <SummaryDelta>Tab-switch render cost (2026-11-23): StateRender.collectLabels also builds the per-pass block key index and the C-24 callout first-line check resolves its quote block through getBlockForKey (START_BLOCK_RENDER_KEY_INDEX). That check ran contentState.getBlock — a whole-tree scan without early exit — for the first paragraph of every list item, table cell and quote, so each full render (tab switch, document open, theme/font re-render) was quadratic in the block count: a 3,899-block document with 901 first paragraphs spent about three quarters of a tab switch in those scans. getBlock is unchanged; a replaced tree or an unknown key still goes to it, so the answer is the one getBlock gives.</SummaryDelta>
       <SummaryDelta>C-SEARCH-LIFECYCLE-DISCARD: imageSelector handleKeyUp captures a sequence number (this._seq, the linkPathPicker precedent) around the imagePathAutoComplete await and drops stale muya-image-picker dispatches — a late answer to older input dispatches nothing while the payload shape { reference, list, cb } and the cb wiring stay unchanged; linkPathPicker and every other muya surface stay untouched.</SummaryDelta>
       <SummaryDelta>C-EXPORT-BOUNDARIES: exportHtml.js's plantuml branch is consent-gated at render time via the opaque plantumlRemoteConsent options key — with consent it inserts the remote plantuml.com img, on decline the pinned pre.ag-plantuml-export-source placeholder carries the escapeHTML'd literal source; the pure countPlantUMLFences / plantUMLSourcePlaceholder helpers land beside the gate and muya/lib/index.js, parser/render/plantuml.js and the live preview are untouched.</SummaryDelta>
       <SummaryDelta>Mutation crash guards retain their existing per-record table/element-empty-root semantics. Empty-root detection checks firstElementChild rather than counting every child element for each root insertion; observer registration, recovery dispatch, document state and public APIs are unchanged.</SummaryDelta>
@@ -3874,6 +3884,7 @@
       <Layer>0</Layer>
       <SummaryDelta>C-STABILIZE-CHECKBOX-DIRTY: ClickEvent routes task toggles exclusively to listItemCheckBoxClick, whose single edit cursor owns the cascade history. The existing keyboard click listener remains the single renderer change notification. Explicit readonly containers cancel native checkbox default actions before model/input mutation; ordinary click routes remain unchanged.</SummaryDelta>
       <SummaryDelta>C-MUYA-MODEL-SURGERY: the three muya insertion sites (pasteCtrl insertImageFromPath, the pasteImage bitmap branch, dragDropCtrl dropHandler's file branch) are bound to the confirmed-or-rolled-back contract — muya.options.imageAction runs before any document-model write, a rejection leaves the document byte-identical (no loading/empty-src token, no urlMap entry, no cursor move, no history step) with the C-24 return codes byte-identical, and exactly one engine-clean muya-image-action-failed event carrying { id, error } only replaces the TODO/console.error acknowledgment; updateTaskListItem is rebuilt as a direct structural conversion that constructs no created-then-discarded wrapper block and removes-and-reinserts no already-placed block while delivering the previous block-tree outcome unchanged; dragDropCtrl.js and updateCtrl.js gain file-local contract headers so the divergence from the upstream algorithm is recorded, not silently grown.</SummaryDelta>
+      <SummaryDelta>C-FIX-025-NATIVE-CROSS-BLOCK-DELETE (FIX-025, 2026-12-01): a native Backspace/Delete over a cross-block selection is recovered from the cursor recorded before the input — when the engine destroyed the DOM selection (WebKit) or parked the caret in the previous block, inputHandler rebuilds the merge from the recorded start and end blocks without reading the DOM cursor (that read blurs the editor), re-renders the recorded range and restores the caret; inputHandler and cutHandler splice the DOM between the untouched neighbours of the removed range (setCrossBlockRenderRange / renderCrossBlockRemoval) so a Backspace or Cut away from the previous edit leaves no removed block in the DOM. A usable caret keeps the ordinary path; table-cell selections never merge across cells. Pinned by tests/renderer/muya/native-cross-block-delete.test.js and tests/e2e/cross-block-delete.spec.ts (chromium + webkit-cross-block-delete); V-M-012 scenario-fix-024-native-cross-block-delete.</SummaryDelta>
       <Summary>
 C-TABLE-BAR-MENU-OVERLAP (2026-11-09): the table drag-pill
         context menus (ui/tableTools) are locale-safe — the menu now sizes
@@ -4491,6 +4502,38 @@ C-TABLE-BAR-MENU-OVERLAP (2026-11-09): the table drag-pill
             </Attribute>
           </LegacyAttributes>
         </fn-clearStaleSelections>
+        <fn-recoverNativeCrossBlockDelete>
+          <LegacyAttributes>
+            <Attribute>
+              <Name>PURPOSE</Name>
+              <Value>
+                Recover a native Backspace/Delete over a selection that
+                spans blocks (FIX-025) from the cursor recorded before the
+                input: when the engine destroyed the DOM selection or
+                parked the caret outside the start block, rebuild the merge
+                from the recorded start/end blocks without reading the DOM
+                cursor, re-render the recorded range and restore the caret;
+                runs first in inputHandler and leaves a usable-caret path
+                untouched
+              </Value>
+            </Attribute>
+          </LegacyAttributes>
+        </fn-recoverNativeCrossBlockDelete>
+        <fn-renderCrossBlockRemoval>
+          <LegacyAttributes>
+            <Attribute>
+              <Name>PURPOSE</Name>
+              <Value>
+                setCrossBlockRenderRange records the untouched top-level
+                neighbours of a removed cross-block range before removal and
+                renderCrossBlockRemoval splices exactly that range (full
+                render when the DOM anchor is missing), so Backspace and
+                Cut over a keyboard selection away from the previous edit
+                leave no removed block in the DOM (FIX-025)
+              </Value>
+            </Attribute>
+          </LegacyAttributes>
+        </fn-renderCrossBlockRemoval>
         <fn-pasteHandler>
           <LegacyAttributes>
             <Attribute>

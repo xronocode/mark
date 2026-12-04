@@ -1,0 +1,13 @@
+<GraceChangeSpec graceVersion="4.0" status="applied">
+  <C-ACCEPTANCE-CI-PROVENANCE>
+    <Summary>Restore exact historical acceptance source commits in fresh renderer CI checkouts.</Summary>
+    <Problem>Checkout of current branches no longer provides the historical commit objects referenced by the acceptance registry.</Problem>
+    <Goals><Goal>Fetch missing registry source commits from the existing checkout remote before renderer coverage.</Goal></Goals>
+    <Constraints><Constraint>Preserve historical SHAs, the registry validator and all required checks.</Constraint></Constraints>
+    <NonGoals><NonGoal>Changing provenance records or release policy.</NonGoal></NonGoals>
+    <AcceptanceCriteria><Criterion>A clean Git object store missing the original commits passes the unchanged registry check after the fetch step.</Criterion></AcceptanceCriteria>
+    <AffectedAreas><M-046 /></AffectedAreas>
+    <VerificationIntent><ExpectedCommand>node tools/acceptance-registry.mjs --check</ExpectedCommand></VerificationIntent>
+    <Approval><ApprovedBy>Repository owner, Mark 2.9.1 readiness directive.</ApprovedBy><ApprovalScope>Fix confirmed regressions as separate changes.</ApprovalScope></Approval>
+  </C-ACCEPTANCE-CI-PROVENANCE>
+</GraceChangeSpec>

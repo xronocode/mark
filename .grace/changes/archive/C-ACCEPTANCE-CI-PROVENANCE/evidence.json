@@ -1,0 +1,5 @@
+{
+  "baseline": "A fresh Git object store seeded from current remote branches reproduced MT_ACCEPT_SHA_INVALID.",
+  "verification": "Running the extracted workflow step restored exact missing commits. The unchanged validator accepted all 50 items and 11 artifacts. A second run was a no-op. actionlint and selected GRACE baseline, target and final checks passed.",
+  "scope": "Renderer CI checkout preparation. The registry, validator, merge fallback and required check definitions remain intact."
+}

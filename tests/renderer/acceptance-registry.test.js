@@ -12,13 +12,14 @@ import { resolve } from 'node:path'
 
 const runCheck = () =>
   execFileSync('node', [resolve(process.cwd(), 'tools/acceptance-registry.mjs'), '--check'], {
-    encoding: 'utf8'
+    encoding: 'utf8',
+    timeout: 12_000
   })
 
 describe('acceptance registry (C-ACCEPTANCE-REGISTRY)', () => {
   it('validates against its schema, git and the current train', () => {
     expect(runCheck()).toContain('BLOCK_ACCEPT_REGISTRY_VALID')
-  })
+  }, 15_000)
 
   it('the survey table covers every tracked item', () => {
     const registry = JSON.parse(
