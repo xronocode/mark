@@ -30,7 +30,7 @@ function saveFixture() {
     transitionDocument: vi.fn(async () => true)
   }
   const operations = createDocumentOperations(deps)
-  return { source, target, tab, tabs, deps, save: () => operations.save(owner, { saveAs: true }) }
+  return { source, target, tab, tabs, owner, deps, operations, save: () => operations.save(owner, { saveAs: true }) }
 }
 
 describe('Save As document ownership', () => {
@@ -107,9 +107,41 @@ describe('Save As document ownership', () => {
       ['new-ticket', 'commit'], ['new-ticket', 'release']
     ])
   })
+
+  it('adopts a destination for an untitled document with no source path', async () => {
+    const { tab, target, owner, deps, save } = saveFixture()
+    delete tab.pathname
+    delete tab.nativeOpenTicket
+    const capture = deps.capture
+    deps.capture = capturedOwner => {
+      const result = capture(capturedOwner)
+      return { ...result, snapshot: { ...result.snapshot, sourcePath: tab.pathname ?? '' } }
+    }
+
+    expect(await save()).toMatchObject({ status: 'completed', affectedOwners: [owner] })
+    const request = deps.writeSnapshot.mock.calls[0][0]
+    expect(request.sourcePath).toBe('')
+    expect(request).not.toHaveProperty('nativeOpenTicket')
+    expect(tab.pathname).toBe(target)
+    expect(tab.nativeOpenTicket).toBe('new-ticket')
+  })
 })
 
 describe('App Quit preparation', () => {
+  it('reports Discard to the Quit coordinator without writing the draft', async () => {
+    const { owner, tab, deps, operations } = saveFixture()
+    const commit = vi.fn()
+    const originalPath = tab.pathname
+
+    expect(await operations.run({
+      kind: 'quit', appQuit: true, owners: [owner], decision: 'discard', commit
+    })).toMatchObject({ status: 'completed', affectedOwners: [owner] })
+    expect(commit).toHaveBeenCalledExactlyOnceWith([owner], { decision: 'discard' })
+    expect(deps.writeSnapshot).not.toHaveBeenCalled()
+    expect(tab.pathname).toBe(originalPath)
+    expect(tab.isSaved).toBe(false)
+  })
+
   it('unlocks an approved window on the matching rollback and preserves its draft', async () => {
     setActivePinia(setupTestPinia())
     const { useEditorStore } = await import('@/store/editor')

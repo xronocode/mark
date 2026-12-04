@@ -14,6 +14,7 @@
 // END_MODULE_MAP
 
 import { flushPromises, mount } from '@vue/test-utils'
+import { watch } from 'vue'
 import { createI18n } from 'vue-i18n'
 import { invoke } from '@tauri-apps/api/core'
 import bus from '@/bus'
@@ -363,6 +364,52 @@ describe('Open documents', () => {
       i18n.global.locale.value = 'en'
       i18n.global.setLocaleMessage('fr', previousFrench)
       await flushPromises()
+    }
+  })
+
+  it('keeps the localized list usable when the native View label write fails', async () => {
+    const messages = i18n.global.getLocaleMessage('en')
+    const previousFrench = i18n.global.getLocaleMessage('fr')
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const error = new Error('native menu closed during label update')
+    vi.stubGlobal('__TAURI_INTERNALS__', {})
+    vi.mocked(invoke).mockRejectedValueOnce(error)
+    try {
+      await show()
+      const focused = wrapper.get('[data-document-id="b"] .document-open').element
+      focused.focus()
+      i18n.global.setLocaleMessage('fr', {
+        ...messages,
+        menu: { view: { openDocuments: 'Documents ouverts' } }
+      })
+      i18n.global.locale.value = 'fr'
+      await flushPromises()
+
+      expect(warning).toHaveBeenCalledWith('[openDocuments] native menu label sync failed:', error)
+      expect(wrapper.get('h2').text()).toBe('Documents ouverts')
+      expect(document.activeElement).toBe(focused)
+    } finally {
+      vi.unstubAllGlobals()
+      i18n.global.locale.value = 'en'
+      i18n.global.setLocaleMessage('fr', previousFrench)
+      await flushPromises()
+    }
+  })
+
+  it('keeps a new outside focus after a background close removes the focused row', async () => {
+    await show()
+    const focused = wrapper.get('[data-document-id="b"] .document-open').element
+    focused.focus()
+    const stop = watch(() => editor.tabs.length, () => welcome.focus(), { flush: 'post' })
+    try {
+      editor.tabs = editor.tabs.filter(({ id }) => id !== 'b')
+      await flushPromises()
+
+      expect(wrapper.isVisible()).toBe(true)
+      expect(wrapper.find('[data-document-id="b"]').exists()).toBe(false)
+      expect(document.activeElement).toBe(welcome)
+    } finally {
+      stop()
     }
   })
 
