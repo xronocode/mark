@@ -50,7 +50,8 @@ vi.mock('./bus', () => ({
 
 // Plain-object store stubs (Wave-1 pitfall #1).
 const __prefsStub: Record<string, any> = {
-  SET_USER_PREFERENCE: vi.fn()
+  SET_USER_PREFERENCE: vi.fn(),
+  REFRESH_TAB_BAR_VISIBILITY: vi.fn()
 }
 const __projectStub: Record<string, any> = {
   _processTreeEvent: vi.fn(),
@@ -203,6 +204,9 @@ describe('bootstrap-ipc / setupIpcListeners', () => {
       expect(handlers.has('mt::restore-editor-folders')).toBe(false)
       expect(handlers.has('mt::open-new-tab')).toBe(false)
       expect(invoke.mock.calls.some((call: unknown[]) => call[0] === 'mt_take_bookmark_persistence_warning')).toBe(false)
+      handlers.get('mt::current-language')!({ payload: 'de' })
+      await vi.waitFor(() => expect(setLanguageMock).toHaveBeenCalledExactlyOnceWith('de'))
+      expect(invoke).not.toHaveBeenCalledWith('mt_menu_set_new_window_label', expect.anything())
     } finally {
       getCurrentWindow.mockReturnValue(mainWindow)
     }
@@ -311,6 +315,19 @@ describe('bootstrap-ipc / setupIpcListeners', () => {
   })
 
   describe('mt::user-preference', () => {
+    it('reconciles the committed tab strip preference after a cross-window notification', async () => {
+      const { setupIpcListeners, handlers } = await freshBootstrap()
+      await setupIpcListeners()
+      const change = handlers.get('mt::user-preference')!
+      change({ payload: { tabBarVisibility: false } })
+      change({ payload: { theme: 'dark' } })
+
+      expect(__prefsStub.SET_USER_PREFERENCE.mock.calls).toEqual([
+        [{ tabBarVisibility: false }], [{ theme: 'dark' }]
+      ])
+      expect(__prefsStub.REFRESH_TAB_BAR_VISIBILITY).toHaveBeenCalledOnce()
+    })
+
     it('forwards object payload to prefs.SET_USER_PREFERENCE', async () => {
       const { setupIpcListeners, handlers } = await freshBootstrap()
       await setupIpcListeners()
@@ -330,6 +347,28 @@ describe('bootstrap-ipc / setupIpcListeners', () => {
   })
 
   describe('mt::current-language', () => {
+    it('keeps editor language changes working when the native label update fails', async () => {
+      const { setupIpcListeners, handlers } = await freshBootstrap()
+      const { invoke } = await import('@tauri-apps/api/core')
+      const failure = new Error('native menu was replaced')
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        await setupIpcListeners()
+        invoke.mockRejectedValueOnce(failure)
+        handlers.get('mt::current-language')!({ payload: 'de' })
+        await vi.waitFor(() => {
+          expect(warn).toHaveBeenCalledWith('[boot][menu][BLOCK_NEW_WINDOW_LABEL_FAILED]', failure)
+        })
+        expect(invoke).toHaveBeenLastCalledWith('mt_menu_set_new_window_label', {
+          label: 'commands.file.newWindow'
+        })
+        expect(busEmitMock).toHaveBeenCalledExactlyOnceWith('language-changed', 'de')
+      } finally {
+        warn.mockRestore()
+        invoke.mockReset()
+      }
+    })
+
     it('calls setLanguage + bus.emit on string payload', async () => {
       const { setupIpcListeners, handlers } = await freshBootstrap()
       await setupIpcListeners()
@@ -478,6 +517,133 @@ describe('bootstrap-ipc / setupIpcListeners', () => {
   })
 
   describe('mt::open-new-tab', () => {
+    it('consumes the click timing marker on the first arrival only', async () => {
+      const { setupIpcListeners, handlers } = await freshBootstrap()
+      await setupIpcListeners()
+      const open = handlers.get('mt::open-new-tab')!
+      const testWindow = window as Window & { __openFileClickAt?: number; __openFileArrivalAt?: number }
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+      testWindow.__openFileClickAt = performance.now()
+      try {
+        await open({ payload: { pathname: '/clicked.md', markdown: '# clicked' } })
+        const recordedArrival = testWindow.__openFileArrivalAt
+        await open({ payload: { pathname: '/other.md', markdown: '# other' } })
+
+        expect(testWindow.__openFileClickAt).toBeUndefined()
+        expect(recordedArrival).toEqual(expect.any(Number))
+        expect(testWindow.__openFileArrivalAt).toBe(recordedArrival)
+        expect(log.mock.calls.filter(([message]) => String(message).includes('BLOCK_OPEN_FILE_ARRIVAL'))).toEqual([
+          [expect.stringMatching(/BLOCK_OPEN_FILE_ARRIVAL since_click_ms=\d+ path=clicked\.md/)]
+        ])
+      } finally {
+        delete testWindow.__openFileClickAt
+        delete testWindow.__openFileArrivalAt
+        log.mockRestore()
+      }
+    })
+
+    it('applies explicit watch and diff to the adopted tab rather than the active tab', async () => {
+      const { setupIpcListeners, handlers } = await freshBootstrap()
+      const { invoke } = await import('@tauri-apps/api/core')
+      await setupIpcListeners()
+      const previous = { id: 'previous', pathname: '/previous.md' }
+      const adopted = { id: 'adopted', pathname: '/owned.md' }
+      __editorStub.tabs = [previous, adopted]
+      __editorStub.currentFile = previous
+      __editorStub.NEW_TAB_WITH_CONTENT.mockResolvedValueOnce(adopted)
+      try {
+        await handlers.get('mt::open-new-tab')!({
+          payload: { pathname: adopted.pathname, markdown: '# opened', selected: false, watchMode: true, diffMode: true }
+        })
+        expect(adopted).toMatchObject({ watchMode: true, diffMode: true })
+        expect(previous).not.toHaveProperty('watchMode')
+        expect(previous).not.toHaveProperty('diffMode')
+        expect(invoke).not.toHaveBeenCalledWith('mt_fs_stat', expect.anything())
+      } finally {
+        delete __editorStub.tabs
+        delete __editorStub.currentFile
+      }
+    })
+
+    it('does not give a surviving tab the watch or diff mode of a closed arrival', async () => {
+      const { setupIpcListeners, handlers } = await freshBootstrap()
+      await setupIpcListeners()
+      const surviving = { id: 'surviving', pathname: '/same.md' }
+      const closed = { id: 'closed', pathname: '/same.md' }
+      __editorStub.tabs = [surviving]
+      __editorStub.currentFile = surviving
+      __editorStub.NEW_TAB_WITH_CONTENT.mockResolvedValueOnce(closed)
+      try {
+        await handlers.get('mt::open-new-tab')!({
+          payload: { pathname: closed.pathname, markdown: '# closed', watchMode: true, diffMode: true }
+        })
+        expect(surviving).not.toHaveProperty('watchMode')
+        expect(surviving).not.toHaveProperty('diffMode')
+        expect(__editorStub.currentFile).toBe(surviving)
+      } finally {
+        delete __editorStub.tabs
+        delete __editorStub.currentFile
+      }
+    })
+
+    it.each([
+      { title: 'the tab still owns its path', rename: false, expectedDiff: true },
+      { title: 'the tab changed paths during the stat', rename: true, expectedDiff: false }
+    ])('resolves the original .before sidecar when $title', async ({ rename, expectedDiff }) => {
+      const { setupIpcListeners, handlers } = await freshBootstrap()
+      const { invoke } = await import('@tauri-apps/api/core')
+      await setupIpcListeners()
+      const pathname = '/owned.md'
+      const tab = { id: 'adopted', pathname, diffMode: false }
+      let completeStat!: (value: { isFile: boolean }) => void
+      const stat = new Promise<{ isFile: boolean }>(resolve => { completeStat = resolve })
+      __editorStub.tabs = [tab]
+      __editorStub.NEW_TAB_WITH_CONTENT.mockResolvedValueOnce(tab)
+      invoke.mockImplementation(async command => command === 'mt_fs_stat' ? stat : undefined)
+      try {
+        await handlers.get('mt::open-new-tab')!({ payload: { pathname, markdown: '# opened' } })
+        expect(invoke).toHaveBeenCalledWith('mt_fs_stat', { path: pathname + '.before' })
+        if (rename) tab.pathname = '/renamed.md'
+        completeStat({ isFile: true })
+        await new Promise(resolve => setTimeout(resolve, 0))
+        expect(tab.diffMode).toBe(expectedDiff)
+      } finally {
+        completeStat({ isFile: false })
+        delete __editorStub.tabs
+        invoke.mockReset()
+      }
+    })
+
+    it('keeps a newly opened document usable if the sidecar check rejects', async () => {
+      const { setupIpcListeners, handlers } = await freshBootstrap()
+      const { invoke } = await import('@tauri-apps/api/core')
+      const debug = vi.spyOn(console, 'debug').mockImplementation(() => {})
+      await setupIpcListeners()
+      const tab = { id: 'adopted', pathname: '/owned.md', diffMode: false }
+      const error = new Error('sidecar directory is unavailable')
+      __editorStub.tabs = [tab]
+      __editorStub.NEW_TAB_WITH_CONTENT.mockResolvedValueOnce(tab)
+      invoke.mockImplementation(async command => {
+        if (command === 'mt_fs_stat') throw error
+        return undefined
+      })
+      try {
+        await handlers.get('mt::open-new-tab')!({
+          payload: { pathname: tab.pathname, markdown: '# opened' }
+        })
+        await vi.waitFor(() => expect(debug).toHaveBeenCalledWith(
+          '[editor][diff][BLOCK_BEFORE_STAT_FAILED path=owned.md]', expect.anything()
+        ))
+        expect(__editorStub.tabs).toEqual([tab])
+        expect(tab.diffMode).toBe(false)
+        expect(__editorStub.FORCE_CLOSE_TAB).not.toHaveBeenCalled()
+      } finally {
+        debug.mockRestore()
+        delete __editorStub.tabs
+        invoke.mockReset()
+      }
+    })
+
     it('with markdown content → NEW_TAB_WITH_CONTENT (full payload)', async () => {
       const { setupIpcListeners, handlers } = await freshBootstrap()
       await setupIpcListeners()
