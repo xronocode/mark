@@ -254,6 +254,19 @@ describe('tab strip overflow focus', () => {
     expect(bus.emit).not.toHaveBeenCalledWith('mt::open-documents-editor-fallback')
   })
 
+  it('hands off focus when hiding the strip leaves focus on the document body', async () => {
+    const overflow = wrapper.get('.open-documents-toggle').element
+    overflow.focus()
+    layoutStore.showTabBar = false
+    await nextTick()
+    overflow.blur()
+    await nextTick()
+    await settleFrame()
+
+    expect(wrapper.find('.open-documents-toggle').exists()).toBe(false)
+    expect(bus.emit).toHaveBeenCalledExactlyOnceWith('mt::open-documents-editor-fallback')
+  })
+
   it('hands off focus and cancels a queued measurement when the strip unmounts', async () => {
     wrapper.get('.open-documents-toggle').element.focus()
     measureStrip.mockClear()
@@ -268,6 +281,29 @@ describe('tab strip overflow focus', () => {
 
 describe('tab drag reorder', () => {
   const tabIds = (editorStore) => editorStore.displayedTabs.map(({ id }) => id)
+
+  it('refuses a drag that starts after the stored tab has closed', async () => {
+    const { wrapper, editorStore } = await seedAndMount()
+    try {
+      const group = wrapper.get('.tabs-container').element
+      const staleTab = wrapper.get('[data-id="tab-2"]').element
+      const drake = dragula.mock.results.at(-1).value
+      const { accepts } = dragula.mock.calls.at(-1)[1]
+      const exchange = vi.spyOn(editorStore, 'EXCHANGE_TABS_BY_ID')
+      editorStore.tabs.splice(1, 1)
+      expect(staleTab.parentElement).toBe(group)
+
+      drake.emit('drag', staleTab)
+      expect(accepts(staleTab, group, group, null)).toBe(false)
+      drake.emit('drop', staleTab, group, group, null)
+      await nextTick()
+
+      expect(exchange).not.toHaveBeenCalled()
+      expect(tabIds(editorStore)).toEqual(['tab-1', 'tab-3', 'tab-4', 'tab-5'])
+    } finally {
+      wrapper.unmount()
+    }
+  })
 
   it('commits a drop at the end of the same group and preserves the active tab', async () => {
     const { wrapper, editorStore } = await seedAndMount({ currentFileIndex: 1 })

@@ -3750,6 +3750,8 @@
           C-EDITOR-TAB-STRIP-DEFAULT T-040 also verifies same-group drops,
           cancellation when a destination changes group, and focus after
           a completed or cancelled drag, including removal of the dragged tab.
+          A drag event that arrives after the stored tab closes cannot start
+          a reorder from its still-rendered DOM node.
         </Scenario>
         <Scenario>
           scenario-25: a tab-strip container resize re-reveals the active tab
@@ -3760,6 +3762,9 @@
           C-EDITOR-TAB-STRIP-DEFAULT AC-12 covers coalesced measurement at
           exact fit, focus handoff after removing a focused overflow button,
           preserved focus outside the strip, and cancellation on unmount.
+          Chromium and WebKit also hide the strip through View with focus
+          on overflow and return it to the same document. Hiding the strip
+          with focus on Document info leaves that control focused.
         </Scenario>
         <Scenario>
           scenario-26: the title-bar breadcrumb never collides with the nav
