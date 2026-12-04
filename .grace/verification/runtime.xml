@@ -3737,6 +3737,9 @@
           tests/renderer/components/tabs-scroll.test.js); a fully visible tab
           never causes a scroll jump, and a transient active id with no
           matching tab is a silent no-op.
+          C-EDITOR-TAB-STRIP-DEFAULT T-040 also verifies same-group drops,
+          cancellation when a destination changes group, and focus after
+          a completed or cancelled drag, including removal of the dragged tab.
         </Scenario>
         <Scenario>
           scenario-25: a tab-strip container resize re-reveals the active tab
