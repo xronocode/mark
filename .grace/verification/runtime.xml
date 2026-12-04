@@ -3575,6 +3575,7 @@
         <Scenario>C-SIDEBAR-FILES-RECENTS: a late modify or stale stat cannot make a deleted open document pinnable. A fresh stat can restore availability. A failed pin intent cannot retry after the captured path changes away and back.</Scenario>
         <Scenario>C-SIDEBAR-FILES-RECENTS T-030: on mount, a visible preloaded Pinned pane checks its paths through the bounded queue. A directory at a pinned path blocks activation until a valid watcher event and a fresh file stat. Losing the pin target moves focus to the heading or first committed pin. Cancelled row drags ignore delayed drops.</Scenario>
         <Scenario>C-EDITOR-TAB-STRIP-DEFAULT AC-04: a committed visibility write reconciles the authoritative value when a prior read raced the acknowledgement and the native event was missed.</Scenario>
+        <Scenario>C-EDITOR-TAB-STRIP-DEFAULT T-030: delayed clipboard completion cannot dismiss a later document disclosure after a tab switch or reopen. A failed stat from an earlier disclosure leaves the current metadata intact.</Scenario>
         <Scenario>C-SIDEBAR-FILES-RECENTS T-010: Files is initially selected. The fixed tablist fits at compact width, supports roving focus with wrap, Home and End, and keeps empty panels reachable. Mounted panes preserve tree state through selection changes. Hidden data panes do no history reads or missing-path checks and ignore legacy collapse preferences.</Scenario>
         <Scenario>
           C-COMPACT-WINDOWS-FIT: at the fixed 640x620 Settings window the

@@ -430,11 +430,63 @@ describe('titleBar trim + document info popover (C-40 T-002)', () => {
       expect(writeClipboardTextMock).toHaveBeenCalledWith('/tmp/home/<fixture>/Notes/notes.md')
       expect(wrapper.find('.doc-info-popover').exists()).toBe(false)
     })
+
+    it.each([
+      { outcome: 'successful', changeFile: true },
+      { outcome: 'failed', changeFile: false }
+    ])('keeps the next disclosure open after a $outcome clipboard reply', async ({ outcome, changeFile }) => {
+      const path = '/tmp/notes.md'
+      const wrapper = mountBar({ pathname: path })
+      const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      let resolveCopy, rejectCopy
+      writeClipboardTextMock.mockImplementationOnce(() => new Promise((resolve, reject) => {
+        resolveCopy = resolve
+        rejectCopy = reject
+      }))
+      try {
+        await openPopover(wrapper)
+        const copy = wrapper.findAll('.doc-info-action').find((action) => action.text() === 'Copy path')
+        await copy.trigger('click')
+        expect(writeClipboardTextMock).toHaveBeenCalledExactlyOnceWith(path)
+
+        if (changeFile) await wrapper.setProps({ pathname: '/tmp/other.md', filename: 'other.md' })
+        else await wrapper.get('.titlebar-title-btn').trigger('click')
+        await openPopover(wrapper)
+        expect(wrapper.get('.titlebar-title-btn').attributes('aria-expanded')).toBe('true')
+
+        if (outcome === 'successful') resolveCopy()
+        else rejectCopy(new Error('Clipboard unavailable'))
+        await flushPromises()
+
+        expect(wrapper.get('.titlebar-title-btn').attributes('aria-expanded')).toBe('true')
+        expect(wrapper.get('.doc-info-name').text()).toBe(changeFile ? 'other.md' : 'notes.md')
+        if (outcome === 'failed') {
+          expect(warning).toHaveBeenCalledWith('[TitleBar][handleCopyPathClick][BLOCK_COPY_PATH] copied=false', expect.any(Error))
+        }
+      } finally {
+        warning.mockRestore()
+        wrapper.unmount()
+      }
+    })
   })
   // END_BLOCK_POPOVER_ACTIONS
 
   // START_BLOCK_POPOVER_CLOSE
   describe('close behavior', () => {
+    it('dismisses document info when Open documents takes ownership', async () => {
+      const wrapper = mountBar()
+      try {
+        await openPopover(wrapper)
+        await wrapper.setProps({ openDocuments: true })
+        expect(wrapper.find('.doc-info-popover').exists()).toBe(false)
+
+        await wrapper.setProps({ openDocuments: false })
+        expect(wrapper.get('.titlebar-title-btn').attributes('aria-expanded')).toBe('false')
+      } finally {
+        wrapper.unmount()
+      }
+    })
+
     it('Escape closes the popover', async () => {
       const wrapper = mountBar()
       await openPopover(wrapper)
@@ -510,6 +562,28 @@ describe('titleBar trim + document info popover (C-40 T-002)', () => {
       resolveFirst({ size: 1024 })
       await flushPromises()
       expect(wrapper.find('.doc-info-meta').text()).toContain('4.0 KB')
+    })
+
+    it('ignores a failed metadata request from a previous opening', async () => {
+      const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      let rejectFirst
+      window.fileUtils.stat.mockReset()
+      window.fileUtils.stat.mockImplementationOnce(() => new Promise((_, reject) => { rejectFirst = reject }))
+      window.fileUtils.stat.mockResolvedValueOnce({ size: 4096 })
+      const wrapper = mountBar()
+      try {
+        await wrapper.get('.titlebar-title-btn').trigger('click')
+        await wrapper.get('.titlebar-title-btn').trigger('click')
+        await openPopover(wrapper)
+        rejectFirst(new Error('File no longer available'))
+        await flushPromises()
+
+        expect(wrapper.get('.doc-info-meta').text()).toContain('4.0 KB')
+        expect(warning).not.toHaveBeenCalledWith('[TitleBar][refreshDocInfo][BLOCK_DOC_INFO_STAT] failed=true', expect.anything())
+      } finally {
+        warning.mockRestore()
+        wrapper.unmount()
+      }
     })
   })
   // END_BLOCK_POPOVER_CLOSE
