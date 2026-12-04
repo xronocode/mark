@@ -12,7 +12,10 @@
 //   EditorWindows - Managed registry of pending and ready editor lifetimes.
 //   EditorTarget - Opaque address for a particular registered editor lifetime.
 //   EditorTarget::label - Native label for an explicitly addressed event.
-//   EditorWindows::register_primary - Reserve the configured initial editor.
+//   EditorWindows::register_primary_session - Reserve the initial editor with its saved identity.
+//   EditorWindows::session_identity - Resolve the caller’s stable session ID and focus order.
+//   EditorWindows::seed_focus_order - Keep later focus ordering above persisted generations.
+//   EditorWindows::record_focus - Update the most recent native window focus.
 //   EditorWindows::reserve_editor - Reserve a fresh label for a secondary editor.
 //   EditorWindows::target - Resolve a native label to its registered lifetime.
 //   EditorWindows::mark_ready - Accept readiness from the current lifetime.
@@ -221,8 +224,22 @@ impl EditorWindows {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    #[cfg(test)]
     pub(crate) fn register_primary(&self) -> Option<EditorTarget> {
-        self.register("main", None)
+        self.register_primary_session(None)
+    }
+
+    pub(crate) fn register_primary_session(&self, restored_session: Option<u128>) -> Option<EditorTarget> {
+        self.register("main", restored_session)
+    }
+
+    pub(crate) fn session_identity(&self, target: &EditorTarget) -> Option<(u128, u64)> {
+        self.lock().windows.get(target.label()).filter(|entry| entry.target == *target)
+            .map(|entry| (entry.session_id, entry.focus_order))
+    }
+
+    pub(crate) fn seed_focus_order(&self, focus_order: u64) {
+        self.focus_sequence.fetch_max(focus_order, Ordering::Relaxed);
     }
 
     pub(crate) fn reserve_editor(&self, restored_session: Option<u128>) -> Option<EditorTarget> {
@@ -289,7 +306,7 @@ impl EditorWindows {
         true
     }
 
-    fn record_focus(&self, target: &EditorTarget) {
+    pub(crate) fn record_focus(&self, target: &EditorTarget) {
         let mut state = self.lock();
         let entries = &mut state.windows;
         if let Some(entry) = entries

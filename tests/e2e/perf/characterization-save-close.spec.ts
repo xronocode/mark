@@ -385,7 +385,7 @@ test.describe('save / close / session characterization (C-LARGE-DOC-STAGE-0 T-00
     })
   }
 
-  test('_saveSessionState writes the lastSessionTabs/lastSessionActive/lastSessionFolders/lastSessionFormats profile through mt_prefs_set_many', async ({ page }) => {
+  test('_saveSessionState writes the lastSessionTabs/lastSessionActive/lastSessionFolders/lastSessionFormats profile through mt_commit_editor_session', async ({ page }) => {
     await openFixture(page)
     const snapshot = await storeState(page)
     const expected = {
@@ -406,7 +406,7 @@ test.describe('save / close / session characterization (C-LARGE-DOC-STAGE-0 T-00
       const w = window as any
       const store = (document.querySelector('#app') as any).__vue_app__.config.globalProperties.$pinia._s.get('editor')
       const saveSessionState = store._saveSessionState
-      const setMany = w.__mockInvoke.mt_prefs_set_many
+      const setMany = w.__mockInvoke.mt_commit_editor_session
       const setOne = w.__mockInvoke.mt_prefs_set
       const previousLog = w.__invokeLog
       const batches: any[] = []
@@ -417,32 +417,30 @@ test.describe('save / close / session characterization (C-LARGE-DOC-STAGE-0 T-00
       store._saveSessionState = async () => undefined
       try {
         w.__invokeLog = []
-        w.__mockInvoke.mt_prefs_set_many = (args: any) => { batches.push(args); return null }
+        w.__mockInvoke.mt_commit_editor_session = (args: any) => { batches.push(args); return null }
         w.__mockInvoke.mt_prefs_set = (args: any) => { perKey.push(args); return null }
         await saveSessionState.call(store)
         return { batches, perKey, log: w.__invokeLog as string[] }
       } finally {
         store._saveSessionState = saveSessionState
-        w.__mockInvoke.mt_prefs_set_many = setMany
+        w.__mockInvoke.mt_commit_editor_session = setMany
         w.__mockInvoke.mt_prefs_set = setOne
         w.__invokeLog = previousLog
       }
     })
-    // Exactly ONE mt_prefs_set_many call carries the whole profile — one
+    // Exactly ONE mt_commit_editor_session call carries the whole profile — one
     // transaction, not four per-key writes.
     expect(batches).toHaveLength(1)
-    const entries = batches[0].entries
-    const byKey = Object.fromEntries(entries.map((e: any) => [e.key, e.value]))
-    expect(Object.keys(byKey)).toEqual([
-      'lastSessionTabs', 'lastSessionActive', 'lastSessionFolders', 'lastSessionFormats'
-    ])
-    expect(byKey.lastSessionTabs).toEqual(expected.tabs)
-    expect(byKey.lastSessionActive).toBe(expected.active)
-    expect(byKey.lastSessionFolders).toEqual(expected.folders)
+    const { revision, snapshot: persisted } = batches[0]
+    expect(revision).toBeGreaterThan(0)
+    expect(Object.keys(persisted)).toEqual(['tabs', 'active', 'folders', 'formats'])
+    expect(persisted.tabs).toEqual(expected.tabs)
+    expect(persisted.active).toBe(expected.active)
+    expect(persisted.folders).toEqual(expected.folders)
     // Format records keep the current validated-record shape: a named
     // pathname plus the frozen format policy and the dirty intent.
-    expect(Array.isArray(byKey.lastSessionFormats)).toBe(true)
-    for (const record of byKey.lastSessionFormats as any[]) {
+    expect(Array.isArray(persisted.formats)).toBe(true)
+    for (const record of persisted.formats as any[]) {
       expect(record.pathname).toBe(NAMED_PATH)
       expect(record.format).toEqual(expect.objectContaining({
         encoding: expect.any(String),
@@ -455,7 +453,7 @@ test.describe('save / close / session characterization (C-LARGE-DOC-STAGE-0 T-00
     // The real transport resolves the raw command name; mt_set_user_
     // preference is the backend broadcast command and is NOT the write
     // channel.
-    expect(log).toContain('mt_prefs_set_many')
+    expect(log).toContain('mt_commit_editor_session')
     expect(log).not.toContain('mt_set_user_preference')
     // No per-key mt_prefs_set write occurred for any lastSession* key.
     for (const key of ['lastSessionTabs', 'lastSessionActive', 'lastSessionFolders', 'lastSessionFormats']) {

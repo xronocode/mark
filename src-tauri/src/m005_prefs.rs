@@ -619,6 +619,12 @@ impl PrefsState {
         Ok(())
     }
 
+    pub(crate) fn public_snapshot(&self) -> Map<String, Value> {
+        self.all().into_iter().filter(|(key, _)| {
+            !crate::m001_editor_sessions::is_session_preference(key)
+        }).collect()
+    }
+
     pub fn all(&self) -> Map<String, Value> {
         self.inner
             .lock()
@@ -753,8 +759,16 @@ pub async fn mt_prefs_mutate_pin(
 
 /// Read a single pref by key.
 #[tauri::command]
-pub async fn mt_prefs_get(key: String, prefs: State<'_, PrefsState>) -> Result<Value, String> {
-    Ok(prefs.get(&key).unwrap_or(Value::Null))
+pub async fn mt_prefs_get(
+    key: String,
+    prefs: State<'_, PrefsState>,
+    windows: State<'_, crate::m001_editor_windows::EditorWindows>,
+    window: tauri::WebviewWindow,
+) -> Result<Value, String> {
+    let mut map = crate::m001_editor_sessions::EditorSessions::read_preferences(
+        &prefs, &windows, window.label(), vec![key.clone()],
+    );
+    Ok(map.remove(&key).unwrap_or(Value::Null))
 }
 
 /// Write a single pref. Persists synchronously to disk (atomic via
@@ -772,8 +786,11 @@ pub async fn mt_prefs_set(
     app: tauri::AppHandle,
     prefs: State<'_, PrefsState>,
 ) -> Result<(), String> {
+    if crate::m001_editor_sessions::is_session_preference(&key) {
+        return Err("MT_EDITOR_SESSION_OWNERSHIP_REQUIRED".into());
+    }
     prefs.set(key.clone(), value).map_err(|e| e.to_string())?;
-    let snapshot = prefs.all();
+    let snapshot = prefs.public_snapshot();
     // Broadcast to all webviews so cross-window listeners (registered
     // once at boot in src/renderer/src/bootstrap-ipc.js) update their
     // store state. Smart-review 2026-05-11 caught the swallowed Result
@@ -801,8 +818,11 @@ pub async fn mt_prefs_set_many(
     app: tauri::AppHandle,
     prefs: State<'_, PrefsState>,
 ) -> Result<(), String> {
+    if entries.iter().any(|entry| crate::m001_editor_sessions::is_session_preference(&entry.key)) {
+        return Err("MT_EDITOR_SESSION_OWNERSHIP_REQUIRED".into());
+    }
     prefs.set_many(entries).map_err(|e| e.to_string())?;
-    let snapshot = prefs.all();
+    let snapshot = prefs.public_snapshot();
     // Same broadcast semantics as mt_prefs_set, once per batch (not once
     // per key): the full snapshot on mt::user-preference to every
     // webview so cross-window listeners stay in sync.
@@ -826,8 +846,12 @@ pub async fn mt_prefs_set_many(
 pub async fn mt_prefs_get_many(
     keys: Vec<String>,
     prefs: State<'_, PrefsState>,
+    windows: State<'_, crate::m001_editor_windows::EditorWindows>,
+    window: tauri::WebviewWindow,
 ) -> Result<Value, String> {
-    let map = prefs.get_many(keys);
+    let map = crate::m001_editor_sessions::EditorSessions::read_preferences(
+        &prefs, &windows, window.label(), keys,
+    );
     safe_eprintln!(
         "[Prefs][get_many][BLOCK_INVOKED keys={}]",
         map.len()
@@ -838,7 +862,7 @@ pub async fn mt_prefs_get_many(
 /// Snapshot all prefs as an object. Useful for renderer bootstrap.
 #[tauri::command]
 pub async fn mt_prefs_get_all(prefs: State<'_, PrefsState>) -> Result<Value, String> {
-    let all = prefs.all();
+    let all = prefs.public_snapshot();
     safe_eprintln!("[Prefs][get_all][BLOCK_INVOKED keys={}]", all.len());
     Ok(Value::Object(all))
 }

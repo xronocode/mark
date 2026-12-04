@@ -907,7 +907,7 @@ pub(crate) fn merge_user_preference_inner(prefs: &PrefsState, args: &Value) -> O
     };
     let mut written = 0u32;
     for (k, v) in map {
-        if k == crate::m005_prefs::KEY_MIGRATION_NS {
+        if k == crate::m005_prefs::KEY_MIGRATION_NS || crate::m001_editor_sessions::is_session_preference(&k) {
             continue;
         }
         if let Err(e) = prefs.set(k.clone(), v) {
@@ -940,7 +940,7 @@ pub async fn mt_set_user_preference(
     // app.emit is documented as broadcasting; we additionally iterate
     // webview_windows() and emit to each individually for diagnostic
     // visibility (BLOCK_BROADCAST_HIT per window).
-    let snapshot = prefs.all();
+    let snapshot = prefs.public_snapshot();
     // Smart-review 2026-05-11 (F-THEME-DIAG): surface broadcast emit
     // failures so a silent emit fault doesn't masquerade as a renderer
     // listener bug. The per-window loop below also logs each emit, but
