@@ -422,6 +422,87 @@ describe('components/sideBar/fileSections.vue', () => {
     expect(usePinnedStore().isKnownMissing(path)).toBe(false)
   })
 
+  it.each([false, true])('rejects a pre-blur stat after refocus (previously missing: %s)', async (previouslyMissing) => {
+    const path = '/tmp/pin-a.md'
+    pinnedList = [path]
+    if (previouslyMissing) missingPaths.push(path)
+    await mountSections('pinned')
+    const open = row(path, 'pinned').get('.section-open')
+    const initialState = previouslyMissing ? 'true' : undefined
+    expect(open.attributes('aria-disabled')).toBe(initialState)
+    expect(usePinnedStore().isKnownMissing(path)).toBe(previouslyMissing)
+
+    const pending = []
+    invoke.mockImplementation((command, args) => {
+      if (command === 'mt_fs_stat') {
+        return new Promise((resolve, reject) => pending.push({ resolve, reject }))
+      }
+      return invokeFixture(command, args)
+    })
+    emitNative('mt::watch::event', { subscriptionId: 'folder', kind: 'modify', paths: [path] })
+    await flushPromises()
+    expect(pending).toHaveLength(1)
+
+    window.dispatchEvent(new Event('blur'))
+    await flushPromises()
+    expect(pending).toHaveLength(1)
+    window.dispatchEvent(new Event('focus'))
+    await flushPromises()
+
+    if (previouslyMissing) pending[0].resolve({ isFile: true })
+    else pending[0].reject(NOT_FOUND)
+    await flushPromises()
+    expect(usePinnedStore().isKnownMissing(path)).toBe(previouslyMissing)
+    expect(pending).toHaveLength(2)
+
+    if (previouslyMissing) pending[1].resolve({ isFile: true })
+    else pending[1].reject(NOT_FOUND)
+    await flushPromises()
+    expect(usePinnedStore().isKnownMissing(path)).toBe(!previouslyMissing)
+    expect(open.attributes('aria-disabled')).toBe(previouslyMissing ? undefined : 'true')
+
+    window.dispatchEvent(new Event('blur'))
+    window.dispatchEvent(new Event('focus'))
+    await flushPromises()
+    expect(pending).toHaveLength(2)
+  })
+
+  it('rechecks a row that is folded and unfolded before its old stat returns', async () => {
+    const path = '/tmp/z-newest.md'
+    recentList = [dated(path, TODAY)]
+    const pending = []
+    invoke.mockImplementation((command, args) => {
+      if (command === 'mt_fs_stat') {
+        return new Promise((resolve, reject) => pending.push({ resolve, reject }))
+      }
+      return invokeFixture(command, args)
+    })
+    await mountSections()
+    const day = pane().get('.section-day-toggle')
+    const open = row(path).get('.section-open')
+    await day.trigger('click')
+    expect(open.isVisible()).toBe(false)
+    await flushPromises()
+    expect(pending).toHaveLength(1)
+    await day.trigger('click')
+    expect(open.isVisible()).toBe(true)
+    await flushPromises()
+
+    pending[0].reject(NOT_FOUND)
+    await flushPromises()
+    expect(open.attributes('aria-disabled')).toBeUndefined()
+    expect(usePinnedStore().isKnownMissing(path)).toBe(false)
+    expect(pending).toHaveLength(2)
+
+    pending[1].resolve({ isFile: true })
+    await flushPromises()
+    expect(open.attributes('aria-disabled')).toBeUndefined()
+    await day.trigger('click')
+    await day.trigger('click')
+    await flushPromises()
+    expect(pending).toHaveLength(2)
+  })
+
   it('checks preloaded pins only when visible and starts at most four stats at once', async () => {
     pinnedList = Array.from({ length: 6 }, (_, index) => `/tmp/pin-${index}.md`)
     const pending = new Map()
