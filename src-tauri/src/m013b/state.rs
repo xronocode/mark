@@ -24,6 +24,7 @@ use crate::m013b::error::{IpcError, MT_FS_PATH_DENIED};
 use crate::m047_bookmarks::BookmarkAccess;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -49,12 +50,35 @@ impl GrantedPath {
     }
 }
 
+pub(crate) struct WorkspaceAccess {
+    pub(crate) path: PathBuf,
+    grants: Vec<Arc<PathGrant>>,
+    _legacy_bookmark: Option<BookmarkAccess>,
+}
+
+impl WorkspaceAccess {
+    pub(crate) fn permits_event(&self, path: &Path) -> bool {
+        path.starts_with(&self.path)
+            && (self.grants.is_empty()
+                || self.grants.iter().any(|grant| match grant.kind {
+                    GrantKind::File => grant.path == path,
+                    GrantKind::Tree => path.starts_with(&grant.path),
+                }))
+    }
+}
+
+#[derive(Default)]
+struct EditorAccess {
+    grants: Vec<Arc<PathGrant>>,
+    walks: HashMap<PathBuf, Arc<AtomicBool>>,
+}
+
 /// Active workspace sandbox. Wrapped in Mutex because Tauri's State<'_, T>
 /// requires Send+Sync; PathBuf alone is Send+Sync but mutating it from
 /// multiple commands requires interior mutability.
 pub struct SecurityCtx {
     sandbox: Mutex<PathBuf>,
-    editors: Mutex<HashMap<EditorTarget, Vec<Arc<PathGrant>>>>,
+    editors: Mutex<HashMap<EditorTarget, EditorAccess>>,
 }
 
 impl Default for SecurityCtx {
@@ -86,7 +110,11 @@ impl SecurityCtx {
             .lock()
             .expect("Editor grants poisoned")
             .remove(owner);
-        drop(retired);
+        if let Some(editor) = retired {
+            for active in editor.walks.values() {
+                active.store(false, Ordering::Release);
+            }
+        }
     }
 
     /// Called by trusted native grant sources, with the picked path and
@@ -109,7 +137,10 @@ impl SecurityCtx {
             _bookmark: bookmark,
         });
         let mut editors = self.editors.lock().expect("Editor grants poisoned");
-        let grants = editors.get_mut(owner).ok_or_else(|| denied("fs grant"))?;
+        let grants = &mut editors
+            .get_mut(owner)
+            .ok_or_else(|| denied("fs grant"))?
+            .grants;
         if let Some(existing) = grants
             .iter_mut()
             .find(|existing| existing.path == path && existing.kind == kind)
@@ -138,8 +169,9 @@ impl SecurityCtx {
         let editors = self.editors.lock().expect("Editor grants poisoned");
         let grant = editors
             .get(owner)
-            .and_then(|grants| {
-                grants
+            .and_then(|editor| {
+                editor
+                    .grants
                     .iter()
                     .filter(|entry| match entry.kind {
                         GrantKind::File => path == entry.path,
@@ -150,6 +182,98 @@ impl SecurityCtx {
             .cloned()
             .ok_or_else(|| denied(command))?;
         Ok(GrantedPath { path, grant })
+    }
+
+    pub(crate) fn workspace_access(
+        &self,
+        owner: &EditorTarget,
+        requested: &str,
+        allow_file_parent: bool,
+        command: &str,
+    ) -> Result<WorkspaceAccess, IpcError> {
+        let requested_path = Path::new(requested);
+        if !requested_path.is_absolute() && owner.label() != "main" {
+            return Err(denied(command));
+        }
+
+        if requested_path.is_absolute() {
+            match m010_security::check_path(Path::new("/"), requested_path) {
+                Ok(path) => {
+                    let editors = self.editors.lock().expect("Editor grants poisoned");
+                    let editor = editors.get(owner).ok_or_else(|| denied(command))?;
+                    let grants: Vec<_> = editor
+                        .grants
+                        .iter()
+                        .filter(|grant| match grant.kind {
+                            GrantKind::Tree => path.starts_with(&grant.path),
+                            GrantKind::File => {
+                                allow_file_parent && grant.path.parent() == Some(path.as_path())
+                            }
+                        })
+                        .cloned()
+                        .collect();
+                    if !grants.is_empty() {
+                        return Ok(WorkspaceAccess {
+                            path,
+                            grants,
+                            _legacy_bookmark: None,
+                        });
+                    }
+                }
+                Err(error) if owner.label() != "main" => {
+                    return Err(IpcError::from_security_path(command, error));
+                }
+                Err(_) => {}
+            }
+        }
+
+        // Primary compatibility remains until all native open and restore
+        // routes have migrated to explicit grants.
+        if owner.label() != "main" {
+            return Err(denied(command));
+        }
+        let bookmark = crate::m047_bookmarks::ensure_access(requested);
+        let path = m010_security::check_path(&self.sandbox(), requested_path)
+            .map_err(|error| IpcError::from_security_path(command, error))?;
+        Ok(WorkspaceAccess {
+            path,
+            grants: Vec::new(),
+            _legacy_bookmark: Some(bookmark),
+        })
+    }
+
+    pub(crate) fn begin_walk(&self, owner: &EditorTarget, root: &Path) -> Option<Arc<AtomicBool>> {
+        let mut editors = self.editors.lock().expect("Editor grants poisoned");
+        let editor = editors.get_mut(owner)?;
+        let active = Arc::new(AtomicBool::new(true));
+        if let Some(previous) = editor.walks.insert(root.to_owned(), active.clone()) {
+            previous.store(false, Ordering::Release);
+        }
+        Some(active)
+    }
+
+    pub(crate) fn finish_walk(&self, owner: &EditorTarget, root: &Path, lease: &Arc<AtomicBool>) {
+        let mut editors = self.editors.lock().expect("Editor grants poisoned");
+        if let Some(editor) = editors.get_mut(owner) {
+            if editor
+                .walks
+                .get(root)
+                .is_some_and(|current| Arc::ptr_eq(current, lease))
+            {
+                editor.walks.remove(root);
+            }
+        }
+    }
+
+    pub(crate) fn stop_walk(&self, owner: &EditorTarget, requested: &Path) {
+        let root = m010_security::check_path(Path::new("/"), requested)
+            .unwrap_or_else(|_| requested.to_owned());
+        let mut editors = self.editors.lock().expect("Editor grants poisoned");
+        if let Some(editor) = editors.get_mut(owner) {
+            if let Some(active) = editor.walks.remove(&root) {
+                active.store(false, Ordering::Release);
+            }
+        }
     }
 
     /// Read the current sandbox. Returns a clone (PathBuf is cheap; we

@@ -48,7 +48,6 @@
 // END_CHANGE_SUMMARY
 
 use crate::m001_editor_windows::{EditorTarget, EditorWindows};
-use crate::m010_security;
 use crate::m013b::error::IpcError;
 use crate::m013b::state::SecurityCtx;
 use ignore::WalkBuilder;
@@ -1174,16 +1173,10 @@ pub async fn mt_search_spawn(
         .ok_or_else(|| search_owner_error(cmd, "The editor window is unavailable"))?;
 
     let opts = options.unwrap_or_default();
-    let sandbox = sec.sandbox();
-
-    // Validate every root through M-010 BEFORE registering the search.
-    let mut validated_roots: Vec<PathBuf> = Vec::with_capacity(directories.len());
-    for dir in &directories {
-        let p = Path::new(dir);
-        let v = m010_security::check_path(&sandbox, p)
-            .map_err(|e| IpcError::from_security_path(cmd, e))?;
-        validated_roots.push(v);
-    }
+    // Retain the caller's directory permissions until the worker exits.
+    let roots = directories.iter()
+        .map(|dir| sec.workspace_access(&owner, dir, false, cmd))
+        .collect::<Result<Vec<_>, _>>()?;
 
     // C-15 T-M4: App Store builds spawn no binaries — the same wire
     // contract streams from an in-process ignore+regex walker instead.
@@ -1224,6 +1217,7 @@ pub async fn mt_search_spawn(
     let search_id_for_thread = search_id.clone();
     let registry_app_handle = app.clone();
     std::thread::spawn(move || {
+        let validated_roots: Vec<_> = roots.iter().map(|root| root.path.clone()).collect();
         // 120 ms warm-up so the renderer's listen() registration
         // completes before any event fires (see RACE rationale in
         // F-SEARCH-DISABLED-FOR-ALPHA followup).
@@ -1253,6 +1247,7 @@ pub async fn mt_search_spawn(
         );
         let registry: tauri::State<'_, SearchRegistry> = registry_app_handle.state();
         registry.remove(&owner, &search_id_for_thread);
+        drop(roots);
     });
 
     Ok(())

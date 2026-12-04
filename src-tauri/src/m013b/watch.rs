@@ -30,9 +30,8 @@
 //   - 2026-04-28 B1-step-6: initial stub returning Err(MT_NOT_IMPLEMENTED).
 
 use crate::m001_editor_windows::{EditorTarget, EditorWindows};
-use crate::m010_security;
 use crate::m013b::error::IpcError;
-use crate::m013b::state::SecurityCtx;
+use crate::m013b::state::{SecurityCtx, WorkspaceAccess};
 use notify_debouncer_full::notify::{self, EventKind, RecursiveMode};
 use notify_debouncer_full::{new_debouncer, Debouncer, RecommendedCache};
 use serde::Serialize;
@@ -84,13 +83,26 @@ pub trait EventSink: Send + Sync {
 struct TauriEventSink {
     app: AppHandle,
     owner: EditorTarget,
-    _bookmark: crate::m047_bookmarks::BookmarkAccess,
+    access: WorkspaceAccess,
 }
 impl EventSink for TauriEventSink {
     fn emit(&self, event: &WatchEvent) {
+        let paths: Vec<_> = event
+            .paths
+            .iter()
+            .filter(|path| self.access.permits_event(Path::new(path)))
+            .cloned()
+            .collect();
+        if paths.is_empty() {
+            return;
+        }
+        let scoped = WatchEvent {
+            paths,
+            ..event.clone()
+        };
         if let Err(e) = self
             .owner
-            .emit_private(&self.app, WATCH_EVENT_CHANNEL, event.clone())
+            .emit_private(&self.app, WATCH_EVENT_CHANNEL, scoped)
         {
             safe_eprintln!("[FsWatcher][onEvent][BLOCK_EMIT_FAILED reason={e}]");
         }
@@ -411,17 +423,16 @@ pub async fn mt_watch_subscribe(
     let owner = editors
         .target(window.label())
         .ok_or_else(|| unavailable_owner(cmd))?;
-    let bookmark = crate::m047_bookmarks::ensure_access(&path);
-    let validated = m010_security::check_path(&sec.sandbox(), Path::new(&path))
-        .map_err(|e| IpcError::from_security_path(cmd, e))?;
-
+    let recursive = recursive.unwrap_or(true);
+    let access = sec.workspace_access(&owner, &path, !recursive, cmd)?;
+    let validated = access.path.clone();
     let sink = Arc::new(TauriEventSink {
         app: app.clone(),
         owner: owner.clone(),
-        _bookmark: bookmark,
+        access,
     });
     let id = registry
-        .add(&owner, &validated, recursive.unwrap_or(true), sink)
+        .add(&owner, &validated, recursive, sink)
         .map_err(|error| IpcError {
             code: "MT_WATCH_START_FAILED".into(),
             message: error.to_string(),
