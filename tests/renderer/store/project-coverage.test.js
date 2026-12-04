@@ -369,11 +369,44 @@ describe('store/project — coverage gaps', () => {
       })
     })
 
+    it('keeps an open workspace file eligible for reload after an atomic replacement', async () => {
+      const pathname = '/root/replaced.md'
+      const store = await loadStore()
+      store.ADD_PROJECT('/root')
+      editorStubRef.tabs = [{ pathname }]
+      ipcFsStatMock.mockResolvedValueOnce({ isFile: true, isDirectory: false })
+      await store._handleWatchEvent('/root', { kind: 'remove', paths: [pathname] })
+
+      expect(unlinkFileSpy).not.toHaveBeenCalled()
+      expect(unlinkDirectorySpy).not.toHaveBeenCalled()
+      expect(editorStubRef.APPLY_FILE_CHANGE).toHaveBeenCalledExactlyOnceWith('change', { pathname })
+    })
+
+    it('does not let an older missing-file probe remove a file after a newer create', async () => {
+      const pathname = '/root/reappeared.md'
+      const store = await loadStore()
+      store.ADD_PROJECT('/root')
+      editorStubRef.tabs = [{ pathname }]
+      const onEvent = ipcWatchSubscribeMock.mock.calls.find(([root]) => root === '/root')[1]
+      let rejectRemoval
+      ipcFsStatMock.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectRemoval = reject }))
+      ipcFsStatMock.mockResolvedValueOnce({ isFile: true, isDirectory: false })
+      const removal = onEvent({ kind: 'remove', paths: [pathname] })
+      await onEvent({ kind: 'create', paths: [pathname] })
+      rejectRemoval({ code: 'MT_FS_NOT_FOUND' })
+      await removal
+
+      expect(unlinkFileSpy).not.toHaveBeenCalled()
+      expect(unlinkDirectorySpy).not.toHaveBeenCalled()
+      expect(editorStubRef.APPLY_FILE_CHANGE).toHaveBeenCalledExactlyOnceWith('add', { pathname })
+    })
+
     it('remove + no matching tab → tree events but no APPLY_FILE_CHANGE', async () => {
       const store = await loadStore()
       store.ADD_PROJECT('/root')
       editorStubRef.tabs = [] // no matching tab
 
+      ipcFsStatMock.mockRejectedValueOnce({ code: 'MT_FS_NOT_FOUND' })
       await store._handleWatchEvent('/root', {
         kind: 'remove',
         paths: ['/root/gone.md']
