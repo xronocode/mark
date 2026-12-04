@@ -37,7 +37,7 @@
 //   mt_cmd_open_file - Pick and open a file through the native File command.
 //   build_open_new_tab_payload - Read a file into the legacy document payload.
 //   emit_open_new_tab - Emit a default-mode document-open event.
-//   emit_open_new_tab_ext - Emit a document-open event carrying preview/watch/diff flags.
+//   emit_external_open - Deliver a Finder or CLI open to its registered editor.
 //   merge_user_preference_inner - Persist compatibility preference updates.
 //   mt_set_user_preference - Apply renderer preference changes through the shared store.
 //   mt_set_user_data - Persist compatibility user-data keys.
@@ -128,7 +128,7 @@ use crate::PendingOpens;
 /// The tab strip defaults on for profiles without a valid canonical choice.
 ///
 /// M-025.1 untitled-suppression (smoke 2026-05-11): `addBlankTab` is now
-/// driven by `PendingOpens.had_initial_opens`. If any path was enqueued
+/// driven by the requesting editor’s `PendingOpens` queue. If any path was enqueued
 /// or direct-emitted (Finder double-click, CLI args, drag-onto-Dock),
 /// addBlankTab=false so the renderer does NOT create a spurious
 /// Untitled-1 alongside the opened file. Plain launches (no pending
@@ -167,9 +167,9 @@ pub async fn mt_request_keybindings(
         .and_then(|v| v.as_str().map(|s| s.to_string()))
         .unwrap_or_else(|| "default".to_string());
 
-    let had_opens = pending
-        .had_initial_opens
-        .load(std::sync::atomic::Ordering::SeqCst);
+    let editor = app.state::<crate::m001_editor_windows::EditorWindows>()
+        .target(window.label()).ok_or("MT_EDITOR_UNAVAILABLE")?;
+    let had_opens = pending.had_initial_opens(&editor);
     let add_blank_tab = !had_opens;
     // M-025.2: same `!had_opens` expression — when the app was cold-
     // launched via Finder / CLI with a path, hide the sidebar; otherwise
@@ -189,11 +189,9 @@ pub async fn mt_request_keybindings(
         "[v1_compat][bootstrap_editor][BLOCK_EMIT add_blank_tab={add_blank_tab} had_initial_opens={had_opens} side_bar={side_bar_visibility} side_bar_pref={side_bar_visibility_pref} side_bar_overridden={had_opens} tab_bar={tab_bar_visibility} source_code={source_code_mode_enabled} line_ending={line_ending}]"
     );
 
-    // Use AppHandle::emit so the event reaches every listener; window
-    // label "main" is the standard Mark window per tauri.conf.json.
-    let _ = window.label();
-    let _ = app.webview_windows();
-    if let Err(e) = window.emit("mt::bootstrap-editor", &config) {
+    if let Err(e) = app.emit_to(
+        tauri::EventTarget::webview_window(editor.label()), "mt::bootstrap-editor", &config,
+    ) {
         safe_eprintln!(
             "[v1_compat][bootstrap_editor][BLOCK_EMIT_FAILED err={e}]"
         );
@@ -537,7 +535,7 @@ pub async fn mt_open_file(
     };
 
     let restored = parse_restored_open_format(&args)?;
-    emit_open_new_tab_with_options(window.app_handle(), window.label(), &pathname, false, false, false, restored)
+    emit_open_new_tab_with_options(window.app_handle(), window.label(), &pathname, false, false, false, restored, None)
 
 }
 
@@ -642,18 +640,18 @@ pub(crate) fn emit_open_new_tab(
     pathname: &str,
     preview_mode: bool,
 ) -> Result<(), String> {
-    emit_open_new_tab_ext(app, label, pathname, preview_mode, false, false)
+    emit_open_new_tab_with_options(app, label, pathname, preview_mode, false, false, None, None)
 }
 
-pub(crate) fn emit_open_new_tab_ext(
+pub(crate) fn emit_external_open(
     app: &tauri::AppHandle,
-    label: &str,
-    pathname: &str,
-    preview_mode: bool,
-    watch_mode: bool,
-    diff_mode: bool,
+    editor: &crate::m001_editor_windows::EditorTarget,
+    request: &crate::LaunchOpen,
 ) -> Result<(), String> {
-    emit_open_new_tab_with_options(app, label, pathname, preview_mode, watch_mode, diff_mode, None)
+    emit_open_new_tab_with_options(
+        app, editor.label(), &request.path, request.preview, request.watch, request.diff,
+        None, Some((editor, request)),
+    )
 }
 
 fn emit_open_new_tab_with_options(
@@ -664,12 +662,16 @@ fn emit_open_new_tab_with_options(
     watch_mode: bool,
     diff_mode: bool,
     restored: Option<Value>,
+    external: Option<(&crate::m001_editor_windows::EditorTarget, &crate::LaunchOpen)>,
 ) -> Result<(), String> {
     use crate::m001_editor_windows::{EditorWindows, OpenAdmission};
     use std::path::Path;
 
     let editors = app.state::<EditorWindows>();
     let editor = editors.ready_target(label).ok_or("MT_EDITOR_UNAVAILABLE")?;
+    if external.is_some_and(|(expected, _)| expected != &editor) {
+        return Err("MT_EDITOR_UNAVAILABLE".into());
+    }
     let security = app.state::<crate::m013b::SecurityCtx>();
     let requested = Path::new(pathname);
     if !requested.is_absolute() {
@@ -679,9 +681,9 @@ fn emit_open_new_tab_with_options(
     let mut legacy = None;
     let canonical = match access.as_ref() {
         Ok(access) => access.path.clone(),
-        Err(_) if label == "main" => {
-            // The initial editor still receives the legacy launch, Recent
-            // and clipboard routes. Secondary editors require a grant.
+        Err(_) if external.is_some() || label == "main" => {
+            // A trusted OS launch can request access in the addressed editor.
+            // The primary Recent and clipboard routes retain compatibility.
             let bookmark = crate::m047_bookmarks::ensure_access(pathname);
             let path = crate::m010_security::check_path(Path::new("/"), Path::new(bookmark.as_str()))
                 .map_err(|_| "MT_DOCUMENT_PATH_DENIED")?;
@@ -691,20 +693,21 @@ fn emit_open_new_tab_with_options(
         Err(error) => return Err(error.code.clone()),
     };
     let path = canonical.to_str().ok_or("MT_DOCUMENT_INVALID_PATH")?;
-    let ticket = match editors.reserve_open(&editor, canonical.clone())? {
+    let admission = match external {
+        Some((_, request)) => editors.reserve_document_open(&editor, canonical.clone(), Some(request.clone())),
+        None => editors.reserve_open(&editor, canonical.clone()),
+    }?;
+    let ticket = match admission {
         OpenAdmission::Deliver(ticket) => ticket,
         OpenAdmission::Pending(_) => return Ok(()),
         OpenAdmission::Focus(existing) => {
-            existing.emit_private(app, "mt::activate-owned-document", json!({ "pathname": path }))
+            let sent = existing.emit_private(app, "mt::activate-owned-document", json!({ "pathname": path }))
                 .map_err(|error| error.to_string())?;
-            if existing != editor {
-                if let Some(window) = app.get_webview_window(existing.label()) {
-                    let _ = window.show();
-                    if window.is_minimized().unwrap_or(false) {
-                        let _ = window.unminimize();
-                    }
-                    let _ = window.set_focus();
-                }
+            if !sent {
+                return Err("MT_EDITOR_UNAVAILABLE".into());
+            }
+            if external.is_some() || existing != editor {
+                focus_opened_editor(app, &existing);
             }
             return Ok(());
         }
@@ -712,6 +715,11 @@ fn emit_open_new_tab_with_options(
 
     let result = (|| {
         let mut document = build_open_new_tab_payload(path, preview_mode)?;
+        if external.is_some() {
+            if let Err(error) = crate::m047_bookmarks::remember(pathname) {
+                crate::m047_bookmarks::report_persistence_failure(&error);
+            }
+        }
         security.retain_open_file(&editor, canonical.clone(), access.as_ref().ok(), legacy)
             .map_err(|error| error.code)?;
         if let Some(choice) = restored {
@@ -728,14 +736,37 @@ fn emit_open_new_tab_with_options(
         Ok(())
     })();
     if let Err(code) = result {
-        editors.cancel_delivery(&editor, ticket);
+        let cancelled = editors.cancel_delivery(&editor, ticket);
+        if !cancelled && external.is_some() && code == "MT_EDITOR_UNAVAILABLE" {
+            // Destruction already owns recovery for this external request.
+            return Ok(());
+        }
         let _ = editor.emit_private(app, "mt::open-file-failed", json!({ "code": code }));
         return Err(code);
+    }
+    if external.is_some() {
+        focus_opened_editor(app, &editor);
     }
     safe_eprintln!(
         "[v1_compat][open_new_tab][BLOCK_OPENED path={pathname} preview={preview_mode}]"
     );
     Ok(())
+}
+
+fn focus_opened_editor(app: &tauri::AppHandle, editor: &crate::m001_editor_windows::EditorTarget) {
+    let editors = app.state::<crate::m001_editor_windows::EditorWindows>();
+    if editors.ready_target(editor.label()).as_ref() != Some(editor) {
+        return;
+    }
+    if let Some(window) = app.get_webview_window(editor.label()) {
+        let _ = window.show();
+        if window.is_minimized().unwrap_or(false) {
+            let _ = window.unminimize();
+        }
+        if !window.is_focused().unwrap_or(false) {
+            let _ = window.set_focus();
+        }
+    }
 }
 
 // ──────────────────────────────────────────────────────────────────────
