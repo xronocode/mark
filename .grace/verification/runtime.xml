@@ -13360,6 +13360,7 @@
         <Command>Windows polygon: cua hotkey delivery_mode=foreground — Ctrl+Alt+S engages source mode with the mode chip rendered; Ctrl+S writes a dirty scratch doc (mtime moves); Ctrl+N opens a tab</Command>
       </Commands>
       <Scenarios>
+        <Scenario>C-EDITOR-MULTIWINDOW T-006: the native menu and hidden-menu shortcut table agree on Ctrl+Shift+N. The renderer keyboard regression sends one native New Window request and preserves local tab state.</Scenario>
         <Scenario>scenario-1 (parity): the table equals the win-relevant m009_menu.rs accelerators minus the documented exclusions (zoom trio alive in app.vue; fullscreen collapses into Ctrl+F), every commandId resolves through the registry, and drift in either direction fails the m009 cross-check.</Scenario>
         <Scenario>scenario-2 (guards): physical-code matching works on non-Latin layouts, mac meta chords/IME composition/auto-repeat never match, Ctrl+A carves out non-editor input surfaces while serving the editor, and unmatched chords pass through.</Scenario>
         <Scenario>scenario-3 (e2e): real key presses on the forced dispatcher — Ctrl+Alt+S turns sourceCode on and renders the mode chip, Ctrl+S dispatches file.save, Ctrl+W closes the focused tab; without the seam a darwin-built app stays silent.</Scenario>

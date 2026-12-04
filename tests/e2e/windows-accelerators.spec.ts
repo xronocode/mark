@@ -112,6 +112,21 @@ test.describe('window menu accelerators (C-WINDOWS-MENU-ACCELERATORS)', () => {
       .toBe(0)
   })
 
+  test('Ctrl+Shift+N requests one editor window without adding a tab locally', async ({ page }) => {
+    await bootEditor(page)
+    await openFileTab(page, '/tmp/wacc/new-window.md', DOC)
+    await page.evaluate(() => {
+      const w = window as any
+      w.__invokeLog = []
+      w.__mockInvoke.mt_cmd_new_editor_window = () => null
+    })
+    const before = await editorState(page)
+    await page.keyboard.press('Control+Shift+N')
+    await expect.poll(() => page.evaluate(() => (window as any).__invokeLog
+      .filter((command: string) => command === 'mt_cmd_new_editor_window').length)).toBe(1)
+    expect(await editorState(page)).toEqual(before)
+  })
+
   test('4. darwin gate: without the seam the dispatcher stays off on darwin builds', async ({ page }) => {
     await page.addInitScript(() => {
       delete (window as any).__FORCE_WINDOW_ACCELERATORS

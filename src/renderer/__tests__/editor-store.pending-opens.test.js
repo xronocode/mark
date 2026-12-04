@@ -137,10 +137,10 @@ describe('editor store / M-025 pending-opens drain receiver', () => {
       filename: 'a.md',
       markdown: '# A'
     })
-    await expect(
-      editor.NEW_TAB_WITH_CONTENT({ markdownDocument: md, options: {}, selected: true })
-    ).resolves.toBeUndefined()
-    // The new tab landed.
+    const opened = await editor.NEW_TAB_WITH_CONTENT({ markdownDocument: md, options: {}, selected: true })
+    // The native adoption path also uses the returned tab's identity.
+    expect(opened?.id).toBeTruthy()
+    expect(opened.id).toBe(editor.currentFile.id)
     expect(editor.currentFile?.pathname).toBe('/tmp/a.md')
   })
 
