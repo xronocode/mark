@@ -20,6 +20,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-SIDEBAR-FILES-RECENTS T-030: check initial pin availability and focus and drag cancellation.
 //   - 2026-12-04: cover delayed activation during pane changes, retries for removed entries, and pinned-menu keyboard focus.
 //   LAST_CHANGE: v1.4.0 - 2026-12-03 C-SIDEBAR-FILES-RECENTS T-030: assert dated grouping, snapshot and activation guards, committed pin intent and bounded checks.
 //   v1.3.0 - 2026-10-19 C-67: Clear Recent broom tests.
@@ -264,6 +265,45 @@ describe('components/sideBar/fileSections.vue', () => {
     expect(invoke.mock.calls.some(([command]) => command === 'mt_prefs_mutate_pin')).toBe(false)
   })
 
+  it('focuses the Pinned heading when a watcher removes the focused pin target', async () => {
+    const path = '/tmp/first.md'
+    pinnedList = []
+    await mountSections('pinned')
+    const editor = useEditorStore()
+    editor.tabs = [{ id: 'first', filename: 'first.md', pathname: path }]
+    editor.currentFile = editor.tabs[0]
+    await flushPromises()
+    const button = pane('pinned').get('.section-pin-current')
+    button.element.focus()
+    await button.trigger('keydown', { key: 'Enter' })
+    missingPaths.push(path)
+    emitNative('mt::watch::event', { subscriptionId: 'folder', kind: 'remove', paths: [path] })
+    await flushPromises()
+
+    expect(pane('pinned').find('.section-pin-current').exists()).toBe(false)
+    expect(document.activeElement).toBe(pane('pinned').get('h2').element)
+    expect(invoke.mock.calls.filter(([command]) => command === 'mt_prefs_mutate_pin')).toHaveLength(0)
+  })
+
+  it('moves focus to the first committed pin when another window pins a different file', async () => {
+    pinnedList = []
+    await mountSections('pinned')
+    const editor = useEditorStore()
+    editor.tabs = [{ id: 'first', filename: 'first.md', pathname: '/tmp/first.md' }]
+    editor.currentFile = editor.tabs[0]
+    await flushPromises()
+    pane('pinned').get('.section-pin-current').element.focus()
+
+    const remotePin = '/tmp/remote.md'
+    pinnedList = [remotePin]
+    await usePinnedStore().LOAD_PINNED_FILES()
+    await flushPromises()
+
+    expect(pane('pinned').find('.section-pin-current').exists()).toBe(false)
+    expect(document.activeElement).toBe(row(remotePin, 'pinned').get('.section-open').element)
+    expect(invoke.mock.calls.filter(([command]) => command === 'mt_prefs_mutate_pin')).toHaveLength(0)
+  })
+
   it('groups by local day, retains MRU order and exposes duplicate paths and localized times', async () => {
     recentList = [
       dated('/tmp/missing-date.md'),
@@ -323,6 +363,56 @@ describe('components/sideBar/fileSections.vue', () => {
     await unavailable.get('.section-open').trigger('click')
     await flushPromises()
     expect(window.electron.ipcRenderer.send).toHaveBeenCalledWith('mt::open-file', '/tmp/f2.md', {})
+  })
+
+  it('keeps a pin unavailable when its path is a directory and recovers when the file returns', async () => {
+    const path = '/tmp/pin-a.md'
+    let isFile = false
+    invoke.mockImplementation((command, args) => (
+      command === 'mt_fs_stat' && args.path === path ? { isFile } : invokeFixture(command, args)
+    ))
+    await mountSections('pinned')
+    expect(statReads().filter(([, args]) => args.path === path)).toHaveLength(1)
+    const open = row(path, 'pinned').get('.section-open')
+    expect(open.attributes('aria-disabled')).toBe('true')
+    await open.trigger('click')
+    expect(window.electron.ipcRenderer.send).not.toHaveBeenCalled()
+
+    isFile = true
+    emitNative('mt::watch::event', { subscriptionId: 'folder', kind: 'access', paths: [path] })
+    await flushPromises()
+    expect(statReads().filter(([, args]) => args.path === path)).toHaveLength(1)
+    expect(open.attributes('aria-disabled')).toBe('true')
+    emitNative('mt::watch::event', { subscriptionId: 'folder', kind: 'create', paths: [path] })
+    await flushPromises()
+
+    expect(statReads().filter(([, args]) => args.path === path)).toHaveLength(2)
+    expect(open.attributes('aria-disabled')).toBeUndefined()
+    await open.trigger('click')
+    await flushPromises()
+    expect(window.electron.ipcRenderer.send).toHaveBeenCalledWith('mt::open-file', path, {})
+  })
+
+  it('checks preloaded pins only when visible and starts at most four stats at once', async () => {
+    pinnedList = Array.from({ length: 6 }, (_, index) => `/tmp/pin-${index}.md`)
+    const pending = new Map()
+    invoke.mockImplementation((command, args) => {
+      if (command === 'mt_fs_stat') return new Promise((resolve) => pending.set(args.path, resolve))
+      return invokeFixture(command, args)
+    })
+    await mountSections('files')
+    expect(statReads()).toHaveLength(0)
+    await wrapper.setProps({ activePane: 'pinned' })
+    await flushPromises()
+    expect([...pending.keys()]).toEqual(pinnedList.slice(0, 4))
+
+    pending.get(pinnedList[0])({ isFile: true })
+    await flushPromises()
+    expect([...pending.keys()]).toEqual(pinnedList.slice(0, 5))
+    await wrapper.setProps({ activePane: 'files' })
+    for (const resolve of pending.values()) resolve({ isFile: true })
+    await flushPromises()
+    expect(statReads()).toHaveLength(5)
   })
 
   it('rejects a remotely removed pressed or keyboard target before applying the queued snapshot', async () => {
@@ -669,6 +759,32 @@ describe('components/sideBar/fileSections.vue', () => {
     await row('/tmp/pin-gone.md', 'pinned').trigger('drop', { clientY: 1 })
     await flushPromises()
     expect(names('pinned')).toEqual(['pin-b.md', 'pin-gone.md', 'pin-a.md'])
+  })
+
+  it.each([
+    ['Escape', () => new KeyboardEvent('keydown', { key: 'Escape' })],
+    ['pointer cancellation', () => new Event('pointercancel')],
+    ['window blur', () => new Event('blur')]
+  ])('ignores a delayed Pinned drop after %s', async (reason, cancel) => {
+    await mountSections('pinned')
+    const first = row('/tmp/pin-a.md', 'pinned')
+    const last = row('/tmp/pin-gone.md', 'pinned')
+    await first.trigger('dragstart')
+    window.dispatchEvent(cancel())
+    await last.trigger('drop', { clientY: 1 })
+    await flushPromises()
+
+    expect(names('pinned')).toEqual(['pin-a.md', 'pin-b.md', 'pin-gone.md'])
+    expect(invoke.mock.calls.filter(([command]) => command === 'mt_prefs_mutate_pin')).toHaveLength(0)
+
+    if (reason === 'window blur') window.dispatchEvent(new Event('focus'))
+    await first.trigger('dragstart')
+    await last.trigger('drop', { clientY: -1 })
+    await flushPromises()
+    expect(invoke).toHaveBeenCalledWith('mt_prefs_mutate_pin', {
+      intent: { kind: 'move', path: '/tmp/pin-a.md', destination: '/tmp/pin-gone.md', position: 'before' }
+    })
+    expect(names('pinned')).toEqual(['pin-b.md', 'pin-a.md', 'pin-gone.md'])
   })
 
   it('does not reorder on an outside drop, dropping onto itself, or dragging an action button', async () => {
