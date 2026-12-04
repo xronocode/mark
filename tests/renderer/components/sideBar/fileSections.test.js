@@ -556,6 +556,47 @@ describe('components/sideBar/fileSections.vue', () => {
     expect(document.activeElement).toBe(row('/tmp/pin-gone.md', 'pinned').get('.section-row-actions').element)
   })
 
+  it('activates the existing dirty editor tab without reopening its pinned file', async () => {
+    await mountSections('pinned')
+    const editor = useEditorStore()
+    editor.tabs = [
+      { id: 'draft', pathname: '/tmp/pin-a.md', isSaved: false, markdown: '# Current draft' },
+      { id: 'other', pathname: '/tmp/pin-b.md', isSaved: true }
+    ]
+    editor.currentFile = editor.tabs[1]
+    const update = vi.spyOn(editor, 'UPDATE_CURRENT_FILE').mockImplementation((tab) => { editor.currentFile = tab })
+    try {
+      await flushPromises()
+      const open = row('/tmp/pin-a.md', 'pinned').get('.section-open')
+      expect(open.attributes('aria-description')).toContain('Unsaved changes')
+      await open.trigger('click')
+      await open.trigger('click')
+
+      expect(update).toHaveBeenCalledOnce()
+      expect(editor.currentFile).toMatchObject({ id: 'draft', markdown: '# Current draft', isSaved: false })
+      expect(open.attributes('aria-current')).toBe('true')
+      expect(window.electron.ipcRenderer.send).not.toHaveBeenCalled()
+    } finally {
+      update.mockRestore()
+    }
+  })
+
+  it('dismisses an open menu after an external unpin and focuses the next row', async () => {
+    await mountSections('pinned')
+    await row('/tmp/pin-a.md', 'pinned').get('.section-row-actions').trigger('click')
+    const menu = pane('pinned').get('[role="menu"]')
+    expect(menu.element.contains(document.activeElement)).toBe(true)
+
+    pinnedList.shift()
+    await usePinnedStore().LOAD_PINNED_FILES()
+    await flushPromises()
+
+    expect(pane('pinned').find('[role="menu"]').exists()).toBe(false)
+    expect(names('pinned')).toEqual(['pin-b.md', 'pin-gone.md'])
+    expect(document.activeElement).toBe(row('/tmp/pin-b.md', 'pinned').get('.section-row-actions').element)
+    expect(invoke.mock.calls.filter(([command]) => command === 'mt_prefs_mutate_pin')).toHaveLength(0)
+  })
+
   it('skips disabled pinned actions on the keyboard and restores the trigger on Escape', async () => {
     await mountSections('pinned')
     const trigger = row('/tmp/pin-a.md', 'pinned').get('.section-row-actions')
@@ -596,6 +637,28 @@ describe('components/sideBar/fileSections.vue', () => {
     await row('/tmp/pin-gone.md', 'pinned').trigger('drop', { clientY: 1 })
     await flushPromises()
     expect(names('pinned')).toEqual(['pin-b.md', 'pin-gone.md', 'pin-a.md'])
+  })
+
+  it('does not reorder on an outside drop, dropping onto itself, or dragging an action button', async () => {
+    await mountSections('pinned')
+    const first = row('/tmp/pin-a.md', 'pinned')
+    const second = row('/tmp/pin-b.md', 'pinned')
+    const dataTransfer = { dropEffect: 'none', setData: vi.fn() }
+
+    await second.trigger('dragover', { dataTransfer })
+    await second.trigger('drop')
+    expect(dataTransfer.dropEffect).toBe('none')
+
+    await first.trigger('dragstart', { dataTransfer })
+    await second.trigger('dragover', { dataTransfer })
+    expect(dataTransfer.dropEffect).toBe('move')
+    await first.trigger('drop')
+
+    await first.get('.section-row-actions').trigger('dragstart', { dataTransfer })
+    await second.trigger('drop')
+
+    expect(invoke.mock.calls.filter(([command]) => command === 'mt_prefs_mutate_pin')).toHaveLength(0)
+    expect(names('pinned')).toEqual(['pin-a.md', 'pin-b.md', 'pin-gone.md'])
   })
 
   it('releases both IPC listeners after repeated pane changes and disposal', async () => {
