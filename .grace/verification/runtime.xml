@@ -3582,6 +3582,7 @@
       </Commands>
       <Scenarios>
         <Scenario>C-EDITOR-MULTIWINDOW: editor-store.pending-opens.test.js opens a native-owned tab in a ready editor with selection deferred, selects it, and verifies that its first rich edit changes the stored Markdown and marks the tab dirty.</Scenario>
+        <Scenario>C-EDITOR-MULTIWINDOW: editor-multiwindow.spec.ts sends a matching native Quit cancellation while confirmation is open. The prompt closes and preserves the draft. An unrelated cancellation leaves the prompt open. A later Quit can present a fresh confirmation.</Scenario>
         <Scenario>C-EDITOR-MULTIWINDOW T-003: editor-multiwindow.test.js keeps the original tab path and ticket while save adoption awaits native confirmation. A missing tab declines its pending save ticket and a rejected acknowledgement leaves the original tab unchanged.</Scenario>
         <Scenario>C-SIDEBAR-FILES-RECENTS T-030 through T-050: browser coverage exercises stable dated history targets, pane visibility and focus, open documents at overflow and hidden strip, and exclusive pin drops without hover IPC.</Scenario>
         <Scenario>C-SIDEBAR-FILES-RECENTS: a late modify or stale stat cannot make a deleted open document pinnable. A fresh stat can restore availability. A failed pin intent cannot retry after the captured path changes away and back.</Scenario>

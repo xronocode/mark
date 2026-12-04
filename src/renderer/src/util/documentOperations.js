@@ -145,7 +145,7 @@ export const createDocumentOperations = deps => {
       const dirty = first.filter(r=>!r.snapshot.isSaved).map(r=>r.snapshot)
       const savingOnly = request.kind === 'save-all'
       let decision = 'save'
-      if (!savingOnly && dirty.length) decision = request.decision || await deps.confirm({kind:request.kind,snapshots:dirty})
+      if (!savingOnly && dirty.length) decision = request.decision || await deps.confirm({kind:request.kind,snapshots:dirty,signal:request.signal})
       if (decision === 'cancel' || request.isCurrent?.() === false) return result('cancelled',owners,'cancelled',context)
       if (!['save','discard'].includes(decision)) return result('failed',owners,'invalid-decision',context)
       if (request.confirmedSnapshots && decision === 'discard') {

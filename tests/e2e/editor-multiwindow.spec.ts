@@ -80,3 +80,28 @@ test('addressed View toggle reaches the other editor through committed preferenc
   await expect(page.locator('.editor-component h1')).toContainText('First editor')
   await expect(second.locator('.editor-component h1')).toContainText('Second editor')
 })
+
+test('a matching native Quit cancellation dismisses the prompt and keeps the draft', async ({ page }) => {
+  await prepareEditor(page)
+  await bootEditor(page)
+  await openFileTab(page, '/tmp/mark-e2e/quit.md', '# Keep this draft')
+  const heading = page.locator('.editor-component h1')
+  await heading.click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' revised')
+  await expect(heading).toContainText('revised')
+
+  await emit(page, 'mt::prepare-app-quit', { request: 'first-quit' })
+  const dialog = page.getByRole('dialog', { name: 'Unsaved changes' })
+  await expect(dialog).toBeVisible()
+  await emit(page, 'mt::cancel-app-quit', { request: 'stale-quit' })
+  await expect(dialog).toBeVisible()
+  await emit(page, 'mt::cancel-app-quit', { request: 'first-quit' })
+  await expect(dialog).toBeHidden()
+  await expect(heading).toContainText('revised')
+
+  await emit(page, 'mt::prepare-app-quit', { request: 'next-quit' })
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).last().click()
+  await expect(dialog).toBeHidden()
+})

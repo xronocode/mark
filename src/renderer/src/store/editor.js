@@ -568,10 +568,11 @@ export const useEditorStore = defineStore('editor', {
           }, { timeoutMs: Infinity }),
           defaultPath: () => getRootFolderFromState(useProjectStore()),
           samePath: (a,b) => window.fileUtils.isSamePathSync(a,b),
-          confirm: ({kind,snapshots}) => askUnsavedClose({
+          confirm: ({kind,snapshots,signal}) => askUnsavedClose({
             filename: snapshots.map(s => s.filename || s.sourcePath).join(', '),
             named: snapshots.every(s => !!s.sourcePath), kind,
-            filenames: snapshots.map(s => s.sourcePath || s.filename)
+            filenames: snapshots.map(s => s.sourcePath || s.filename),
+            signal
           }),
           notify: (outcome, request) => this._notifyDocumentOperation(outcome, request),
           prepareCommit: request => !request.appQuit && ['quit','window-close'].includes(request.kind)
@@ -678,13 +679,14 @@ export const useEditorStore = defineStore('editor', {
 
     async PREPARE_APP_QUIT(request) {
       if (typeof request !== 'string' || appQuitPreparations.has(this)) return
-      const preparation = { request, locks: [] }
+      const preparation = { request, locks: [], controller: new AbortController() }
       appQuitPreparations.set(this, preparation)
       let prepared = false
       try {
         const outcome = await this.REQUEST_DOCUMENT_OPERATION({
           kind: 'quit',
           appQuit: true,
+          signal: preparation.controller.signal,
           isCurrent: () => appQuitPreparations.get(this) === preparation,
           commit: async (_owners, { decision } = {}) => {
             if (appQuitPreparations.get(this) !== preparation || this._opensInFlight > 0) {
@@ -716,6 +718,7 @@ export const useEditorStore = defineStore('editor', {
       const preparation = appQuitPreparations.get(this)
       if (!preparation || preparation.request !== request) return
       appQuitPreparations.delete(this)
+      preparation.controller.abort()
       this.documentWindowClosing = false
       preparation.locks.forEach(({ tab, locked }) => { tab.locked = locked })
     },
