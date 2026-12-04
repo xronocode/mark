@@ -40,7 +40,9 @@
 //   EditorWindows::begin_save_picker - Capture the invoking editor and document before showing a save dialog.
 //   EditorWindows::settle_save_picker - Record or cancel only the current dialog request.
 //   EditorWindows::consume_save_target - Consume a matching destination for a single snapshot write.
-//   EditorWindows::reserve_save_target - Reserve the destination without overwriting a different live document.
+//   EditorWindows::reserve_save_target - Reserve the source and destination for a snapshot write.
+//   EditorWindows::save_source_claim - Validate the writer against its current document ticket.
+//   PathMutation::prepare_saved_document - Hold the saved destination until the originating tab acknowledges it.
 //   DocumentTransition - Renderer acknowledgement or release for one native ticket.
 //   mt_document_transition - Accept document lifecycle operations from the ticket's editor.
 // END_MODULE_MAP
@@ -117,6 +119,7 @@ struct DocumentClaim {
     editor: EditorTarget,
     ticket: OpenTicket,
     adoption: Adoption,
+    replaces: Option<OpenTicket>,
 }
 
 struct SaveSelection {
@@ -145,6 +148,43 @@ pub(crate) struct PathMutation<'a> {
 }
 
 impl PathMutation<'_> {
+    pub(crate) fn prepare_saved_document(
+        &self,
+        editor: &EditorTarget,
+        target: &Path,
+        previous: Option<OpenTicket>,
+    ) -> Result<Option<OpenTicket>, &'static str> {
+        let mut state = self.editors.lock();
+        if !EditorWindows::current(&state, editor) {
+            return Err("MT_EDITOR_UNAVAILABLE");
+        }
+        if let Some(ticket) = previous {
+            let old_claim = state.documents.values().any(|claim| {
+                claim.ticket == ticket && claim.editor == *editor && claim.adoption == Adoption::Adopted
+            });
+            if !old_claim {
+                return Err("MT_DOCUMENT_INVALID_OWNER");
+            }
+        }
+        if let Some(claim) = state.documents.get(target) {
+            if previous == Some(claim.ticket) {
+                return Ok(None);
+            }
+            return Err("MT_DOCUMENT_DESTINATION_OWNED");
+        }
+        if !state.mutations.get(&self.nonce).is_some_and(|paths| paths.iter().any(|path| path == target)) {
+            return Err("MT_DOCUMENT_INVALID_PATH");
+        }
+        let ticket = OpenTicket(rand::random());
+        state.documents.insert(target.to_owned(), DocumentClaim {
+            editor: editor.clone(),
+            ticket,
+            adoption: Adoption::Attaching,
+            replaces: previous,
+        });
+        Ok(Some(ticket))
+    }
+
     pub(crate) fn commit_move(mut self) {
         let Some((source, destination)) = self.moved_paths.take() else {
             return;
@@ -323,6 +363,7 @@ impl EditorWindows {
                 editor: target.clone(),
                 ticket,
                 adoption: Adoption::Reserved,
+                replaces: None,
             },
         );
         Ok(OpenAdmission::Deliver(ticket))
@@ -355,7 +396,30 @@ impl EditorWindows {
     }
 
     pub(crate) fn commit_adoption(&self, editor: &EditorTarget, ticket: &str) -> bool {
-        self.transition_adoption(editor, ticket, Adoption::Attaching, Adoption::Adopted)
+        let Ok(raw_ticket) = u128::from_str_radix(ticket, 16) else {
+            return false;
+        };
+        let mut state = self.lock();
+        let Some((pathname, claim)) = state.documents.iter().find(|(_, claim)| {
+            claim.ticket == OpenTicket(raw_ticket) && claim.editor == *editor && claim.adoption == Adoption::Attaching
+        }) else {
+            return false;
+        };
+        let pathname = pathname.clone();
+        if let Some(previous) = claim.replaces {
+            let Some(old_path) = state.documents.iter().find_map(|(path, old)| {
+                (old.ticket == previous && old.editor == *editor && old.adoption == Adoption::Adopted)
+                    .then(|| path.clone())
+            }) else {
+                state.documents.remove(&pathname);
+                return false;
+            };
+            state.documents.remove(&old_path);
+        }
+        let claim = state.documents.get_mut(&pathname).expect("owned attachment");
+        claim.replaces = None;
+        claim.adoption = Adoption::Adopted;
+        true
     }
 
     fn remove_claim(&self, editor: &EditorTarget, ticket: OpenTicket, stage: Adoption) -> bool {
@@ -450,11 +514,35 @@ impl EditorWindows {
     pub(crate) fn reserve_save_target(
         &self,
         editor: &EditorTarget,
+        source: Option<&Path>,
         target: &Path,
-        current_document: bool,
     ) -> Result<PathMutation<'_>, &'static str> {
-        let protected_destination = (!current_document).then_some(target);
-        self.reserve_paths(editor, &[target], protected_destination, None)
+        let protected_destination = (source != Some(target)).then_some(target);
+        let paths = match source {
+            Some(source) if source != target => vec![source, target],
+            _ => vec![target],
+        };
+        self.reserve_paths(editor, &paths, protected_destination, None)
+    }
+
+    pub(crate) fn save_source_claim(
+        &self,
+        editor: &EditorTarget,
+        source: Option<&Path>,
+        supplied_ticket: Option<&str>,
+    ) -> Result<Option<OpenTicket>, &'static str> {
+        let state = self.lock();
+        match (source.and_then(|path| state.documents.get(path)), supplied_ticket) {
+            (None, None) => Ok(None),
+            (Some(claim), Some(ticket))
+                if claim.editor == *editor
+                    && claim.adoption == Adoption::Adopted
+                    && u128::from_str_radix(ticket, 16).ok() == Some(claim.ticket.0) =>
+            {
+                Ok(Some(claim.ticket))
+            }
+            _ => Err("MT_DOCUMENT_INVALID_OWNER"),
+        }
     }
 
     pub(crate) fn reserve_move(
