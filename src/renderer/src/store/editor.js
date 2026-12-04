@@ -2115,8 +2115,8 @@ export const useEditorStore = defineStore('editor', {
             )
           }
         } else {
-          if (!_bootPhase) this.updateTabIdToIndex()
           this.tabs.push(docState)
+          if (!_bootPhase) this.updateTabIdToIndex()
         }
 
         if (isMixedLineEndings) {
