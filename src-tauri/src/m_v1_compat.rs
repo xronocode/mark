@@ -566,8 +566,9 @@ fn parse_restored_open_format(args: &Value) -> Result<Option<Value>, String> {
 pub async fn mt_cmd_open_file(window: tauri::Window) -> Result<(), String> {
     let app = window.app_handle();
     let owner = app.state::<crate::m001_editor_windows::EditorWindows>()
-        .target(window.label()).ok_or("The editor window is unavailable")?;
+        .ready_target(window.label()).ok_or("MT_EDITOR_UNAVAILABLE")?;
     let chosen = rfd::AsyncFileDialog::new()
+        .set_parent(&window)
         .set_title("Open Markdown File")
         .add_filter(
             "Markdown",
@@ -575,20 +576,16 @@ pub async fn mt_cmd_open_file(window: tauri::Window) -> Result<(), String> {
         )
         .pick_file()
         .await;
-    let path = match chosen {
-        Some(handle) => {
-            grant_picked_path(app, &owner, handle.path(), crate::m013b::state::GrantKind::File)?;
-            handle.path().to_string_lossy().into_owned()
-        }
-        None => {
-            safe_eprintln!("[v1_compat][open_file][BLOCK_USER_CANCELLED]");
-            return Ok(());
-        }
+    let Some(handle) = chosen else {
+        safe_eprintln!("[v1_compat][open_file][BLOCK_USER_CANCELLED]");
+        focus_opened_editor(app, &owner);
+        return Ok(());
     };
+    let path = handle.path().to_str().ok_or("MT_DOCUMENT_INVALID_PATH")?;
     safe_eprintln!("[v1_compat][open_file][BLOCK_PICKED path={path}]");
-    // M-022: picker is an explicit "I want to edit this" gesture →
-    // preview_mode=false.
-    emit_open_new_tab(window.app_handle(), window.label(), &path, false)
+    emit_open_new_tab_with_options(app, owner.label(), path, OpenOptions {
+        picker: Some(&owner), ..Default::default()
+    }).map(drop)
 }
 
 /// Build the IMarkdownDocumentRaw JSON payload for a given file path.
@@ -671,6 +668,7 @@ struct OpenOptions<'a> {
     diff: bool,
     restored: Option<Value>,
     external: Option<(&'a crate::m001_editor_windows::EditorTarget, &'a crate::LaunchOpen)>,
+    picker: Option<&'a crate::m001_editor_windows::EditorTarget>,
     defer_selection: bool,
 }
 
@@ -686,13 +684,14 @@ fn emit_open_new_tab_with_options(
     pathname: &str,
     options: OpenOptions<'_>,
 ) -> Result<OpenedDocument, String> {
-    let OpenOptions { preview: preview_mode, watch: watch_mode, diff: diff_mode, restored, external, defer_selection } = options;
+    let OpenOptions { preview: preview_mode, watch: watch_mode, diff: diff_mode, restored, external, picker, defer_selection } = options;
     use crate::m001_editor_windows::{EditorWindows, OpenAdmission};
     use std::path::Path;
 
     let editors = app.state::<EditorWindows>();
     let editor = editors.ready_target(label).ok_or("MT_EDITOR_UNAVAILABLE")?;
-    if external.is_some_and(|(expected, _)| expected != &editor) {
+    let trusted_owner = external.map(|(owner, _)| owner).or(picker);
+    if trusted_owner.is_some_and(|expected| expected != &editor) {
         return Err("MT_EDITOR_UNAVAILABLE".into());
     }
     let security = app.state::<crate::m013b::SecurityCtx>();
@@ -704,7 +703,7 @@ fn emit_open_new_tab_with_options(
     let mut legacy = None;
     let canonical = match access.as_ref() {
         Ok(access) => access.path.clone(),
-        Err(_) if external.is_some() || label == "main" => {
+        Err(_) if trusted_owner.is_some() || label == "main" => {
             // A trusted OS launch can request access in the addressed editor.
             // The primary Recent and clipboard routes retain compatibility.
             let bookmark = crate::m047_bookmarks::ensure_access(pathname);
@@ -745,9 +744,18 @@ fn emit_open_new_tab_with_options(
 
     let result = (|| {
         let mut document = build_open_new_tab_payload(path, preview_mode)?;
-        if external.is_some() {
-            if let Err(error) = crate::m047_bookmarks::remember(pathname) {
-                crate::m047_bookmarks::report_persistence_failure(&error);
+        if trusted_owner.is_some() {
+            match crate::m047_bookmarks::remember(pathname) {
+                Ok(()) => {
+                    let reopened = crate::m047_bookmarks::ensure_access(pathname);
+                    if reopened.is_scoped()
+                        && crate::m010_security::check_path(Path::new("/"), Path::new(reopened.as_str()))
+                            .is_ok_and(|resolved| resolved == canonical)
+                    {
+                        legacy = Some(reopened);
+                    }
+                }
+                Err(error) => crate::m047_bookmarks::report_persistence_failure(&error),
             }
         }
         security.retain_open_file(&editor, canonical.clone(), access.as_ref().ok(), legacy)
