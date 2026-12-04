@@ -33,6 +33,7 @@ import { computeActiveTabScroll } from '@/util/tabsScroll'
 import { useEditorStore } from '@/store/editor'
 import { useLayoutStore } from '@/store/layout'
 import { usePinnedStore } from '@/store/pinned'
+import { showContextMenu } from '@/contextMenu/tabs'
 import Tabs from '@/components/editorWithTabs/tabs.vue'
 import dragula from 'dragula'
 import bus from '@/bus'
@@ -129,6 +130,49 @@ const seedAndMount = async ({ currentFileIndex = 0, initialScrollLeft = 0, attac
 
   return { wrapper, editorStore, layoutStore: useLayoutStore(), container, strip }
 }
+
+describe('tab keyboard actions', () => {
+  it.each(['Enter', ' '])('activates the focused tab on %j without handling unrelated keys', async (key) => {
+    const { wrapper, editorStore } = await seedAndMount()
+    const activate = vi.spyOn(editorStore, 'UPDATE_CURRENT_FILE').mockImplementation((tab) => { editorStore.currentFile = tab })
+    try {
+      const tab = wrapper.get('[data-id="tab-2"]').element
+      const unrelated = new KeyboardEvent('keydown', { key: 'F10', bubbles: true, cancelable: true })
+      tab.dispatchEvent(unrelated)
+      expect(unrelated.defaultPrevented).toBe(false)
+      expect(activate).not.toHaveBeenCalled()
+      expect(showContextMenu).not.toHaveBeenCalled()
+
+      const activation = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+      tab.dispatchEvent(activation)
+      await nextTick()
+      expect(activation.defaultPrevented).toBe(true)
+      expect(activate).toHaveBeenCalledExactlyOnceWith(editorStore.tabs[1])
+      expect(wrapper.get('[aria-current="true"]').attributes('data-id')).toBe('tab-2')
+    } finally {
+      activate.mockRestore()
+      wrapper.unmount()
+    }
+  })
+
+  it.each([['ContextMenu', false], ['F10', true]])('routes %s to the focused tab without activating it', async (key, shiftKey) => {
+    const { wrapper, editorStore } = await seedAndMount({ attachTo: document.body })
+    try {
+      const tab = wrapper.get('[data-id="tab-2"]').element
+      stubElement(tab, { getBoundingClientRect: () => ({ left: 120, bottom: 60 }) })
+      tab.focus()
+      const menu = new KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true })
+      tab.dispatchEvent(menu)
+
+      expect(menu.defaultPrevented).toBe(true)
+      expect(showContextMenu).toHaveBeenCalledExactlyOnceWith({ clientX: 120, clientY: 60 }, editorStore.tabs[1])
+      expect(editorStore.currentFile.id).toBe('tab-1')
+      expect(document.activeElement).toBe(tab)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+})
 
 describe('tab strip overflow focus', () => {
   let host

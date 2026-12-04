@@ -147,6 +147,7 @@
 // FILE: src/renderer/src/components/editorWithTabs/tabs.vue
 // VERSION: 1.7.0
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-TAB-STRIP-DEFAULT: cancel rendered copy when its captured document is no longer current.
 //   - 2026-12-04 C-EDITOR-TAB-STRIP-DEFAULT T-040: render committed pins first and constrain reorder to their canonical group.
 //   - 2026-12-04 C-EDITOR-TAB-STRIP-DEFAULT T-030: expose the persistent, named New Tab button to pointer and keyboard.
 //   - 2026-12-03 C-SIDEBAR-FILES-RECENTS T-040: measure the intrinsic tab
@@ -197,6 +198,7 @@ import dragula from 'dragula'
 import { showContextMenu } from '../../contextMenu/tabs'
 import { createEditorPinDrag } from '../../contextMenu/tabs/pinDrag'
 import { computeActiveTabScroll } from '@/util/tabsScroll'
+import { documentOwner } from '@/util/documentSnapshot'
 import { formatRelativeTime } from '@/util/relativeTime'
 import { pathBasename, shortenMiddle } from '@/util/pathDisplay'
 import { ChromeIcon } from '../icons/chromeIcons.js'
@@ -587,14 +589,21 @@ const copyAsMarkdown = (tabId) => {
 // the handler fires after the document swap settles (the same 150 ms
 // budget the command palette's focusEditorAndExecute uses).
 const COPY_DOCUMENT_SETTLE_MS = 150
+let pendingDocumentCopy
+watch([currentFile, () => currentFile.value?.pathname], () => {
+  clearTimeout(pendingDocumentCopy)
+}, { flush: 'sync' })
+
 const copyDocumentAs = ({ kind, tabId }) => {
   const tab = tabs.value.find((f) => f.id === tabId)
-  if (!tab) return
-  if (currentFile.value && currentFile.value.id !== tab.id) {
-    editorStore.UPDATE_CURRENT_FILE(tab)
-  }
-  setTimeout(() => {
-    bus.emit(kind === 'html' ? 'copyAsHtmlRich' : 'copyAsStructuredText')
+  if (!tab || editorStore.documentWindowClosing) return
+  clearTimeout(pendingDocumentCopy)
+  if (currentFile.value?.id !== tab.id && editorStore.UPDATE_CURRENT_FILE(tab) === false) return
+  const owner = { ...documentOwner(tab), pathname: tab.pathname }
+  pendingDocumentCopy = setTimeout(() => {
+    if (editorStore.documentWindowClosing || !editorStore.tabs.includes(tab) ||
+        toRaw(currentFile.value) !== toRaw(tab)) return
+    bus.emit(kind === 'html' ? 'copyAsHtmlRich' : 'copyAsStructuredText', owner)
   }, COPY_DOCUMENT_SETTLE_MS)
 }
 
@@ -747,6 +756,7 @@ onBeforeUnmount(() => {
     drake.destroy()
   }
   clearTimeout(dragClickTimer)
+  clearTimeout(pendingDocumentCopy)
 
   // Remove event listeners
   bus.off('TABS::close-this', closeTab)
