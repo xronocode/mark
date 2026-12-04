@@ -38,20 +38,20 @@ describe('useIpcListener', () => {
     expect(listen).toHaveBeenCalledWith('test-ch-listen', expect.any(Function))
   })
 
-  it('routes search results through the current editor webview target', async () => {
+  it.each(['mt::search-event', 'mt::watch::event'])('routes %s through the current editor webview target', async (channel) => {
     const label = 'editor-00000000000000000000000000000003'
     vi.mocked(getCurrentWindow).mockReturnValueOnce({
       ...getCurrentWindow(),
       label
     })
     const handler = vi.fn()
-    const dispose = await useIpcListener('mt::search-event', handler, { manual: true })
+    const dispose = await useIpcListener(channel, handler, { manual: true })
 
-    expect(listen).toHaveBeenCalledWith('mt::search-event', expect.any(Function), {
+    expect(listen).toHaveBeenCalledWith(channel, expect.any(Function), {
       target: { kind: 'WebviewWindow', label }
     })
-    capturedHandler!({ payload: { searchId: 'same-search' }, event: 'mt::search-event' })
-    expect(handler).toHaveBeenCalledWith({ searchId: 'same-search' }, 'mt::search-event')
+    capturedHandler!({ payload: { searchId: 'same-search' }, event: channel })
+    expect(handler).toHaveBeenCalledWith({ searchId: 'same-search' }, channel)
     dispose()
   })
 

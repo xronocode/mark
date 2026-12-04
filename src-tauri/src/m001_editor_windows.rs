@@ -186,6 +186,8 @@ pub(crate) fn track_window(window: &WebviewWindow, target: EditorTarget) {
                     windows.remove(&target);
                     app.state::<crate::m013b::SearchRegistry>()
                         .cancel_owner(&target);
+                    app.state::<crate::m013b::WatchRegistry>()
+                        .remove_owner(&target);
                 }
             }
             _ => {}
@@ -449,6 +451,83 @@ mod registry {
 mod workspace_leases {
     use super::*;
     use crate::m013b::SearchRegistry;
+
+    #[test]
+    fn shared_watcher_survives_one_editor_and_stops_after_the_final_lease() {
+        use crate::m013b::watch::{EventSink, WatchEvent};
+        use crate::m013b::WatchRegistry;
+        use std::sync::{mpsc, Arc};
+        use std::time::{Duration, Instant};
+
+        struct Channel(mpsc::Sender<WatchEvent>);
+        impl EventSink for Channel {
+            fn emit(&self, event: &WatchEvent) {
+                let _ = self.0.send(event.clone());
+            }
+        }
+
+        let windows = EditorWindows::default();
+        let a = windows.register_primary().unwrap();
+        let label = "editor-00000000000000000000000000000007";
+        let b = windows.register(label, None).unwrap();
+        let shared = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let file = shared.path().join("shared.md");
+        let watch = WatchRegistry::default();
+        let (sink_a, a_events) = mpsc::channel();
+        let (sink_b, b_events) = mpsc::channel();
+        let a_id = watch
+            .add(&a, shared.path(), false, Arc::new(Channel(sink_a.clone())))
+            .unwrap();
+        let b_id = watch
+            .add(&b, shared.path(), false, Arc::new(Channel(sink_b)))
+            .unwrap();
+        let _other_id = watch
+            .add(&a, other.path(), false, Arc::new(Channel(sink_a)))
+            .unwrap();
+        assert_eq!(watch.group_count(), 2);
+
+        watch.remove(&a, &b_id);
+        assert_eq!(watch.len_for_path(shared.path()), 2);
+        assert_eq!(watch.remove_by_path(&a, shared.path()), 1);
+        assert_eq!(watch.group_count(), 2);
+        assert_eq!(watch.len_for_path(shared.path()), 1);
+        std::fs::write(&file, "shared watcher remains active").unwrap();
+
+        let deadline = Instant::now() + Duration::from_secs(4);
+        loop {
+            let event = b_events
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .unwrap();
+            assert_eq!(event.subscription_id, b_id);
+            if event.paths.iter().any(|path| path.ends_with("shared.md")) {
+                break;
+            }
+        }
+        assert!(!a_events.try_iter().any(|event| {
+            event.subscription_id == a_id
+                || event.paths.iter().any(|path| path.ends_with("shared.md"))
+        }));
+
+        assert_eq!(watch.remove_owner(&b), 1);
+        windows.remove(&b);
+        let replacement = windows.register(label, None).unwrap();
+        let (new_sink, _new_events) = mpsc::channel();
+        watch
+            .add(
+                &replacement,
+                shared.path(),
+                false,
+                Arc::new(Channel(new_sink)),
+            )
+            .unwrap();
+        assert_eq!(watch.remove_owner(&b), 0);
+        assert_eq!(watch.len_for_path(shared.path()), 1);
+        assert_eq!(watch.remove_owner(&replacement), 1);
+        assert_eq!(watch.group_count(), 1);
+        assert_eq!(watch.remove_owner(&a), 1);
+        assert_eq!(watch.group_count(), 0);
+    }
 
     #[test]
     fn cancelling_or_releasing_one_editor_cannot_cancel_another_with_the_same_id() {

@@ -86,7 +86,8 @@ async function ensureEntry(channel: string): Promise<ChannelEntry> {
 
   const created = (async () => {
     const handlers = new Set<{ handler: IpcEventHandler }>()
-    const subscribe = channel === 'mt::search-event' ? listenEditorEvent : listen
+    const privateStream = channel === 'mt::search-event' || channel === 'mt::watch::event'
+    const subscribe = privateStream ? listenEditorEvent : listen
     const unlisten = await subscribe(channel, (event) => {
       for (const { handler } of handlers) {
         try {
