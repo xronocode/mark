@@ -432,6 +432,68 @@ mod tests {
     }
 
     #[test]
+    fn legacy_history_reads_only_unique_valid_paths_and_dates() {
+        let (dir, prefs) = fresh_prefs();
+        let file = dir.path().join("preferences.json");
+        prefs.set(KEY_RECENT_DOCS.into(), serde_json::json!([
+            "/zero.md", "", "/invalid.md", "/zero.md", "bad\0.md",
+            "/max.md", "/overflow.md", "/undated.md", false,
+        ])).unwrap();
+        prefs.set(KEY_RECENT_DATES.into(), serde_json::json!({
+            "/zero.md": 0,
+            "/invalid.md": -1,
+            "/max.md": 8_640_000_000_000_000_i64,
+            "/overflow.md": 8_640_000_000_000_001_i64,
+            "/undated.md": "1700000000000",
+            "/absent.md": 1000,
+        })).unwrap();
+        let legacy = std::fs::read(&file).unwrap();
+        let state = RecentState::from_prefs(&PrefsState::from_path(file.clone()).all());
+        assert_eq!(state.paths, [
+            "/zero.md", "/invalid.md", "/max.md", "/overflow.md", "/undated.md",
+        ]);
+        assert_eq!(state.dates.into_iter().collect::<Vec<_>>(), [
+            ("/max.md".to_owned(), 8_640_000_000_000_000_i64),
+            ("/zero.md".to_owned(), 0),
+        ]);
+        assert_eq!(state.epoch, 0);
+        assert_eq!(std::fs::read(file).unwrap(), legacy);
+    }
+
+    #[test]
+    fn history_rejects_invalid_paths_without_rewriting_committed_state() {
+        let (dir, prefs) = fresh_prefs();
+        let file = dir.path().join("preferences.json");
+        assert!(prefs.update_many(promote("/existing.md", Some(1000))).unwrap());
+        let committed = std::fs::read(&file).unwrap();
+
+        for invalid in ["", "bad\0.md"] {
+            assert!(!prefs.update_many(promote(invalid, Some(2000))).unwrap());
+            assert!(!insert_history(&prefs, invalid, 0, None).unwrap());
+        }
+        assert_eq!(std::fs::read(file).unwrap(), committed);
+    }
+
+    #[test]
+    fn history_retains_a_legacy_row_when_promotion_or_undo_has_no_valid_date() {
+        let (dir, prefs) = fresh_prefs();
+        assert!(prefs.update_many(promote("/legacy.md", Some(-1))).unwrap());
+        assert!(prefs.update_many(promote("/current.md", Some(1000))).unwrap());
+        let mut receipt = remove_with_receipt(&prefs, "/legacy.md").unwrap().unwrap();
+        assert_eq!(receipt.promoted_at, None);
+        assert_eq!(receipt.index, 1);
+        receipt.promoted_at = Some(8_640_000_000_000_001);
+        assert!(insert_history(&prefs, &receipt.path, receipt.index, Some(&receipt)).unwrap());
+
+        let committed = PrefsState::from_path(dir.path().join("preferences.json"));
+        let state = RecentState::from_prefs(&committed.all());
+        assert_eq!(state.paths, ["/current.md", "/legacy.md"]);
+        assert_eq!(state.dates.into_iter().collect::<Vec<_>>(), [
+            ("/current.md".to_owned(), 1000),
+        ]);
+    }
+
+    #[test]
     fn empty_on_first_load() {
         let (_dir, prefs) = fresh_prefs();
         assert!(load(&prefs).is_empty());
