@@ -139,7 +139,7 @@ test.describe('window menu accelerators (C-WINDOWS-MENU-ACCELERATORS)', () => {
     expect(await page.evaluate(() => (window as any).__newWindowKeysAtEditor)).toBe(0)
   })
 
-  test('4. darwin gate: without the seam the dispatcher stays off on darwin builds', async ({ page }) => {
+  test('the Windows/Linux table stays off on macOS without the test seam', async ({ page }) => {
     await page.addInitScript(() => {
       delete (window as any).__FORCE_WINDOW_ACCELERATORS
     })
@@ -157,5 +157,29 @@ test.describe('window menu accelerators (C-WINDOWS-MENU-ACCELERATORS)', () => {
     await page.waitForTimeout(600)
     expect((await editorState(page)).sourceCode).toBe(false)
     expect(markers).toEqual([])
+  })
+
+  test('macOS WebView fallback opens one window when the native menu leaves Cmd+Shift+N unhandled', async ({ page }) => {
+    await page.addInitScript(() => {
+      delete (window as any).__FORCE_WINDOW_ACCELERATORS
+    })
+    await bootEditor(page)
+    const platform = await page.evaluate(() => (window as any).electron?.process?.platform)
+    test.skip(platform !== 'darwin', 'requires the macOS renderer build')
+    await openFileTab(page, '/tmp/wacc/macos-new-window.md', DOC)
+    await page.locator('.editor-component .ag-paragraph').first().click()
+    await page.evaluate(() => {
+      const w = window as any
+      w.__invokeLog = []
+      w.__mockInvoke.mt_cmd_new_editor_window = () => null
+    })
+    const before = await editorState(page)
+    expect(before).toMatchObject({ tabs: 1, markdown: DOC, isSaved: true })
+
+    await page.keyboard.press('Meta+Shift+N')
+
+    expect(await editorState(page)).toEqual(before)
+    await expect.poll(() => page.evaluate(() => (window as any).__invokeLog
+      .filter((command: string) => command === 'mt_cmd_new_editor_window').length)).toBe(1)
   })
 })
