@@ -179,4 +179,80 @@ describe('Open documents', () => {
     )
     expect(document.activeElement).toBe(row.element)
   })
+
+  it('keeps focus on the same row through background reorder and picks a neighbor only after its removal', async () => {
+    await show()
+    const selected = wrapper.findAll('.document-open')[1].element
+    selected.focus()
+    editor.tabs = [editor.tabs[1], editor.tabs[2], editor.tabs[0]]
+    await flushPromises()
+    expect(wrapper.findAll('.document-open')[0].element).toBe(selected)
+    expect(document.activeElement).toBe(selected)
+
+    editor.tabs = editor.tabs.filter(({ id }) => id !== 'b')
+    await flushPromises()
+    expect(wrapper.isVisible()).toBe(true)
+    expect(document.activeElement).toBe(wrapper.findAll('.document-open')[0].element)
+    expect(document.activeElement.getAttribute('aria-label')).toContain('Untitled-1')
+  })
+
+  it('restores the originating app-menu focus on Escape and keeps an outside click destination focused', async () => {
+    const original = document.createElement('button')
+    const menu = document.createElement('button')
+    const destination = document.createElement('button')
+    menu.className = 'titlebar-nav-menu'
+    document.body.append(original, menu, destination)
+    try {
+      original.focus()
+      bus.emit('mt::application-menu-focus', original)
+      menu.focus()
+      await show()
+      document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      await flushPromises()
+      expect(wrapper.isVisible()).toBe(false)
+      expect(document.activeElement).toBe(original)
+
+      await show()
+      destination.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+      destination.focus()
+      await flushPromises()
+      expect(wrapper.isVisible()).toBe(false)
+      expect(document.activeElement).toBe(destination)
+    } finally {
+      original.remove()
+      menu.remove()
+      destination.remove()
+    }
+  })
+
+  it('lets the active modal receive Escape without dismissing the underlying documents list', async () => {
+    const modal = document.createElement('div')
+    modal.setAttribute('aria-modal', 'true')
+    const cancel = document.createElement('button')
+    modal.append(cancel)
+    document.body.append(modal)
+    let finish
+    vi.spyOn(editor, 'CLOSE_TAB').mockImplementation(() => {
+      cancel.focus()
+      return new Promise((resolve) => { finish = resolve })
+    })
+    try {
+      await show()
+      const close = wrapper.findAll('.document-close')[0]
+      await close.trigger('click')
+      expect(document.activeElement).toBe(cancel)
+      const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+      cancel.dispatchEvent(escape)
+      expect(escape.defaultPrevented).toBe(false)
+      expect(wrapper.isVisible()).toBe(true)
+
+      finish({ status: 'cancelled' })
+      await flushPromises()
+      expect(editor.tabs).toHaveLength(3)
+      expect(document.activeElement).toBe(close.element)
+      expect(wrapper.isVisible()).toBe(true)
+    } finally {
+      modal.remove()
+    }
+  })
 })
