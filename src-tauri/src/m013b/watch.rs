@@ -84,6 +84,7 @@ pub trait EventSink: Send + Sync {
 struct TauriEventSink {
     app: AppHandle,
     owner: EditorTarget,
+    _bookmark: crate::m047_bookmarks::BookmarkAccess,
 }
 impl EventSink for TauriEventSink {
     fn emit(&self, event: &WatchEvent) {
@@ -410,12 +411,14 @@ pub async fn mt_watch_subscribe(
     let owner = editors
         .target(window.label())
         .ok_or_else(|| unavailable_owner(cmd))?;
+    let bookmark = crate::m047_bookmarks::ensure_access(&path);
     let validated = m010_security::check_path(&sec.sandbox(), Path::new(&path))
         .map_err(|e| IpcError::from_security_path(cmd, e))?;
 
     let sink = Arc::new(TauriEventSink {
         app: app.clone(),
         owner: owner.clone(),
+        _bookmark: bookmark,
     });
     let id = registry
         .add(&owner, &validated, recursive.unwrap_or(true), sink)

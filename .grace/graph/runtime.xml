@@ -7602,8 +7602,10 @@ C-TABLE-BAR-MENU-OVERLAP (2026-11-09): the table drag-pill
       <Summary>
         macOS security-scoped bookmarks: persist sandbox access grants
         (recent files, picked folders, CLI/LaunchServices opens) to
-        data_root()/security-bookmarks.json and regain access before fs
-        read/readdir via ensure_access. Non-macOS: no-ops.
+        data_root()/security-bookmarks.json. File operations and explicit
+        editor grants hold scoped leases over the resolved access. The
+        final native lease releases the security scope. Non-macOS
+        returns the original path.
       </Summary>
       <PlannedPath>src-tauri/src/m047_bookmarks.rs</PlannedPath>
       <Dependencies>
@@ -7623,8 +7625,8 @@ C-TABLE-BAR-MENU-OVERLAP (2026-11-09): the table drag-pill
         </Inputs>
         <Outputs>
           <Output>
-            <Name>path (possibly bookmark-resolved)</Name>
-            <Type>String</Type>
+            <Name>path and optional access lease</Name>
+            <Type>BookmarkAccess</Type>
           </Output>
         </Outputs>
         <Errors>
@@ -7636,7 +7638,7 @@ C-TABLE-BAR-MENU-OVERLAP (2026-11-09): the table drag-pill
           create and atomically persist a granted bookmark; return Result&lt;(), BookmarkError&gt; and commit memory only after successful replacement
         </fn-remember>
         <fn-ensure_access>
-          resolve stored bookmark, start security scope, return path
+          resolve stored bookmark and return the path with a lease only on successful acquisition
         </fn-ensure_access>
         <fn-report_persistence_failure>Queue content-free pending guidance and wake the main renderer.</fn-report_persistence_failure>
         <fn-install_warning_notifier>Install the main-renderer wakeup callback.</fn-install_warning_notifier>

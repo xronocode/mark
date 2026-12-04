@@ -9210,6 +9210,7 @@
         </Command>
       </Commands>
       <Scenarios>
+        <Scenario>C-EDITOR-MULTIWINDOW T-002: a macOS bookmark scope starts only on success, survives while any owner or in-flight operation holds it, and stops on the last release. Picked file and project grants survive independently and never transfer to a replacement lifetime.</Scenario>
         <Scenario>C-EDITOR-MULTIWINDOW T-002: equivalent watch requests share one native watcher. Closing either owner leaves the other's subscription active, stale lifetimes cannot retire replacements, and the final lease stops the native watcher. The renderer listens on its own WebviewWindow target.</Scenario>
         <Scenario>C-EDITOR-MULTIWINDOW T-002: equal search IDs stay independent across editor lifetimes. Cancellation, owner teardown and late cleanup cannot cancel a different editor's search. Search listeners register for the current WebviewWindow target.</Scenario>
         <scenario-security-link-dispatch>C-SEC-LINK-OPEN: production-shaped validation/dispatch uses fake sinks only; denial produces zero dispatch and read errors never fall back to an external opener.</scenario-security-link-dispatch>
@@ -13028,8 +13029,9 @@
         </Scenario>
         <Scenario>
           scenario-3 (macOS, real CF): remember(tmp file) persists a
-          bookmark blob; ensure_access resolves it back to the same file
-          path and starts the security scope exactly once per process.
+          bookmark blob and CF resolves it to the same file. The scope
+          lease tests verify failed acquisition, shared ownership and
+          one stop after the last successful lease.
         </Scenario>
         <Scenario>
           scenario-4: no bookmark stored → ensure_access returns the input

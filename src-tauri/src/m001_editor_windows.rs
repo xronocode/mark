@@ -13,6 +13,7 @@
 //   EditorTarget - Opaque address for a particular registered editor lifetime.
 //   EditorTarget::label - Native label for an explicitly addressed event.
 //   EditorWindows::register_primary - Reserve the configured initial editor.
+//   EditorWindows::reserve_editor - Reserve a fresh label for a secondary editor.
 //   EditorWindows::target - Resolve a native label to its registered lifetime.
 //   EditorWindows::mark_ready - Accept readiness from the current lifetime.
 //   EditorWindows::remove - Release only the supplied lifetime.
@@ -83,6 +84,11 @@ impl EditorWindows {
 
     pub(crate) fn register_primary(&self) -> Option<EditorTarget> {
         self.register("main", None)
+    }
+
+    pub(crate) fn reserve_editor(&self, restored_session: Option<u128>) -> Option<EditorTarget> {
+        let label = format!("editor-{:032x}", rand::random::<u128>());
+        self.register(&label, restored_session)
     }
 
     fn register(&self, label: &str, restored_session: Option<u128>) -> Option<EditorTarget> {
@@ -175,6 +181,8 @@ impl EditorWindows {
 
 pub(crate) fn track_window(window: &WebviewWindow, target: EditorTarget) {
     let app = window.app_handle().clone();
+    app.state::<crate::m013b::SecurityCtx>()
+        .register_editor(&target);
     window.on_window_event(move |event| {
         let windows = app.state::<EditorWindows>();
         match event {
@@ -188,6 +196,8 @@ pub(crate) fn track_window(window: &WebviewWindow, target: EditorTarget) {
                         .cancel_owner(&target);
                     app.state::<crate::m013b::WatchRegistry>()
                         .remove_owner(&target);
+                    app.state::<crate::m013b::SecurityCtx>()
+                        .remove_editor(&target);
                 }
             }
             _ => {}
@@ -294,13 +304,12 @@ pub(crate) async fn create_editor_window(
         .find(|window| window.label == "main")
         .cloned()
         .ok_or("missing editor window template")?;
-    template.label = format!("editor-{:032x}", rand::random::<u128>());
-    template.visible = false;
-
     let windows = app.state::<EditorWindows>();
     let target = windows
-        .register(&template.label, restored_session)
+        .reserve_editor(restored_session)
         .ok_or("editor reservation conflicts with a live session")?;
+    template.label = target.label().to_owned();
+    template.visible = false;
     let (complete, result) = tokio::sync::oneshot::channel();
     let build_app = app.clone();
     let build_target = target.clone();
@@ -451,6 +460,51 @@ mod registry {
 mod workspace_leases {
     use super::*;
     use crate::m013b::SearchRegistry;
+
+    #[test]
+    fn native_path_grants_are_independent_and_do_not_follow_reused_labels() {
+        use crate::m013b::state::{GrantKind, SecurityCtx};
+
+        let windows = EditorWindows::default();
+        let a = windows.register_primary().unwrap();
+        let label = "editor-00000000000000000000000000000009";
+        let b = windows.register(label, None).unwrap();
+        let roots = tempfile::tempdir().unwrap();
+        let shared = roots.path().join("shared");
+        let private = roots.path().join("private");
+        std::fs::create_dir(&shared).unwrap();
+        std::fs::create_dir(&private).unwrap();
+        let shared_doc = shared.join("open.md");
+        let private_doc = private.join("private.md");
+
+        let grants = SecurityCtx::default();
+        grants.register_editor(&a);
+        grants.register_editor(&b);
+        let shared_root = grants.grant(&a, &shared, GrantKind::Tree, None).unwrap();
+        grants
+            .grant(&a, &private_doc, GrantKind::File, None)
+            .unwrap();
+        assert!(grants.authorize(&b, &shared_doc, "test").is_err());
+        assert!(grants
+            .authorize(&a, &private.join("other.md"), "test")
+            .is_err());
+        let held = grants.authorize(&a, &shared_doc, "test").unwrap();
+        assert_eq!(held.fence(), shared_root);
+        assert_eq!(held.path, shared_root.join("open.md"));
+
+        grants.grant(&b, &shared, GrantKind::Tree, None).unwrap();
+        grants.remove_editor(&a);
+        assert!(grants.authorize(&a, &shared_doc, "test").is_err());
+        assert!(grants.grant(&a, &private, GrantKind::Tree, None).is_err());
+        assert!(grants.authorize(&b, &shared_doc, "test").is_ok());
+        assert!(grants.authorize(&b, &private_doc, "test").is_err());
+
+        grants.remove_editor(&b);
+        windows.remove(&b);
+        let replacement = windows.register(label, None).unwrap();
+        grants.register_editor(&replacement);
+        assert!(grants.authorize(&replacement, &shared_doc, "test").is_err());
+    }
 
     #[test]
     fn shared_watcher_survives_one_editor_and_stops_after_the_final_lease() {

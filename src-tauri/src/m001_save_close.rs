@@ -207,6 +207,7 @@ async fn save_to_path_outcome(
     markdown: &str,
     was_picked: bool,
 ) -> Result<Option<SavedTabState>, String> {
+    let _bookmark_scope = crate::m047_bookmarks::ensure_access(target_path);
     save_to_path_inner(&sec.sandbox(), id, target_path, markdown, was_picked)
 }
 
@@ -343,7 +344,7 @@ pub(crate) fn write_document_snapshot_inner(
     }
     // Reuse the canonical sandbox guard before resolving any owned destination.
     let resolved_target = crate::m047_bookmarks::ensure_access(&request.target_path);
-    let target = crate::m010_security::check_path(sandbox, std::path::Path::new(&resolved_target))
+    let target = crate::m010_security::check_path(sandbox, std::path::Path::new(resolved_target.as_str()))
         .map_err(|_| "MT_DOCUMENT_PATH_DENIED")?;
     for owner in &request.owned_paths {
         if owner.document_token == request.document_token || owner.pathname.is_empty() {
