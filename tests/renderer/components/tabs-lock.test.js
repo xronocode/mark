@@ -217,6 +217,58 @@ describe('tabs.vue — C-40 T-004 lock badge + document tools', () => {
     }
   })
 
+  it.each([true, false])('refuses a rendered copy while the window is closing (already closing: %s)', async (alreadyClosing) => {
+    vi.useFakeTimers()
+    const background = { id: 'tab-2', pathname: '/tmp/other.md', filename: 'other.md', isSaved: true }
+    editorStore.tabs.push(background)
+    const wrapper = await mountTabs()
+    try {
+      const activate = vi.spyOn(editorStore, 'UPDATE_CURRENT_FILE').mockImplementation((tab) => {
+        editorStore.currentFile = tab
+      })
+      const handler = busListener(bus, 'TABS::copy-document-as')
+      editorStore.documentWindowClosing = alreadyClosing
+      handler({ kind: 'html', tabId: 'tab-2' })
+      expect(activate).toHaveBeenCalledTimes(alreadyClosing ? 0 : 1)
+      expect(editorStore.currentFile.id).toBe(alreadyClosing ? 'tab-1' : 'tab-2')
+
+      editorStore.documentWindowClosing = true
+      await vi.advanceTimersByTimeAsync(200)
+      expect(emittedEvents(bus)).not.toContain('copyAsHtmlRich')
+
+      editorStore.documentWindowClosing = false
+      handler({ kind: 'structuredText', tabId: 'tab-2' })
+      await vi.advanceTimersByTimeAsync(200)
+      expect(bus.emit).toHaveBeenCalledExactlyOnceWith(
+        'copyAsStructuredText',
+        expect.objectContaining({ id: 'tab-2', pathname: '/tmp/other.md' })
+      )
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('ignores a late menu selection for a closed tab without cancelling a live copy', async () => {
+    vi.useFakeTimers()
+    const wrapper = await mountTabs()
+    try {
+      const handler = busListener(bus, 'TABS::copy-document-as')
+      handler({ kind: 'structuredText', tabId: 'tab-1' })
+      handler({ kind: 'html', tabId: 'closed-tab' })
+      await vi.advanceTimersByTimeAsync(200)
+
+      expect(emittedEvents(bus)).not.toContain('copyAsHtmlRich')
+      expect(bus.emit).toHaveBeenCalledExactlyOnceWith(
+        'copyAsStructuredText',
+        expect.objectContaining({ id: 'tab-1', pathname: '/tmp/notes.md' })
+      )
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
+  })
+
   it('dispatches only the latest rendered copy request', async () => {
     vi.useFakeTimers()
     const wrapper = await mountTabs()

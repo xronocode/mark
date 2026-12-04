@@ -4600,8 +4600,12 @@
           reuse the live editor pipeline after a 150 ms settle).
           C-EDITOR-TAB-STRIP-DEFAULT: rendered copy cancels if activation
           is refused or the captured document changes, closes or unmounts
-          before dispatch. The editor checks the rendered document lifetime
-          before reading its content and before the execCommand fallback.
+          before dispatch. Window close blocks activation and queued copy
+          dispatch. A fresh request works when a failed native close returns
+          control to the editor. A menu result for an already-closed tab
+          leaves a valid queued copy intact.
+          The editor checks the rendered document lifetime before reading
+          its content and before the execCommand fallback.
           Unit-pinned in tests/renderer/util/doc-stats.test.js (lines,
           reading minutes, selection counts, per-OS default),
           tests/renderer/components/status-bar.test.js (counts/plurals/
