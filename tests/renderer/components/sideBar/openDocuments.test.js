@@ -262,6 +262,62 @@ describe('Open documents', () => {
     expect(wrapper.isVisible()).toBe(true)
   })
 
+  it('preserves modal focus when a document context menu finishes', async () => {
+    const modal = document.createElement('div')
+    modal.setAttribute('aria-modal', 'true')
+    const cancel = document.createElement('button')
+    modal.append(cancel)
+    document.body.append(modal)
+    let finishMenu
+    vi.mocked(showContextMenu).mockClear()
+    vi.mocked(showContextMenu).mockImplementationOnce(() => new Promise((resolve) => {
+      finishMenu = resolve
+    }))
+    try {
+      await show()
+      const [first, second] = wrapper.findAll('.document-open')
+      await first.trigger('contextmenu')
+      await second.trigger('contextmenu')
+      expect(showContextMenu).toHaveBeenCalledOnce()
+
+      cancel.focus()
+      finishMenu()
+      await flushPromises()
+
+      expect(document.activeElement).toBe(cancel)
+      expect(wrapper.isVisible()).toBe(true)
+    } finally {
+      modal.remove()
+    }
+  })
+
+  it('focuses the active tab after Escape when the overflow button disappears', async () => {
+    const strip = document.createElement('ul')
+    strip.className = 'editor-tabs'
+    const activeTab = document.createElement('li')
+    activeTab.className = 'active'
+    activeTab.tabIndex = 0
+    strip.append(activeTab)
+    const overflow = document.createElement('button')
+    overflow.className = 'open-documents-toggle'
+    document.body.append(strip, overflow)
+    try {
+      overflow.focus()
+      bus.emit('mt::toggle-open-documents', overflow)
+      await flushPromises()
+      overflow.remove()
+
+      await wrapper.get('.document-open').trigger('keydown', { key: 'Escape' })
+      await flushPromises()
+
+      expect(wrapper.isVisible()).toBe(false)
+      expect(document.activeElement).toBe(activeTab)
+    } finally {
+      overflow.remove()
+      strip.remove()
+    }
+  })
+
   it('keeps focus on the same row through background reorder and picks a neighbor only after its removal', async () => {
     await show()
     const selected = wrapper.findAll('.document-open')[1].element
