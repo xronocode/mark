@@ -266,6 +266,39 @@ describe('components/sideBar/fileSections.vue', () => {
     expect(invoke.mock.calls.some(([command]) => command === 'mt_prefs_mutate_pin')).toBe(false)
   })
 
+  it.each(['tab switch', 'window blur'])('requires a fresh Space press to pin after %s', async (interruption) => {
+    pinnedList = []
+    await mountSections('pinned')
+    const editor = useEditorStore()
+    editor.tabs = [
+      { id: 'first', pathname: '/tmp/first.md' },
+      { id: 'second', pathname: '/tmp/second.md' }
+    ]
+    editor.currentFile = editor.tabs[0]
+    await flushPromises()
+    const button = pane('pinned').get('.section-pin-current')
+
+    button.element.focus()
+    await button.trigger('keydown', { key: ' ' })
+    if (interruption === 'tab switch') {
+      editor.currentFile = editor.tabs[1]
+    } else {
+      window.dispatchEvent(new Event('blur'))
+      window.dispatchEvent(new Event('focus'))
+    }
+    await button.trigger('keydown', { key: ' ', repeat: true })
+    await button.trigger('click')
+    await flushPromises()
+
+    expect(invoke.mock.calls.filter(([command]) => command === 'mt_prefs_mutate_pin')).toHaveLength(0)
+    expect(pinnedList).toEqual([])
+
+    await button.trigger('keydown', { key: ' ' })
+    await button.trigger('click')
+    await flushPromises()
+    expect(pinnedList).toEqual([editor.currentFile.pathname])
+  })
+
   it('focuses the Pinned heading when a watcher removes the focused pin target', async () => {
     const path = '/tmp/first.md'
     pinnedList = []
@@ -420,6 +453,31 @@ describe('components/sideBar/fileSections.vue', () => {
     await flushPromises()
     expect(row(path, 'pinned').get('.section-open').attributes('aria-disabled')).toBeUndefined()
     expect(usePinnedStore().isKnownMissing(path)).toBe(false)
+  })
+
+  it('blocks opening a visible Recent row as soon as its removal arrives', async () => {
+    const path = '/tmp/z-newest.md'
+    await mountSections()
+    const open = row(path).get('.section-open')
+    expect(open.attributes('aria-disabled')).toBeUndefined()
+
+    let finishStat
+    const pendingStat = new Promise((resolve) => { finishStat = resolve })
+    invoke.mockImplementation((command, args) => (
+      command === 'mt_fs_stat' && args.path === path ? pendingStat : invokeFixture(command, args)
+    ))
+    emitNative('mt::watch::event', { subscriptionId: 'folder', kind: 'remove', paths: [path] })
+    await flushPromises()
+
+    try {
+      expect(open.attributes('aria-disabled')).toBe('true')
+      await open.trigger('click')
+      expect(window.electron.ipcRenderer.send).not.toHaveBeenCalled()
+    } finally {
+      finishStat({ isFile: true })
+      await flushPromises()
+    }
+    expect(open.attributes('aria-disabled')).toBeUndefined()
   })
 
   it.each([false, true])('rejects a pre-blur stat after refocus (previously missing: %s)', async (previouslyMissing) => {
