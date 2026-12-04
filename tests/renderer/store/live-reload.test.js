@@ -235,6 +235,34 @@ describe('store/editor — M-032 live-reload', () => {
       expect(editor.tabs[0].markdown).toBe('new disk content')
     })
 
+    it.each([true, false])('ignores a read from the old path after renaming a tab (saved: %s)', async (isSaved) => {
+      const oldPath = '/tmp/test.md'
+      const newPath = '/tmp/renamed-during-read.md'
+      const savedFormat = { encoding: 'utf8', isBom: false, lineEnding: 'crlf', finalNewline: 3 }
+      seedTab({ isSaved, markdown: '# current text', savedMarkdown: '# saved text', savedFormat })
+      let finishOldRead
+      __ipcFsMock.read.mockImplementationOnce(() => new Promise((resolve) => { finishOldRead = resolve }))
+      bus.emit.mockClear()
+
+      const oldChange = editor.APPLY_FILE_CHANGE('change', { pathname: oldPath })
+      await vi.advanceTimersByTimeAsync(100)
+      expect(__ipcFsMock.read).toHaveBeenCalledWith(oldPath)
+      editor.RENAME_IF_NEEDED({ src: oldPath, dest: newPath })
+      finishOldRead('# stale contents\n')
+      await vi.advanceTimersByTimeAsync(150)
+      await oldChange
+
+      expect(editor.tabs[0]).toMatchObject({
+        pathname: newPath,
+        markdown: '# current text',
+        savedMarkdown: '# saved text',
+        savedFormat,
+        isSaved,
+        notifications: []
+      })
+      expect(bus.emit).not.toHaveBeenCalledWith('file-changed', expect.anything())
+    })
+
     it.each(['data', 'disk'])('consumes an explicit reload choice only once (%s)', async (source) => {
       seedTab({ isSaved: false, markdown: '# local' })
       editor.APPLY_FILE_CHANGE('change', source === 'data'
