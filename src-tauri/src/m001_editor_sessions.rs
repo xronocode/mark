@@ -835,6 +835,108 @@ mod tests {
     }
 
     #[test]
+    fn invalid_native_snapshots_preserve_the_previous_revision_and_can_be_retried() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("prefs.json");
+        let prefs = PrefsState::from_path(file.clone());
+        let windows = EditorWindows::default();
+        let editor = windows.register_primary().unwrap();
+        let sessions = EditorSessions::default();
+        let before = path(dir.path(), "before.md");
+        let after = path(dir.path(), "after.md");
+        let unrelated = path(dir.path(), "unrelated.md");
+        let format = SessionFormat {
+            pathname: after.clone(),
+            format: DocumentFormat {
+                encoding: "utf8".into(),
+                is_bom: false,
+                line_ending: "lf".into(),
+                final_newline: 1,
+            },
+            dirty: false,
+        };
+        sessions.commit(&prefs, &windows, &editor, 1, snapshot(&before)).unwrap();
+        let old_bytes = std::fs::read(&file).unwrap();
+
+        let cases = [
+            ("relative tab", EditorSessionSnapshot { tabs: vec!["relative.md".into()], ..Default::default() }),
+            ("NUL in folder", EditorSessionSnapshot { folders: vec![format!("{unrelated}\0")], ..snapshot(&after) }),
+            ("duplicate tab", EditorSessionSnapshot { tabs: vec![after.clone(), after.clone()], ..snapshot(&after) }),
+            ("active path outside tabs", EditorSessionSnapshot { active: Some(unrelated.clone()), ..snapshot(&after) }),
+            ("format path outside tabs", EditorSessionSnapshot {
+                formats: vec![SessionFormat { pathname: unrelated, ..format.clone() }], ..snapshot(&after)
+            }),
+            ("duplicate format", EditorSessionSnapshot {
+                formats: vec![format.clone(), format.clone()], ..snapshot(&after)
+            }),
+            ("unsupported line ending", EditorSessionSnapshot {
+                formats: vec![SessionFormat {
+                    format: DocumentFormat { line_ending: "cr".into(), ..format.format.clone() },
+                    ..format.clone()
+                }],
+                ..snapshot(&after)
+            }),
+        ];
+        for (case, invalid) in cases {
+            assert_eq!(
+                sessions.commit(&prefs, &windows, &editor, 2, invalid).unwrap_err(),
+                "MT_EDITOR_SESSION_INVALID", "{case}"
+            );
+            assert_eq!(std::fs::read(&file).unwrap(), old_bytes, "{case}");
+        }
+
+        sessions.commit(&prefs, &windows, &editor, 2, EditorSessionSnapshot {
+            formats: vec![format], ..snapshot(&after)
+        }).unwrap();
+        let reopened = PrefsState::from_path(file);
+        assert_eq!(reopened.get(TABS), Some(json!([after])));
+        assert_eq!(reopened.get(FORMATS).unwrap().as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn legacy_restore_keeps_only_distinct_valid_formats_from_open_tabs() {
+        let dir = tempfile::tempdir().unwrap();
+        let owned = path(dir.path(), "owned.md");
+        let unrelated = path(dir.path(), "unrelated.md");
+        let format = json!({ "encoding": "utf8", "isBom": false, "lineEnding": "lf", "finalNewline": 1 });
+        let valid = json!({ "pathname": owned, "format": format, "dirty": true });
+        let legacy = json!({
+            "lastSessionTabs": [owned, format!("{unrelated}\0"), owned, 7, "relative.md"],
+            "lastSessionActive": unrelated,
+            "lastSessionFolders": [],
+            "lastSessionFormats": [
+                { "pathname": unrelated, "format": format, "dirty": false },
+                { "pathname": owned, "format": { "encoding": "missing", "isBom": false, "lineEnding": "lf", "finalNewline": 1 }, "dirty": false },
+                { "pathname": owned },
+                valid,
+                { "pathname": owned, "format": format, "dirty": false }
+            ]
+        });
+
+        let restored = EditorSessionSnapshot::from_legacy(legacy.as_object().unwrap());
+        assert_eq!(restored.tabs, [owned]);
+        assert_eq!(restored.active, None);
+        assert_eq!(json!(restored.formats), json!([valid]));
+        assert!(restored.validate().is_ok());
+    }
+
+    #[test]
+    fn workspace_restore_refuses_a_late_ack_after_the_receiver_is_gone() {
+        let editor = EditorWindows::default().register_primary().unwrap();
+        let sessions = EditorSessions::default();
+        let (confirm, response) = tokio::sync::oneshot::channel();
+        sessions.workspace_receipts.lock().unwrap().insert(editor.clone(), WorkspaceReceipt {
+            token: "expired-workspace".into(),
+            count: 1,
+            confirm,
+        });
+        drop(response);
+
+        assert!(!sessions.confirm_folders(&editor, "expired-workspace", 1));
+        assert!(!sessions.workspace_receipts.lock().unwrap().contains_key(&editor));
+    }
+
+    #[test]
     fn preserves_peer_records_and_refuses_stale_revisions_and_lifetimes() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("prefs.json");
