@@ -206,7 +206,7 @@ const setupIpcListenersImpl = async () => {
       if (payload && typeof payload === 'object' && payload.type) {
         projectStore.ENQUEUE_TREE_EVENT(payload)
       }
-    }),
+    }, { target: { kind: 'WebviewWindow', label: getCurrentWindow().label } }),
 
     // Per-tab batch-save events. Single-tab save flow folds these into
     // the invoke return (FILE_SAVE etc.), but mt_save_and_close_tabs

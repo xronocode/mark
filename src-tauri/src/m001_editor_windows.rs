@@ -507,6 +507,66 @@ mod workspace_leases {
     }
 
     #[test]
+    fn standalone_watch_admits_the_file_but_hides_other_paths_in_its_directory() {
+        use crate::m013b::state::{GrantKind, SecurityCtx};
+
+        let windows = EditorWindows::default();
+        let owner = windows.reserve_editor(None).unwrap();
+        let other = windows.reserve_editor(None).unwrap();
+        let scopes = SecurityCtx::default();
+        scopes.register_editor(&owner);
+        scopes.register_editor(&other);
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("authorized.md");
+        let canonical = scopes.grant(&owner, &file, GrantKind::File, None).unwrap();
+        let dirname = root.path().to_str().unwrap();
+
+        assert!(scopes
+            .workspace_access(&other, dirname, true, "watch")
+            .is_err());
+        assert!(scopes
+            .workspace_access(&owner, dirname, false, "search")
+            .is_err());
+        let access = scopes
+            .workspace_access(&owner, dirname, true, "watch")
+            .unwrap();
+        assert!(access.permits_event(&canonical));
+        assert!(!access.permits_event(&canonical.with_file_name("private.md")));
+        assert!(!access.permits_event(canonical.parent().unwrap()));
+    }
+
+    #[test]
+    fn retiring_a_workspace_walk_does_not_cancel_a_peers_walk_or_replacement() {
+        use crate::m013b::state::{GrantKind, SecurityCtx};
+
+        let windows = EditorWindows::default();
+        let owner = windows.reserve_editor(None).unwrap();
+        let peer = windows.reserve_editor(None).unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let scopes = SecurityCtx::default();
+        scopes.register_editor(&owner);
+        scopes.register_editor(&peer);
+        let canonical = scopes
+            .grant(&owner, root.path(), GrantKind::Tree, None)
+            .unwrap();
+        scopes
+            .grant(&peer, root.path(), GrantKind::Tree, None)
+            .unwrap();
+
+        let first = scopes.begin_walk(&owner, &canonical).unwrap();
+        let peer_lease = scopes.begin_walk(&peer, &canonical).unwrap();
+        scopes.stop_walk(&owner, root.path());
+        let replacement = scopes.begin_walk(&owner, &canonical).unwrap();
+        scopes.finish_walk(&owner, &canonical, &first);
+        assert!(!first.load(Ordering::Acquire));
+        assert!(peer_lease.load(Ordering::Acquire));
+        assert!(replacement.load(Ordering::Acquire));
+        scopes.remove_editor(&owner);
+        assert!(!replacement.load(Ordering::Acquire));
+        assert!(peer_lease.load(Ordering::Acquire));
+    }
+
+    #[test]
     fn shared_watcher_survives_one_editor_and_stops_after_the_final_lease() {
         use crate::m013b::watch::{EventSink, WatchEvent};
         use crate::m013b::WatchRegistry;

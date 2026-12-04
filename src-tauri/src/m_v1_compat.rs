@@ -333,21 +333,36 @@ pub async fn mt_grant_folder_access(
 /// Frontend calls this AFTER ADD_PROJECT creates the tree root, so
 /// events always find an owning root in _processTreeEvent.
 #[tauri::command]
-pub fn mt_walk_project(path: String, app: tauri::AppHandle) -> Result<(), String> {
-    // C-MULTI-SOURCE-WORKSPACE fix wave: STARTED marker — the cloud-picker
-    // investigation had to prove a negative (no walk thread, no COMPLETE
-    // marker); an explicit start line makes "invoke never arrived" vs
-    // "walk hung" distinguishable in one log read.
+pub fn mt_walk_project(
+    path: String,
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    sec: tauri::State<'_, crate::m013b::SecurityCtx>,
+) -> Result<(), String> {
+    use std::sync::atomic::Ordering;
+    let owner = app.state::<crate::m001_editor_windows::EditorWindows>()
+        .target(window.label()).ok_or("The editor window is unavailable")?;
+    let access = sec.workspace_access(&owner, &path, false, "mt::walk-project")
+        .map_err(|error| error.message)?;
+    let lease = sec.begin_walk(&owner, &access.path).ok_or("The editor window is unavailable")?;
     safe_eprintln!("[m_fs_ops][walk_project][BLOCK_WALK_STARTED path={path}]");
-    let walk_path = std::path::PathBuf::from(&path);
     std::thread::spawn(move || {
-        let _bookmark_scope = crate::m047_bookmarks::ensure_access(&path);
-        if let Err(e) = walk_and_emit_app(&walk_path, &app) {
-            safe_eprintln!("[m_fs_ops][walk_project][BLOCK_WALK_FAILED path={path} err={e}]");
+        let is_current = || lease.load(Ordering::Acquire);
+        let emit = |payload| {
+            if is_current() {
+                if let Err(error) = owner.emit_private(&app, "mt::update-object-tree", payload) {
+                    safe_eprintln!("[m_fs_ops][walk_project][BLOCK_EMIT_FAILED err={error}]");
+                }
+            }
+        };
+        if let Err(error) = walk_and_emit_inner(&access.path, is_current, emit) {
+            safe_eprintln!("[m_fs_ops][walk_project][BLOCK_WALK_FAILED path={path} err={error}]");
         }
+        app.state::<crate::m013b::SecurityCtx>().finish_walk(&owner, &access.path, &lease);
     });
     Ok(())
 }
+
 
 /// Path B-clean W4: file.quit menu command target. Renderer's
 /// `commands/index.js` "file.quit" entry now invokes this. Pre-W4
@@ -371,11 +386,14 @@ pub async fn mt_close_project_root(
     pathname: String,
     registry: tauri::State<'_, crate::m013b::WatchRegistry>,
     editors: tauri::State<'_, crate::m001_editor_windows::EditorWindows>,
+    sec: tauri::State<'_, crate::m013b::SecurityCtx>,
     window: tauri::WebviewWindow,
 ) -> Result<(), String> {
     let owner = editors.target(window.label()).ok_or("The editor window is unavailable")?;
     safe_eprintln!("[m_fs_ops][close_project_root][BLOCK_RECEIVED path={pathname}]");
-    let removed = registry.remove_by_path(&owner, std::path::Path::new(&pathname));
+    let path = std::path::Path::new(&pathname);
+    sec.stop_walk(&owner, path);
+    let removed = registry.remove_by_path(&owner, path);
     safe_eprintln!(
         "[m_fs_ops][close_project_root][BLOCK_UNREGISTERED path={pathname} watchers={removed}]"
     );
@@ -411,18 +429,6 @@ pub(crate) fn is_markdown(name: &str) -> bool {
 /// emit `{type:"addDir", change:{pathname, name}}`. Skips hidden
 /// entries (names starting with ".") so .git / .DS_Store don't pollute
 /// the sidebar tree.
-fn walk_and_emit_app(root: &std::path::Path, app: &tauri::AppHandle) -> std::io::Result<()> {
-    walk_and_emit_inner(root, |payload| {
-        let _ = app.emit("mt::update-object-tree", payload);
-    })
-}
-
-fn walk_and_emit(root: &std::path::Path, window: &tauri::Window) -> std::io::Result<()> {
-    walk_and_emit_inner(root, |payload| {
-        let _ = window.emit("mt::update-object-tree", payload);
-    })
-}
-
 const SKIP_DIRS: &[&str] = &[
     "node_modules", "target", "dist", "build", ".output", "__pycache__",
     "vendor", "Pods", ".next", ".nuxt", "out",
@@ -434,10 +440,15 @@ fn should_skip_dir(name: &str) -> bool {
 
 fn walk_and_emit_inner(
     root: &std::path::Path,
+    is_current: impl Fn() -> bool,
     mut emit: impl FnMut(serde_json::Value),
 ) -> std::io::Result<()> {
     let mut stack: Vec<std::path::PathBuf> = vec![root.to_path_buf()];
     while let Some(current) = stack.pop() {
+        if !is_current() {
+            return Ok(());
+        }
+
         let entries = match std::fs::read_dir(&current) {
             Ok(it) => it,
             Err(e) => {
@@ -449,6 +460,10 @@ fn walk_and_emit_inner(
             }
         };
         for entry in entries.flatten() {
+            if !is_current() {
+                return Ok(());
+            }
+
             let name_os = entry.file_name();
             let name = match name_os.to_str() {
                 Some(s) => s.to_string(),
@@ -1477,7 +1492,7 @@ mod tests {
         std::fs::write(dir.path().join(".git").join("HEAD"), "ref").unwrap();
 
         let mut events: Vec<Value> = Vec::new();
-        walk_and_emit_inner(dir.path(), |payload| events.push(payload)).unwrap();
+        walk_and_emit_inner(dir.path(), || true, |payload| events.push(payload)).unwrap();
 
         let kinds: Vec<&str> = events
             .iter()
@@ -1594,7 +1609,7 @@ mod tests {
         // subdir is platform-specific to test cleanly). Empty assertion
         // confirms no panic on basic walk.
         let mut count = 0;
-        walk_and_emit_inner(dir.path(), |_| count += 1).unwrap();
+        walk_and_emit_inner(dir.path(), || true, |_| count += 1).unwrap();
         assert!(count >= 1);
     }
     #[test]
