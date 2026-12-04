@@ -35,6 +35,8 @@
 //   EditorWindows::release_document - Release an adopted tab by its exact lifetime token.
 //   PathMutation - Reservation held from path conflict check through a native mutation.
 //   EditorWindows::reserve_mutation - Refuse other editors' files and overlapping mutations.
+//   EditorWindows::reserve_move - Hold the source and destination and refuse overwriting an owned target.
+//   PathMutation::commit_move - Transfer the source document claim after a successful native move.
 //   DocumentTransition - Renderer acknowledgement or release for one native ticket.
 //   mt_document_transition - Accept document lifecycle operations from the ticket's editor.
 // END_MODULE_MAP
@@ -129,6 +131,19 @@ pub(crate) struct EditorWindows {
 pub(crate) struct PathMutation<'a> {
     editors: &'a EditorWindows,
     nonce: u128,
+    moved_paths: Option<(PathBuf, PathBuf)>,
+}
+
+impl PathMutation<'_> {
+    pub(crate) fn commit_move(mut self) {
+        let Some((source, destination)) = self.moved_paths.take() else {
+            return;
+        };
+        let mut state = self.editors.lock();
+        if let Some(claim) = state.documents.remove(&source) {
+            state.documents.insert(destination, claim);
+        }
+    }
 }
 
 impl Drop for PathMutation<'_> {
@@ -360,6 +375,27 @@ impl EditorWindows {
         editor: &EditorTarget,
         paths: &[&Path],
     ) -> Result<PathMutation<'_>, &'static str> {
+        self.reserve_paths(editor, paths, None)
+    }
+
+    pub(crate) fn reserve_move(
+        &self,
+        editor: &EditorTarget,
+        source: &Path,
+        destination: &Path,
+    ) -> Result<PathMutation<'_>, &'static str> {
+        if source != destination && overlaps(source, destination) {
+            return Err("MT_DOCUMENT_INVALID_PATH");
+        }
+        self.reserve_paths(editor, &[source, destination], Some((source, destination)))
+    }
+
+    fn reserve_paths(
+        &self,
+        editor: &EditorTarget,
+        paths: &[&Path],
+        moved_paths: Option<(&Path, &Path)>,
+    ) -> Result<PathMutation<'_>, &'static str> {
         let mut state = self.lock();
         if !Self::current(&state, editor) {
             return Err("MT_EDITOR_UNAVAILABLE");
@@ -368,7 +404,10 @@ impl EditorWindows {
             return Err("MT_DOCUMENT_INVALID_PATH");
         }
         if state.documents.iter().any(|(path, claim)| {
-            (claim.editor != *editor || claim.adoption != Adoption::Adopted)
+            let target_is_another_document = moved_paths.is_some_and(|(source, destination)| {
+                source != destination && overlaps(path, destination)
+            });
+            (claim.editor != *editor || claim.adoption != Adoption::Adopted || target_is_another_document)
                 && paths.iter().any(|candidate| overlaps(path, candidate))
         }) {
             return Err("MT_DOCUMENT_PATH_OWNED");
@@ -388,6 +427,7 @@ impl EditorWindows {
         Ok(PathMutation {
             editors: self,
             nonce,
+            moved_paths: moved_paths.map(|(source, destination)| (source.to_owned(), destination.to_owned())),
         })
     }
 }
