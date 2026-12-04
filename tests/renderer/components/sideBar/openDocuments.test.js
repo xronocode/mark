@@ -200,11 +200,14 @@ describe('Open documents', () => {
     await closeButton.trigger('click')
     await wrapper.findAll('.document-open')[0].trigger('click')
     document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    bus.emit('mt::toggle-open-documents')
+    await show()
 
     expect(save).toHaveBeenCalledOnce()
     expect(closeAll).not.toHaveBeenCalled()
     expect(update).not.toHaveBeenCalled()
     expect(wrapper.isVisible()).toBe(true)
+    expect(document.activeElement).toBe(saveButton.element)
 
     const error = new Error('fixture write failed')
     rejectSave(error)
@@ -216,11 +219,15 @@ describe('Open documents', () => {
   })
 
   it('routes a hidden-strip row keyboard menu to the same tab and restores its focus', async () => {
-    vi.mocked(showContextMenu).mockResolvedValue(undefined)
+    vi.mocked(showContextMenu).mockClear().mockResolvedValue(undefined)
     await show()
     const row = wrapper.findAll('.document-open')[1]
+    await row.trigger('keydown', { key: 'F10' })
+    expect(showContextMenu).not.toHaveBeenCalled()
+
     await row.trigger('keydown', { shiftKey: true, key: 'F10' })
     await flushPromises()
+    expect(showContextMenu).toHaveBeenCalledOnce()
     expect(showContextMenu).toHaveBeenCalledWith(
       expect.objectContaining({ currentTarget: row.element }),
       expect.objectContaining({ id: 'b', pathname: '/outside/notes.md' })
@@ -260,6 +267,39 @@ describe('Open documents', () => {
     expect(warning).toHaveBeenCalledWith('[openDocuments] context menu failed:', error)
     expect(document.activeElement).toBe(row.element)
     expect(wrapper.isVisible()).toBe(true)
+  })
+
+  it.each([
+    ['a', ['b', 'c'], 'b'],
+    ['c', ['a', 'b'], 'b'],
+    ['a', [], null]
+  ])('restores focus if context-menu dispatch removes row %s', async (id, surviving, next) => {
+    vi.mocked(showContextMenu).mockImplementationOnce(async () => {
+      editor.tabs = editor.tabs.filter((tab) => surviving.includes(tab.id))
+    })
+    await show()
+    const row = wrapper.get(`[data-document-id="${id}"] .document-open`)
+    await row.trigger('contextmenu')
+    await flushPromises()
+
+    expect(wrapper.isVisible()).toBe(true)
+    expect(wrapper.find(`[data-document-id="${id}"]`).exists()).toBe(false)
+    const expectedFocus = next ? wrapper.get(`[data-document-id="${next}"] .document-open`) : wrapper.get('h2')
+    expect(document.activeElement).toBe(expectedFocus.element)
+  })
+
+  it('keeps outside focus if a document context menu finishes after its row disappears', async () => {
+    let finishMenu
+    vi.mocked(showContextMenu).mockImplementationOnce(() => new Promise((resolve) => { finishMenu = resolve }))
+    await show()
+    await wrapper.get('[data-document-id="a"] .document-open').trigger('contextmenu')
+    welcome.focus()
+    editor.tabs = editor.tabs.filter(({ id }) => id !== 'a')
+    finishMenu()
+    await flushPromises()
+
+    expect(wrapper.isVisible()).toBe(true)
+    expect(document.activeElement).toBe(welcome)
   })
 
   it('preserves modal focus when a document context menu finishes', async () => {

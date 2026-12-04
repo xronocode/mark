@@ -193,6 +193,7 @@ const runDocumentOperation = async (event, operation, id) => {
 const openContextMenu = async (event, tab) => {
   if (awaitingAction) return
   const trigger = event.currentTarget
+  const index = Math.max(0, tabs.value.findIndex(({ id }) => id === tab.id))
   trigger.focus({ preventScroll: true })
   awaitingAction = true
   try {
@@ -202,10 +203,14 @@ const openContextMenu = async (event, tab) => {
   } finally {
     awaitingAction = false
     await nextTick()
+    const panel = dialog.value
+    if (!open.value || !panel) return
     const focused = document.activeElement
-    if (open.value && canFocus(trigger) && !focused?.closest('[aria-modal="true"]') &&
-        (focused === document.body || dialog.value.contains(focused))) {
+    if (focused?.closest('[aria-modal="true"]')) return
+    if (canFocus(trigger) && (focused === document.body || panel.contains(focused))) {
       trigger.focus({ preventScroll: true })
+    } else if (!trigger.isConnected && focused === document.body) {
+      focusRow(index)
     }
   }
 }
