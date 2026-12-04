@@ -27,7 +27,7 @@
 //   DocumentWriteReply - Acknowledged write identity, format and resulting filename.
 //   mt_document_choose_save_target - Select a native path without capturing document text.
 //   write_document_snapshot_inner - Validate ownership collisions and write exact snapshot text and format.
-//   mt_document_write_snapshot - Invoke the guarded snapshot writer using the active sandbox.
+//   mt_document_write_snapshot - Validate native editor access and reserve the target through disk write.
 //   mt_close_window - Destroy the caller window after renderer close approval.
 //   save_and_close_inner - Test-only historical batch behavior; no runtime authority.
 //   mt_save_and_close_tabs - Reject the unsafe legacy batch-close route.
@@ -36,6 +36,7 @@
 //   wire_close_handler - Intercept native close requests for renderer approval.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-MULTIWINDOW T-003: parent Save As to the requesting editor and bind the chosen path to its request.
 //   - 2026-11-21 C-SEC-SAVE-HANDLE: save and snapshot routes proven to refuse
 //     planted race-window mutations through the hardened M-002 writer
 //     (save_race_leaf_planted_refused, snapshot_race_leaf_planted_refused);
@@ -47,8 +48,10 @@
 //   - 2026-05-08 B4-pre-alpha-step-3: initial save/close bridge.
 // END_CHANGE_SUMMARY
 
+use crate::m001_editor_windows::{EditorTarget, EditorWindows};
 use crate::m001_lifecycle::{CloseState, CloseStateMachine};
-use crate::m013b::state::SecurityCtx;
+use crate::m013b::state::{GrantKind, SecurityCtx};
+use std::path::Path;
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 
@@ -114,7 +117,7 @@ pub async fn mt_response_file_save(
     let pathname = pathname.unwrap_or_default();
 
     let (target_path, was_picked) = if pathname.is_empty() {
-        match pick_save_path(&app, &filename, &default_path).await {
+        match pick_save_path(&app, None, &filename, &default_path).await {
             Some(p) => (p, true),
             None => {
                 safe_eprintln!("[m001][save_close][BLOCK_SAVE_AS_CANCELLED id={id}]");
@@ -140,7 +143,7 @@ pub async fn mt_response_file_save_as(
     sec: State<'_, SecurityCtx>,
 ) -> Result<Option<SavedTabState>, String> {
     let default_path = defaultPath.unwrap_or_default();
-    let target_path = match pick_save_path(&app, &filename, &default_path).await {
+    let target_path = match pick_save_path(&app, None, &filename, &default_path).await {
         Some(p) => p,
         None => {
             safe_eprintln!("[m001][save_close][BLOCK_SAVE_AS_CANCELLED id={id}]");
@@ -153,6 +156,7 @@ pub async fn mt_response_file_save_as(
 
 async fn pick_save_path(
     app: &AppHandle,
+    parent: Option<&WebviewWindow>,
     default_filename: &str,
     default_dir: &str,
 ) -> Option<String> {
@@ -182,6 +186,9 @@ async fn pick_save_path(
         .add_filter("All Files", &["*"]);
     if !default_dir.is_empty() {
         builder = builder.set_directory(default_dir);
+    }
+    if let Some(parent) = parent {
+        builder = builder.set_parent(parent);
     }
     builder.save_file(move |result| {
         let _ = tx.send(result);
@@ -302,22 +309,43 @@ pub struct DocumentWriteReply {
 #[tauri::command]
 pub async fn mt_document_choose_save_target(
     request: SaveTargetRequest,
-    app: AppHandle,
+    window: WebviewWindow,
+    editors: State<'_, EditorWindows>,
 ) -> Result<Option<SaveTargetReply>, String> {
     if request.request_id.is_empty() || request.document_token.is_empty() {
         return Err("MT_DOCUMENT_INVALID_OWNER".into());
     }
-    Ok(pick_save_path(
-        &app,
-        &request.filename,
+    let editor = editors.ready_target(window.label()).ok_or("MT_EDITOR_UNAVAILABLE")?;
+    if !editors.begin_save_picker(&editor, &request.document_token, &request.request_id) {
+        return Err("MT_EDITOR_UNAVAILABLE".into());
+    }
+    let chosen = pick_save_path(
+        window.app_handle(), Some(&window), &request.filename,
         request.default_path.as_deref().unwrap_or(""),
-    )
-    .await
-    .map(|pathname| SaveTargetReply {
+    ).await;
+    let canonical = chosen.as_deref().map(resolve_snapshot_path).transpose();
+    let recorded = editors.settle_save_picker(
+        &editor, &request.document_token, &request.request_id,
+        canonical.as_ref().ok().and_then(|path| path.clone()),
+    );
+    if !recorded {
+        return Err("MT_DOCUMENT_INVALID_OWNER".into());
+    }
+    canonical?;
+    Ok(chosen.map(|pathname| SaveTargetReply {
         request_id: request.request_id,
         document_token: request.document_token,
         pathname,
     }))
+}
+
+fn resolve_snapshot_path(path: &str) -> Result<std::path::PathBuf, String> {
+    let path = Path::new(path);
+    if !path.is_absolute() {
+        return Err("MT_DOCUMENT_INVALID_PATH".into());
+    }
+    crate::m010_security::check_path(Path::new("/"), path)
+        .map_err(|_| "MT_DOCUMENT_PATH_DENIED".into())
 }
 
 fn canonical_document_target(path: &str) -> Result<std::path::PathBuf, String> {
@@ -339,12 +367,22 @@ pub(crate) fn write_document_snapshot_inner(
     sandbox: &std::path::Path,
     request: DocumentWriteRequest,
 ) -> Result<DocumentWriteReply, String> {
+    write_document_snapshot_at(sandbox, request, None)
+}
+
+fn write_document_snapshot_at(
+    sandbox: &Path,
+    request: DocumentWriteRequest,
+    authorized_path: Option<&Path>,
+) -> Result<DocumentWriteReply, String> {
     if request.request_id.is_empty() || request.document_token.is_empty() || request.id.is_empty() {
         return Err("MT_DOCUMENT_INVALID_OWNER".into());
     }
     // Reuse the canonical sandbox guard before resolving any owned destination.
     let resolved_target = crate::m047_bookmarks::ensure_access(&request.target_path);
-    let target = crate::m010_security::check_path(sandbox, std::path::Path::new(resolved_target.as_str()))
+    let target = crate::m010_security::check_path(
+        sandbox, authorized_path.unwrap_or_else(|| Path::new(resolved_target.as_str())),
+    )
         .map_err(|_| "MT_DOCUMENT_PATH_DENIED")?;
     for owner in &request.owned_paths {
         if owner.document_token == request.document_token || owner.pathname.is_empty() {
@@ -367,7 +405,11 @@ pub(crate) fn write_document_snapshot_inner(
     // hardened M-002 writer (fence-before-open re-fence); the early ownership
     // fence above (check_path for the owned-destination comparison) stays
     // exactly as it is and never opens a file.
-    crate::m013b::fs::fs_write_bytes_inner(&request.target_path, &bytes, sandbox)
+    let write_path = match authorized_path {
+        Some(path) => path.to_str().ok_or("MT_DOCUMENT_INVALID_PATH")?,
+        None => &request.target_path,
+    };
+    crate::m013b::fs::fs_write_bytes_inner(write_path, &bytes, sandbox)
         .map_err(|_| "MT_DOCUMENT_WRITE_FAILED")?;
     safe_eprintln!(
         "[m001][save_close][BLOCK_DOCUMENT_SNAPSHOT_WRITTEN revision={}]",
@@ -389,12 +431,51 @@ pub(crate) fn write_document_snapshot_inner(
     })
 }
 
+fn write_owned_document_snapshot(
+    editors: &EditorWindows,
+    security: &SecurityCtx,
+    editor: &EditorTarget,
+    request: DocumentWriteRequest,
+) -> Result<DocumentWriteReply, String> {
+    let target = resolve_snapshot_path(&request.target_path)?;
+    let picked = editors.consume_save_target(
+        editor, &request.document_token, &request.request_id, &target,
+    );
+    let current_document = !request.source_path.is_empty() && resolve_snapshot_path(&request.source_path)? == target;
+    if !picked && !current_document {
+        return Err("MT_DOCUMENT_PATH_DENIED".into());
+    }
+
+    let access = security.authorize(editor, &target, "mt::document::write_snapshot");
+    let legacy_fence;
+    let fence = match access.as_ref() {
+        Ok(access) => access.fence(),
+        Err(_) if picked => &target,
+        Err(_) if editor.label() == "main" => {
+            legacy_fence = security.sandbox();
+            &legacy_fence
+        }
+        Err(error) => return Err(error.code.clone()),
+    };
+    let _reservation = editors.reserve_save_target(editor, &target, current_document).map_err(|code| {
+        if code == "MT_DOCUMENT_PATH_OWNED" { "MT_DOCUMENT_DESTINATION_OWNED" } else { code }
+    })?;
+    let reply = write_document_snapshot_at(fence, request, Some(&target))?;
+    if picked && access.is_err() {
+        let _ = security.grant(editor, &target, GrantKind::File, None);
+    }
+    Ok(reply)
+}
+
 #[tauri::command]
 pub async fn mt_document_write_snapshot(
     request: DocumentWriteRequest,
-    sec: State<'_, SecurityCtx>,
+    security: State<'_, SecurityCtx>,
+    editors: State<'_, EditorWindows>,
+    window: WebviewWindow,
 ) -> Result<DocumentWriteReply, String> {
-    write_document_snapshot_inner(&sec.sandbox(), request)
+    let editor = editors.ready_target(window.label()).ok_or("MT_EDITOR_UNAVAILABLE")?;
+    write_owned_document_snapshot(&editors, &security, &editor, request)
 }
 // END_BLOCK_CORRELATED_DOCUMENT_SAVE
 
@@ -622,6 +703,89 @@ mod tests {
             owned_paths: vec![],
         }
     }
+    #[test]
+    fn native_save_picker_rejects_foreign_stale_cancelled_and_replayed_requests() {
+        let editors = EditorWindows::default();
+        let a = editors.reserve_editor(None).unwrap();
+        let b = editors.reserve_editor(None).unwrap();
+        let security = SecurityCtx::default();
+        security.register_editor(&a);
+        security.register_editor(&b);
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("picked.md");
+        let request = snapshot_request(&path);
+        let target = resolve_snapshot_path(&request.target_path).unwrap();
+        let document = &request.document_token;
+        let id = &request.request_id;
+
+        assert!(editors.begin_save_picker(&a, document, "stale"));
+        assert!(editors.begin_save_picker(&a, document, "cancelled"));
+        assert!(!editors.settle_save_picker(&a, document, "stale", Some(target.clone())));
+        assert!(editors.settle_save_picker(&a, document, "cancelled", None));
+        assert!(!editors.settle_save_picker(&a, document, "cancelled", Some(target.clone())));
+        assert!(!path.exists());
+
+        assert!(editors.begin_save_picker(&a, document, id));
+        assert!(editors.settle_save_picker(&a, document, id, Some(target)));
+        assert_eq!(
+            write_owned_document_snapshot(&editors, &security, &b, snapshot_request(&path)).unwrap_err(),
+            "MT_DOCUMENT_PATH_DENIED"
+        );
+        let other_path = dir.path().join("different.md");
+        assert_eq!(
+            write_owned_document_snapshot(&editors, &security, &a, snapshot_request(&other_path)).unwrap_err(),
+            "MT_DOCUMENT_PATH_DENIED"
+        );
+        assert!(!other_path.exists());
+        let reply = write_owned_document_snapshot(&editors, &security, &a, request).unwrap();
+        assert_eq!(reply.pathname, path.to_str().unwrap());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "fresh\n");
+        assert_eq!(
+            write_owned_document_snapshot(&editors, &security, &a, snapshot_request(&path)).unwrap_err(),
+            "MT_DOCUMENT_PATH_DENIED"
+        );
+
+        assert!(editors.begin_save_picker(&a, "new-tab", "replaced-window"));
+        editors.remove(&a);
+        assert!(!editors.settle_save_picker(&a, "new-tab", "replaced-window", None));
+    }
+
+    #[test]
+    fn native_snapshot_refuses_to_overwrite_another_editors_document() {
+        use crate::m001_editor_windows::OpenAdmission;
+
+        let editors = EditorWindows::default();
+        let a = editors.reserve_editor(None).unwrap();
+        let b = editors.reserve_editor(None).unwrap();
+        let security = SecurityCtx::default();
+        security.register_editor(&a);
+        security.register_editor(&b);
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("open.md");
+        std::fs::write(&path, "keep").unwrap();
+        let path = resolve_snapshot_path(path.to_str().unwrap()).unwrap();
+        let OpenAdmission::Deliver(ticket) = editors.reserve_open(&a, path.clone()).unwrap() else {
+            panic!("expected a native open ticket");
+        };
+        assert!(editors.begin_adoption(&a, &ticket.wire()));
+        assert!(editors.commit_adoption(&a, &ticket.wire()));
+
+        // A confirmed picker choice authorizes the path, but neither that
+        // choice nor an empty renderer collision list overrides ownership.
+        for editor in [&a, &b] {
+            let request = snapshot_request(&path);
+            assert!(editors.begin_save_picker(editor, &request.document_token, &request.request_id));
+            assert!(editors.settle_save_picker(
+                editor, &request.document_token, &request.request_id, Some(path.clone())
+            ));
+            assert_eq!(
+                write_owned_document_snapshot(&editors, &security, editor, request).unwrap_err(),
+                "MT_DOCUMENT_DESTINATION_OWNED"
+            );
+        }
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "keep");
+    }
+
     #[test]
     fn correlated_snapshot_writes_exact_bytes_and_echoes_ownership() {
         let dir = TempDir::new().unwrap();
