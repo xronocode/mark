@@ -2,6 +2,7 @@ import equal from 'deep-equal'
 import { invoke as invokeDocumentCommand } from '@tauri-apps/api/core'
 import bus from '../bus'
 import { ipcFs, ipcWatch, ipcRecent, ipcPrefs } from '../ipc/runtime'
+import { isMissingPathError } from '../ipc/runtime/fs'
 import { hasKeys, getUniqueId } from '../util'
 import listToTree from '../util/listToTree'
 import {
@@ -2732,23 +2733,31 @@ export const useEditorStore = defineStore('editor', {
       // pathname (the .has() check above races the async set below) and
       // records close-while-pending so the resolve path can unwind.
       const pending = { closed: false, dispose: null }
+      let eventVersion = 0
       fileWatchDisposers.set(pathname, pending)
       ipcWatch
-        .subscribe(dir, (event) => {
+        .subscribe(dir, async (event) => {
           const { kind, paths } = event || {}
-          if (!Array.isArray(paths)) return
-          for (const p of paths) {
-            if (window.path.basename(p) !== basename) continue
-            if (kind === 'modify' || kind === 'create') {
-              // FIX-024 (review round 4): a restored file can arrive as a
-              // bare create after the unlink — routing it through 'change'
-              // lets the echo classification clear the stale removal
-              // banner instead of leaving the tab flagged deleted.
-              this.APPLY_FILE_CHANGE('change', { pathname })
-            } else if (kind === 'remove') {
-              this.APPLY_FILE_CHANGE('unlink', { pathname })
-            }
+          if (pending.closed || !Array.isArray(paths) ||
+              !paths.some((path) => window.path.basename(path) === basename)) return
+          if (kind === 'modify' || kind === 'create') {
+            eventVersion++
+            return this.APPLY_FILE_CHANGE('change', { pathname })
           }
+          if (kind !== 'remove') return
+
+          // Windows can report removal of the old file during an atomic
+          // replacement. Keep the clean buffer eligible for an automatic
+          // reload if the path still points to a file.
+          const version = ++eventVersion
+          let isFile
+          try {
+            isFile = (await ipcFs.stat(pathname))?.isFile
+          } catch (error) {
+            if (isMissingPathError(error)) isFile = false
+          }
+          if (pending.closed || version !== eventVersion || typeof isFile !== 'boolean') return
+          return this.APPLY_FILE_CHANGE(isFile ? 'change' : 'unlink', { pathname })
         }, { recursive: false, listener: { manual: true } })
         .then((dispose) => {
           if (pending.closed) {
