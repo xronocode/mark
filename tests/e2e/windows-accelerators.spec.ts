@@ -28,7 +28,7 @@
 //   DOC - fixture document shared by the cases.
 //   FIRED - console matcher for the dispatcher's BLOCK_ACCELERATOR_FIRED marker.
 //   firedMarkers - per-page collector of fired-chord markers.
-//   editorState - pinia projection (tabs, sourceCode, splitView).
+//   editorState - pinia projection of tab count, view modes and the active document checkpoint.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
 //   LAST_CHANGE: v1.0.0 - 2026-11-01 C-WINDOWS-MENU-ACCELERATORS: initial spec.
@@ -58,7 +58,10 @@ const editorState = async (page: Page): Promise<any> =>
     return {
       tabs: (state?.editor?.tabs ?? []).length,
       sourceCode: !!state?.preferences?.sourceCode,
-      splitView: !!tab.splitView
+      splitView: !!tab.splitView,
+      markdown: tab.markdown,
+      isSaved: tab.isSaved,
+      contentRevision: tab.contentRevision
     }
   })
 
@@ -112,19 +115,28 @@ test.describe('window menu accelerators (C-WINDOWS-MENU-ACCELERATORS)', () => {
       .toBe(0)
   })
 
-  test('Ctrl+Shift+N requests one editor window without adding a tab locally', async ({ page }) => {
+  test('Ctrl+Shift+N opens one window without editing the focused document', async ({ page }) => {
     await bootEditor(page)
     await openFileTab(page, '/tmp/wacc/new-window.md', DOC)
+    await page.locator('.editor-component .ag-paragraph').first().click()
     await page.evaluate(() => {
       const w = window as any
       w.__invokeLog = []
+      w.__newWindowKeysAtEditor = 0
       w.__mockInvoke.mt_cmd_new_editor_window = () => null
+      document.querySelector('.editor-component')!.addEventListener('keydown', event => {
+        if (event instanceof KeyboardEvent && event.ctrlKey && event.shiftKey && event.code === 'KeyN') {
+          w.__newWindowKeysAtEditor++
+        }
+      })
     })
     const before = await editorState(page)
+    expect(before).toMatchObject({ tabs: 1, markdown: DOC, isSaved: true })
     await page.keyboard.press('Control+Shift+N')
     await expect.poll(() => page.evaluate(() => (window as any).__invokeLog
       .filter((command: string) => command === 'mt_cmd_new_editor_window').length)).toBe(1)
     expect(await editorState(page)).toEqual(before)
+    expect(await page.evaluate(() => (window as any).__newWindowKeysAtEditor)).toBe(0)
   })
 
   test('4. darwin gate: without the seam the dispatcher stays off on darwin builds', async ({ page }) => {

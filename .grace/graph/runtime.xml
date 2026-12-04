@@ -8038,7 +8038,7 @@ C-TABLE-BAR-MENU-OVERLAP (2026-11-09): the table drag-pill
       </Sources>
     </M-069>
     <M-070>
-      <SummaryDelta>C-EDITOR-MULTIWINDOW T-006: Ctrl+Shift+N dispatches File New Window through the editor registry on platforms with hidden native menus.</SummaryDelta>
+      <SummaryDelta>C-EDITOR-MULTIWINDOW T-006: Ctrl+Shift+N dispatches File New Window through the editor registry on platforms with hidden native menus and stops before the paragraph shortcut in a focused document.</SummaryDelta>
       <Name>WindowMenuAccelerators</Name>
       <DisplayName>Window-level menu-accelerator dispatcher (Windows/Linux rescue)</DisplayName>
       <Type>UTILITY</Type>

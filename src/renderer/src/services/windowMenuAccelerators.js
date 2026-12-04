@@ -12,6 +12,7 @@
 //          normalization on physical event.code, IMe-composition and
 //          auto-repeat guards, the Ctrl+A input-surface carve-out,
 //          dispatch through menu-bridge's findCommandInRegistry wrapper,
+//          ownership of New Window over the overlapping paragraph chord,
 //          and the runtime platform gate (inactive on darwin; the e2e
 //          seam window.__FORCE_WINDOW_ACCELERATORS === true overrides).
 //          Owns no commands, no stores, no Rust surface; chords already
@@ -36,7 +37,8 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
-//   C-EDITOR-MULTIWINDOW T-006: route Ctrl+Shift+N when the native menu is hidden.
+//   C-EDITOR-MULTIWINDOW T-006: route Ctrl+Shift+N when the native menu is hidden
+//   and keep the claimed event from reaching the paragraph shortcut.
 //   LAST_CHANGE: v1.0.0 - 2026-11-01 C-WINDOWS-MENU-ACCELERATORS: initial
 //   rescue table + dispatcher (22 chords, guards, Ctrl+A carve-out,
 //   e2e seam; polygon root cause: hidden menu bar = dead accelerators).
@@ -149,6 +151,7 @@ const handleAcceleratorKeydown = (event) => {
     console.warn(`[WindowAccelerators] no command for chord ${entry.accelerator} (${entry.commandId})`)
     return
   }
+  if (entry.commandId === 'file.new-window') event.stopPropagation()
   const { command, parent } = result
   try {
     if (typeof command.execute === 'function') {
