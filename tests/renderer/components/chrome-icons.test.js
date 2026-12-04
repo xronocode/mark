@@ -67,6 +67,8 @@ const ICON_NAMES = [
   'expand',
   // C-51 T-011: the pinned-file row mark (sidebar tree + Opened files).
   'pin',
+  // C-SIDEBAR-FILES-RECENTS: glyphs from the approved sidebar mock.
+  'history', 'pin-solid', 'documents',
   // C-FIX-009-RECENTLY-CLOSED: the tab-strip recovery button (↺).
   'reopen',
   // C-TITLEBAR-MODE-CHIPS T-002: the six mode-chip glyphs.

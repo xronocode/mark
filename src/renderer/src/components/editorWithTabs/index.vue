@@ -3,8 +3,8 @@
     class="editor-with-tabs"
     :style="{ 'max-width': showSideBar ? `calc(100vw - ${sideBarWidth}px` : '100vw' }"
   >
-    <tabs v-show="showTabBar"></tabs>
-    <div class="container">
+    <tabs v-show="showTabBar" :open-documents="openDocuments"></tabs>
+    <div class="container" tabindex="-1">
       <!-- M-031: the diff view replaces the editing surface. Without the
            v-show it rendered below the full-height editor and was clipped by
            .container (overflow: hidden), so `mark --diff` showed no diff. -->
@@ -127,6 +127,7 @@ defineProps({
     type: String,
     default: ''
   },
+  openDocuments: Boolean,
   showTabBar: {
     type: Boolean,
     required: true

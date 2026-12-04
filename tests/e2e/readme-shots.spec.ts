@@ -219,7 +219,6 @@ async function bootAtlas(page: Page, theme: 'macos' | 'macos-dark') {
       ],
       mt_recent_remove: () => 0,
       mt_recent_insert: () => null,
-      mt_window_popup_context_menu: () => 'pinFileMenuItem',
       mt_prefs_get: () => null,
       mt_prefs_set: () => null,
       // No `.before` baseline: with one, opening the plan enters diff
@@ -310,11 +309,6 @@ async function bootAtlas(page: Page, theme: 'macos' | 'macos-dark') {
   await page.waitForTimeout(300)
 
   await openFileTab(page, `${ROOT}/checkout-plan.md`, PLAN_MD)
-
-  // Pin the current plan so the Pinned section shows (context menu mock
-  // returns the pin item).
-  await page.locator('.side-bar-file', { hasText: 'checkout-plan.md' }).first().click({ button: 'right' })
-  await expect(page.locator('[data-section="pinned"] .section-file-name')).toHaveText('checkout-plan.md')
 
   // Expand docs/ so the guide lines and the nested file render.
   await page.locator('.side-bar-folder .folder-name', { hasText: 'docs' }).click()
@@ -414,8 +408,8 @@ test.describe('README screenshots (C-53 R-2)', () => {
     await bootAtlas(page, 'macos')
 
     await expect(page.locator('.side-bar-file.current', { hasText: 'checkout-plan.md' })).toBeVisible()
-    await expect(page.locator('[data-section="recent"]')).toBeVisible()
-    await expect(page.locator('[data-section="pinned"]')).toBeVisible()
+    await expect(page.getByRole('tab', { name: 'Recent', exact: true })).toBeVisible()
+    await expect(page.getByRole('tab', { name: 'Pinned', exact: true })).toBeVisible()
     // The outline rail needs the document's headings and a wide editor.
     await expect(page.locator('.outline-rail')).toBeVisible({ timeout: 10_000 })
     await page.waitForTimeout(400)

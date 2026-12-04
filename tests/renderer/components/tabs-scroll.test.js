@@ -30,6 +30,10 @@ import { nextTick } from 'vue'
 import { setupTestPinia } from '../pinia'
 import { createI18n } from 'vue-i18n'
 import { computeActiveTabScroll } from '@/util/tabsScroll'
+import { useEditorStore } from '@/store/editor'
+import { useLayoutStore } from '@/store/layout'
+import { usePinnedStore } from '@/store/pinned'
+import Tabs from '@/components/editorWithTabs/tabs.vue'
 
 vi.mock('@/bus', () => ({
   default: { on: vi.fn(), off: vi.fn(), emit: vi.fn() }
@@ -98,14 +102,11 @@ const makeTabs = () =>
 
 const seedAndMount = async ({ currentFileIndex = 0, initialScrollLeft = 0 } = {}) => {
   const pinia = setupTestPinia()
-  const { useEditorStore } = await import('@/store/editor')
-  const { useLayoutStore } = await import('@/store/layout')
   const editorStore = useEditorStore()
   const strip = makeTabs()
   editorStore.tabs = strip
   editorStore.currentFile = strip[currentFileIndex]
 
-  const Tabs = (await import('@/components/editorWithTabs/tabs.vue')).default
   const wrapper = shallowMount(Tabs, { global: { plugins: [pinia, i18n] } })
 
   const container = wrapper.find('.scrollable-tabs').element
@@ -249,6 +250,19 @@ describe('tabs.vue — active tab auto-scroll (C-6)', () => {
     editorStore.currentFile = { ...editorStore.tabs[1] }
     await nextTick()
     await nextTick()
+    expect(container.scrollLeft).toBe(250)
+  })
+
+  it('keeps the user’s scroll position when a pin change moves an off-screen active tab', async () => {
+    const { editorStore, container } = await seedAndMount({ currentFileIndex: 1 })
+    await nextTick()
+    container.scrollLeft = 250
+    usePinnedStore().pinnedFiles = ['/tmp/file5.md']
+
+    await nextTick()
+    await nextTick()
+    expect(editorStore.displayedTabs[0].id).toBe('tab-5')
+    expect(editorStore.currentFile.id).toBe('tab-2')
     expect(container.scrollLeft).toBe(250)
   })
 

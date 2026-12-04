@@ -146,7 +146,16 @@
     "alignCenter": "居中对齐",
     "alignRight": "右对齐"
   },
+  "openDocuments": {
+    "empty": "没有打开的文档",
+    "untitled": "无标题文档",
+    "unsaved": "未保存的更改",
+    "closeDocument": "关闭 {name}",
+    "saveAll": "保存全部",
+    "closeAll": "关闭全部"
+  },
   "titleBar": {
+    "applicationMenu": "应用菜单",
     "popover": {
       "rename": "重命名…",
       "words": "词数",
@@ -545,6 +554,7 @@
         "title": "窗口与面板",
         "titleBarStyle": "窗口标题栏",
         "titleBarStyleNative": "系统",
+        "showEditorTabs": "显示编辑器标签页",
         "statusBarHelp": "在窗口底部显示行数、词数、字符数和阅读时间（也可通过「视图 › 状态栏」切换）。",
         "titleBarStyleCustom": "自定义",
         "statusBar": "显示状态栏",
@@ -706,6 +716,7 @@
         "autoPairQuote": "自动闭合引号",
         "textDirection": "文本方向",
         "imagePreferRelativeDirectory": "将图片保存到文档旁边",
+        "tabBarVisibility": "显示编辑器标签页",
         "statusBarVisibility": "显示状态栏（行数、词数、字符数、阅读时间）",
         "language": "应用语言",
         "codeFontSize": "代码文字大小",
@@ -776,6 +787,9 @@
     "addToDictionary": "添加到词典",
     "cut": "剪切",
     "tabs": {
+      "pinUnavailableUntitled": "固定文件（请先保存文档）",
+      "pinUnavailableFormat": "固定文件（仅限 Markdown）",
+      "pinUnavailableMissing": "固定文件（找不到文件）",
       "showInFolder": "在文件夹中显示",
       "close": "关闭",
       "rename": "重命名",
@@ -1037,6 +1051,7 @@
       "help": "帮助"
     },
     "view": {
+      "openDocuments": "已打开的文档",
       "focus": "专注模式",
       "toggleSidebar": "切换侧边栏",
       "reloadWindow": "重新加载窗口",
@@ -1753,6 +1768,29 @@
     "heading4": "四级标题"
   },
   "sideBar": {
+    "panes": {
+      "label": "侧边栏",
+      "noPinned": "将已保存的 Markdown 标签页拖到这里，或在标签页菜单中选择“{action}”。",
+      "noPinnedHidden": "打开已保存的 Markdown 文件的文档信息，然后选择“{action}”。",
+      "noPinnedTitle": "没有已固定的文件",
+      "historyEmpty": "历史记录为空",
+      "historyEmptyHint": "打开或保存的文件会显示在这里。",
+      "historyDates": "日期表示文件最近加入历史记录或移到列表顶部的时间。",
+      "today": "今天",
+      "yesterday": "昨天",
+      "unknownDate": "日期未知",
+      "removeHistory": "从历史记录中移除 · {name}",
+      "rowActions": "操作 · {name}",
+      "moveUp": "上移",
+      "moveDown": "下移",
+      "fileMissing": "找不到文件",
+      "historyReadFailed": "无法加载最近使用的文件。",
+      "historyWriteFailed": "无法更新最近使用的文件。",
+      "retry": "重试",
+      "fileUnavailable": "无法检查文件是否可用。",
+      "pinDropCue": "松开以固定文件",
+      "showRecentTab": "显示“最近使用”标签页"
+    },
     "tree": {
       "closeAll": "关闭全部",
       "openFolder": "打开文件夹",
@@ -1790,8 +1828,11 @@
       "toc": "目录"
     },
     "pinned": {
+      "retryWrite": "重试",
+      "dropAdded": "已固定文件",
+      "dropAlreadyPinned": "文件已固定",
       "writeFailedTitle": "固定未保存",
-      "writeFailedBody": "无法保存固定列表 — 更改保留在此窗口中，并将在下一次固定操作时重试。"
+      "writeFailedBody": "上次更改未保存。请重试。"
     }
   },
   "rollback": {

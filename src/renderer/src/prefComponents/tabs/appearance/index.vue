@@ -99,6 +99,11 @@
           :bool="wordWrapInToc"
           :on-change="(value) => onSelectChange('wordWrapInToc', value)"
         ></bool>
+        <bool
+          :description="t('preferences.appearance.window.showEditorTabs')"
+          :bool="tabBarVisibility"
+          :on-change="(value) => onSelectChange('tabBarVisibility', value)"
+        ></bool>
         <!-- C-40 T-004: optional status bar (lines · words · characters ·
              reading time, selection-aware; default off on macOS). -->
         <bool
@@ -118,12 +123,27 @@
       </template>
     </compound>
     <!-- END_BLOCK_APPEARANCE_WINDOW -->
+
+    <!-- START_BLOCK_APPEARANCE_SIDEBAR -->
+    <compound>
+      <template #head>
+        <h6 class="title">{{ t('sideBar.panes.label') }}</h6>
+      </template>
+      <template #children>
+        <bool
+          :description="t('sideBar.panes.showRecentTab')"
+          :bool="showRecentTab"
+          :on-change="(value) => onSelectChange('showRecentTab', value)"
+        ></bool>
+      </template>
+    </compound>
+    <!-- END_BLOCK_APPEARANCE_SIDEBAR -->
   </div>
 </template>
 
 <script setup>
 // FILE: src/renderer/src/prefComponents/tabs/appearance/index.vue
-// VERSION: 2.3.1
+// VERSION: 2.4.0
 // START_MODULE_CONTRACT
 //   PURPOSE: Appearance tab of the C-38 Settings window — Theme group (Auto/Light/Dark segmented control + the compact 8-per-row family swatch grid), Text group (font, size, line spacing, writing-area width) and Window-and-panels group per the N2 IA §3.2 and the approved mockup.
 //   SCOPE: Row composition; title-bar-identical theme mode semantics; family picking that sets both mode members; swatch colours read from the shipped theme CSS variables.
@@ -145,6 +165,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - 2026-12-03 v2.4.0: C-SIDEBAR-FILES-RECENTS — expose Recent tab visibility in the Sidebar group.
 //   - 2026-11-25 v2.3.1: C-EDITOR-A11Y-CSS — the family tiles carry the
 //     C-SETTINGS-KEYBOARD-FOCUS canon outline (2px var(--prefAccent), 1px
 //     offset) under :focus-visible; the selected ring stays a box-shadow.
@@ -196,7 +217,9 @@ const {
   hideScrollbar,
   wordWrapInToc,
   statusBarVisibility,
-  titleBarStyle
+  tabBarVisibility,
+  titleBarStyle,
+  showRecentTab
 } = storeToRefs(preferenceStore)
 
 const onSelectChange = (type, value) => {

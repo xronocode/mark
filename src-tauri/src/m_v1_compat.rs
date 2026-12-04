@@ -125,7 +125,7 @@ use crate::PendingOpens;
 /// forever (F-EDITOR-BOOTSTRAP-EVENT).
 ///
 /// Config fields read from the migrated PrefsStore (set by F-PREFS-MIGRATE-V1).
-/// Defaults match v1.2.3 schema defaults so a fresh install also boots cleanly.
+/// The tab strip defaults on for profiles without a valid canonical choice.
 ///
 /// M-025.1 untitled-suppression (smoke 2026-05-11): `addBlankTab` is now
 /// driven by `PendingOpens.had_initial_opens`. If any path was enqueued
@@ -157,7 +157,7 @@ pub async fn mt_request_keybindings(
     let tab_bar_visibility = prefs
         .get("tabBarVisibility")
         .and_then(|v| v.as_bool())
-        .unwrap_or(false);
+        .unwrap_or(true);
     let source_code_mode_enabled = prefs
         .get("sourceCodeModeEnabled")
         .and_then(|v| v.as_bool())

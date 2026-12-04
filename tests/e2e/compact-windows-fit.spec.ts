@@ -1,6 +1,6 @@
 import { test, expect, type Locator, type Page, type TestInfo } from '@playwright/test'
 import { installTauriShim } from './fixtures/tauri-shim'
-import { bootEditor } from './fixtures/helpers'
+import { bootEditor, openFileTab } from './fixtures/helpers'
 import { writeFile } from 'node:fs/promises'
 
 // START_MODULE_CONTRACT
@@ -24,6 +24,9 @@ import { writeFile } from 'node:fs/promises'
 //   rectOf - element rect snapshot helper.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
+//   - 2026-12-03 C-SIDEBAR-FILES-RECENTS T-040: exercise the compact
+//     Open documents popup, the exact-fit boundary and View focus routes.
+//   - 2026-12-04 C-EDITOR-TAB-STRIP-DEFAULT: cover compact pin and document action routes.
 //   LAST_CHANGE: C-COMPACT-WINDOWS-FIT T-001..T-004: new spec — compact walker at 600x400/640x620/1440x900, the real-keyboard focus routes and the sheet trap integrity groups.
 // END_CHANGE_SUMMARY
 
@@ -67,6 +70,9 @@ async function installCompactPrefs(page: Page): Promise<void> {
       const key = typeof args === 'string' ? args : args && args.key
       return key in w.__prefsState ? w.__prefsState[key] : null
     }
+    const baseGet = w.__mockInvoke.mt_prefs_get
+    w.__mockInvoke.mt_prefs_get = (args: { key: string }) =>
+      args.key in w.__prefsState ? w.__prefsState[args.key] : baseGet?.(args) ?? null
     w.__mockInvoke.mt_fs_stat = () => ({
       isFile: true,
       isDirectory: false,
@@ -449,5 +455,213 @@ test.describe('compact windows fit (C-COMPACT-WINDOWS-FIT): settings sheet trap'
     const close = page.locator('.pref-sheet-close')
     await checkKeyboardFocusCompact(page, close, sheet, info, 'compact-sheet-close')
     await expect(sheet).toBeVisible()
+  })
+})
+
+test.describe('Open documents at the editor minimum', () => {
+  test('reserves overflow space only below exact fit and keeps an open list anchored', async ({ page }, info) => {
+    await installTauriShim(page)
+    await bootEditor(page)
+    for (const n of [1, 2, 3, 4, 5]) {
+      await openFileTab(page, `/tmp/documents/document-${n}.md`, `# Document ${n}`)
+    }
+
+    // Give each real rendered shell an integer width to exercise equality
+    // and its adjacent CSS pixels independently of platform font metrics.
+    await page.addStyleTag({ content: '.editor-tabs .tabs-container li { width: 128px; box-sizing: border-box }' })
+    const strip = page.locator('.editor-tabs')
+    const toggle = strip.getByRole('button', { name: 'Open documents' })
+    const popup = page.getByRole('dialog', { name: 'Open documents' })
+    const rows = popup.locator('.document-open')
+    const exactFit = await strip.evaluate((element) => {
+      const track = element.querySelector('.tabs-container')!.getBoundingClientRect().width
+      const actions = Array.from(element.querySelectorAll('.strip-action'))
+        .reduce((sum, el) => sum + el.getBoundingClientRect().width, 0)
+      return track + actions + innerWidth - element.getBoundingClientRect().width
+    })
+    expect(Number.isInteger(exactFit)).toBe(true)
+    await expect(toggle).toBeVisible()
+    const stationary = await rectOf(toggle)
+    await strip.locator('.scrollable-tabs').evaluate((element) => { element.scrollLeft = 0 })
+    expect(await rectOf(toggle)).toEqual(stationary)
+    expect(stationary.right - stationary.left).toBeGreaterThanOrEqual(28)
+    expect(stationary.bottom - stationary.top).toBeGreaterThanOrEqual(28)
+
+    await toggle.click()
+    await expect(rows.first()).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(popup.locator('.document-close').first()).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(rows.nth(1)).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+    await page.keyboard.press('Shift+Tab')
+    await expect(rows.first()).toBeFocused()
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    const popupRect = await rectOf(popup)
+    expect(popupRect.top).toBe((await rectOf(strip)).bottom)
+    expect(popupRect.right).toBeLessThanOrEqual(600)
+    expect(popupRect.bottom).toBeLessThanOrEqual(400)
+    const screenshot = info.outputPath('open-documents-600x400.png')
+    await page.screenshot({ path: screenshot })
+    await info.attach('open-documents-600x400', { path: screenshot, contentType: 'image/png' })
+
+    await atSize(page, exactFit, 400)
+    await expect(toggle).toHaveCount(0)
+    await expect(rows.first()).toBeFocused()
+    expect((await rectOf(popup)).right).toBe(exactFit - 5)
+    await page.keyboard.press('Escape')
+    await expect(popup).toBeHidden()
+    await expect(strip.locator('li.active')).toBeFocused()
+
+    await atSize(page, exactFit + 1, 400)
+    await expect(toggle).toHaveCount(0)
+    await atSize(page, exactFit - 1, 400)
+    await expect(toggle).toBeVisible()
+    await focusThroughKeyboard(page, toggle, info, 'open-documents-overflow')
+    await atSize(page, exactFit, 400)
+    await expect(toggle).toHaveCount(0)
+    await expect(strip.locator('li.active')).toBeFocused()
+  })
+
+  test('the empty Pinned pane offers the current saved file and transfers focus after pinning', async ({ page }) => {
+    await installCompactPrefs(page)
+    await bootEditor(page, { tabBarVisibility: false, sideBarVisibility: true })
+    const pathname = '/tmp/documents/current.md'
+    await openFileTab(page, pathname, '# Current document')
+    await page.getByRole('tab', { name: 'Pinned', exact: true }).click()
+    const pane = page.getByRole('tabpanel', { name: 'Pinned' })
+    await expect(pane.getByText(/document info/)).toBeVisible()
+    await expect(pane.getByText(/Drag a saved Markdown tab here/)).toHaveCount(0)
+    const action = pane.getByRole('button', { name: /Add to Pinned.*current\.md/ })
+    await action.press('Space')
+    await expect(action).toHaveCount(0)
+    await expect(pane.getByRole('button', { name: pathname })).toBeFocused()
+    expect(await page.evaluate(() => (window as any).__prefsState.pinnedFiles)).toEqual([pathname])
+  })
+
+  test('the title disclosure pins and unpins the current saved file with the strip hidden', async ({ page }) => {
+    await installCompactPrefs(page)
+    await bootEditor(page, { tabBarVisibility: false, sideBarVisibility: false })
+    const pathname = '/tmp/documents/current.md'
+    await openFileTab(page, pathname, '# Current document')
+    await expect(page.locator('.editor-tabs')).toBeHidden()
+    const trigger = page.getByRole('button', { name: 'Document info' })
+    const info = page.getByRole('dialog', { name: 'Document info' })
+    await expect(trigger).toHaveAttribute('aria-description', 'Add to Pinned')
+    await trigger.press('Enter')
+    await expect(info.getByRole('button', { name: 'Add to Pinned' })).toBeFocused()
+    await expect(info.getByRole('button', { name: 'Copy path' })).toBeVisible()
+    await page.keyboard.press('Enter')
+    await expect(info).toHaveCount(0)
+    await expect(trigger).toBeFocused()
+    expect(await page.evaluate(() => (window as any).__prefsState.pinnedFiles)).toEqual([pathname])
+
+    await trigger.click()
+    await info.getByRole('button', { name: 'Remove from Pinned' }).click()
+    await expect(info).toHaveCount(0)
+    expect(await page.evaluate(() => (window as any).__prefsState.pinnedFiles)).toEqual([])
+  })
+
+  test('transfers focus between Document info and Open documents at the editor minimum', async ({ page }) => {
+    await installCompactPrefs(page)
+    await atSize(page, 600, 400)
+    await bootEditor(page, { tabBarVisibility: false, sideBarVisibility: false })
+    await openFileTab(page, '/tmp/documents/current.md', '# Current document')
+    const trigger = page.getByRole('button', { name: 'Document info' })
+    const info = page.getByRole('dialog', { name: 'Document info' })
+    const openDocs = page.getByRole('dialog', { name: 'Open documents' })
+    const openFromView = () => page.evaluate(() => {
+      ;(window as any).__emitFakeEvent('mt::open-documents-menu-invoked', 'view.open-documents')
+    })
+
+    await trigger.press('Enter')
+    await expect(info.getByRole('button', { name: 'Add to Pinned' })).toBeFocused()
+    await expect(info.getByRole('button', { name: 'Copy path' })).toBeInViewport()
+    await openFromView()
+    await expect(info).toHaveCount(0)
+    await expect(openDocs.locator('.document-open').first()).toBeFocused()
+
+    await trigger.click()
+    await expect(openDocs).toBeHidden()
+    await expect(info.getByRole('button', { name: 'Add to Pinned' })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(info).toHaveCount(0)
+    await expect(trigger).toBeFocused()
+  })
+
+  test('Settings search reaches the strip switch and View persists the same preference', async ({ page, context }) => {
+    const settings = await context.newPage()
+    await installCompactPrefs(settings)
+    await settings.goto('/?type=settings&wid=0&udp=/tmp/mark-compact-sheet&debug=0')
+    await expect(settings.locator('.pref-container')).toBeVisible()
+    await settings.keyboard.press('Control+f')
+    const search = settings.getByRole('searchbox')
+    await search.fill('Show editor tabs')
+    await settings.getByRole('option', { name: /Show editor tabs/ }).click()
+    const toggle = settings.getByRole('switch', { name: 'Show editor tabs' })
+    await expect(toggle).toHaveAttribute('aria-checked', 'true')
+
+    await installCompactPrefs(page)
+    await bootEditor(page)
+    await expect(page.locator('.editor-tabs')).toBeVisible()
+    await toggle.click()
+    await expect(toggle).toHaveAttribute('aria-checked', 'false')
+    expect(await settings.evaluate(() => (window as any).__prefsState.tabBarVisibility)).toBe(false)
+
+    await page.evaluate(() => {
+      const w = window as any
+      w.__prefsState.tabBarVisibility = false
+      w.__emitFakeEvent('mt::user-preference', { tabBarVisibility: false })
+    })
+    await expect(page.locator('.editor-tabs')).toBeHidden()
+
+    await page.evaluate(() => (window as any).__emitFakeEvent('mt::toggle-tabbar-menu-invoked', 'view.toggle-tabbar'))
+    await expect(page.locator('.editor-tabs')).toBeVisible()
+    expect(await page.evaluate(() => (window as any).__compactWrites.filter(({ key }: any) => key === 'tabBarVisibility')))
+      .toEqual([{ key: 'tabBarVisibility', value: true }])
+    await settings.close()
+  })
+
+  test('the View route opens with the strip hidden and stays open on Welcome after Close all', async ({ page }) => {
+    await installTauriShim(page)
+    await bootEditor(page, { tabBarVisibility: false, sideBarVisibility: false })
+    await openFileTab(page, '/tmp/documents/document.md', '# Document')
+    const editor = page.locator('.editor-component')
+    await editor.locator('h1').click()
+    await expect(editor).toBeFocused()
+    await page.keyboard.insertText('Draft ')
+    const popup = page.getByRole('dialog', { name: 'Open documents' })
+    const openFromView = () => page.evaluate(() => {
+      ;(window as any).__emitFakeEvent('mt::open-documents-menu-invoked', 'view.open-documents')
+    })
+
+    await openFromView()
+    await expect(popup.locator('.document-open').first()).toBeFocused()
+    await expect(page.locator('.open-documents-toggle')).toHaveCount(0)
+    const titleGap = (await rectOf(popup)).top - (await rectOf(page.locator('.title-bar'))).bottom
+    expect(titleGap).toBeGreaterThanOrEqual(0)
+    expect(titleGap).toBeLessThanOrEqual(1)
+    await page.keyboard.press('Escape')
+    await expect(editor).toBeFocused()
+
+    await openFromView()
+    const closeAll = popup.getByRole('button', { name: 'Close all' })
+    const unsavedDialog = page.getByRole('dialog', { name: 'Unsaved changes' })
+    await closeAll.click()
+    await expect(unsavedDialog).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(unsavedDialog).toBeHidden()
+    await expect(closeAll).toBeFocused()
+
+    await closeAll.click()
+    await unsavedDialog.getByRole('button', { name: 'Discard' }).click()
+    await expect(popup.getByRole('status')).toHaveText('No open documents')
+    await expect(popup.getByRole('heading')).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(popup).toBeHidden()
+    await expect(page.locator('.welcome-heading')).toBeFocused()
+
+    await openFromView()
+    await expect(popup.getByRole('heading')).toBeFocused()
   })
 })

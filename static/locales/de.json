@@ -146,7 +146,16 @@
     "alignCenter": "Zentriert ausrichten",
     "alignRight": "Rechts ausrichten"
   },
+  "openDocuments": {
+    "empty": "Keine geöffneten Dokumente",
+    "untitled": "Unbenanntes Dokument",
+    "unsaved": "Ungespeicherte Änderungen",
+    "closeDocument": "{name} schließen",
+    "saveAll": "Alle speichern",
+    "closeAll": "Alle schließen"
+  },
   "titleBar": {
+    "applicationMenu": "Anwendungsmenü",
     "popover": {
       "rename": "Umbenennen…",
       "words": "Wörter",
@@ -545,6 +554,7 @@
         "title": "Fenster und Leisten",
         "titleBarStyle": "Fenstertitelleiste",
         "titleBarStyleNative": "System",
+        "showEditorTabs": "Editor-Tabs anzeigen",
         "statusBarHelp": "Zeilen, Wörter, Zeichen und Lesezeit am unteren Fensterrand (auch über Ansicht › Statusleiste).",
         "titleBarStyleCustom": "Eigenständig",
         "statusBar": "Statusleiste anzeigen",
@@ -706,6 +716,7 @@
         "autoPairQuote": "Anführungszeichen automatisch schließen",
         "textDirection": "Textrichtung",
         "imagePreferRelativeDirectory": "Bilder neben dem Dokument speichern",
+        "tabBarVisibility": "Editor-Tabs anzeigen",
         "statusBarVisibility": "Statusleiste anzeigen (Zeilen, Wörter, Zeichen, Lesezeit)",
         "language": "App-Sprache",
         "codeFontSize": "Code-Textgröße",
@@ -777,6 +788,9 @@
     "addToDictionary": "Zum Wörterbuch hinzufügen",
     "cut": "Ausschneiden",
     "tabs": {
+      "pinUnavailableUntitled": "Datei anheften (zuerst speichern)",
+      "pinUnavailableFormat": "Datei anheften (nur Markdown)",
+      "pinUnavailableMissing": "Datei anheften (Datei nicht gefunden)",
       "showInFolder": "Im Ordner anzeigen",
       "close": "Schließen",
       "rename": "Umbenennen",
@@ -1038,6 +1052,7 @@
       "help": "Hilfe"
     },
     "view": {
+      "openDocuments": "Geöffnete Dokumente",
       "focus": "Fokus-Modus",
       "toggleSidebar": "Seitenleiste umschalten",
       "reloadWindow": "Fenster neu laden",
@@ -1758,6 +1773,29 @@
     "heading4": "Überschrift 4"
   },
   "sideBar": {
+    "panes": {
+      "label": "Seitenleiste",
+      "noPinned": "Ziehen Sie einen gespeicherten Markdown-Tab hierher oder wählen Sie „{action}“ im Tabmenü.",
+      "noPinnedHidden": "Öffne die Dokumentinformationen einer gespeicherten Markdown-Datei und wähle „{action}“.",
+      "noPinnedTitle": "Keine angehefteten Dateien",
+      "historyEmpty": "Der Verlauf ist leer",
+      "historyEmptyHint": "Geöffnete oder gespeicherte Dateien erscheinen hier.",
+      "historyDates": "Das Datum zeigt, wann die Datei zuletzt hinzugefügt oder nach oben verschoben wurde.",
+      "today": "Heute",
+      "yesterday": "Gestern",
+      "unknownDate": "Unbekanntes Datum",
+      "removeHistory": "Aus dem Verlauf entfernen · {name}",
+      "rowActions": "Aktionen · {name}",
+      "moveUp": "Nach oben",
+      "moveDown": "Nach unten",
+      "fileMissing": "Datei nicht gefunden",
+      "historyReadFailed": "Zuletzt verwendete Dateien konnten nicht geladen werden.",
+      "historyWriteFailed": "Zuletzt verwendete Dateien konnten nicht aktualisiert werden.",
+      "retry": "Erneut versuchen",
+      "fileUnavailable": "Die Verfügbarkeit der Datei konnte nicht geprüft werden.",
+      "pinDropCue": "Zum Anheften ablegen",
+      "showRecentTab": "Tab „Zuletzt“ anzeigen"
+    },
     "tree": {
       "closeAll": "Alle schließen",
       "openFolder": "Ordner öffnen",
@@ -1795,8 +1833,11 @@
       "toc": "Inhaltsverzeichnis"
     },
     "pinned": {
+      "retryWrite": "Erneut versuchen",
+      "dropAdded": "Datei angeheftet",
+      "dropAlreadyPinned": "Datei ist bereits angeheftet",
       "writeFailedTitle": "Pin nicht gespeichert",
-      "writeFailedBody": "Die Pin-Liste konnte nicht gespeichert werden — die Änderung bleibt in diesem Fenster erhalten und wird bei der nächsten Pin-Aktion erneut versucht."
+      "writeFailedBody": "Die letzte Änderung wurde nicht gespeichert. Versuchen Sie es erneut."
     }
   },
   "rollback": {

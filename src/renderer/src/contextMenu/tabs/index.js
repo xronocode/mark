@@ -2,6 +2,7 @@
 // The native context menu is now spawned by main via the
 // mt::window-popup-context-menu IPC; renderer only serializes the
 // menu spec and dispatches the local click handler by id.
+import { watch } from 'vue'
 import {
   SEPARATOR,
   getCLOSE_THIS,
@@ -23,11 +24,16 @@ import {
   HANDLERS
 } from './menuItems'
 import { usePinnedStore } from '../../store/pinned'
+import { captureTabPin, getPinUnavailableReason } from './actions'
 
 export const showContextMenu = async (event, tab) => {
-  const { pathname } = tab
-  const pinnedStore = usePinnedStore()
+  const { id, pathname } = tab
+  const capture = captureTabPin(tab)
+  const pinned = usePinnedStore().isPinned(pathname)
+  const pinItem = getPIN(pinned, pinned ? null : getPinUnavailableReason(pathname))
   const items = [
+    pinItem,
+    SEPARATOR,
     getCLOSE_THIS(),
     getCLOSE_OTHERS(),
     getCLOSE_SAVED(),
@@ -48,8 +54,6 @@ export const showContextMenu = async (event, tab) => {
     SEPARATOR,
     { ...getRENAME(), enabled: !!pathname },
     { ...getCOPY_PATH(), enabled: !!pathname },
-    // C-51 T-002: Pin/Unpin the saved tab's file into the Pinned section.
-    { ...getPIN(!!pathname && pinnedStore.isPinned(pathname)), enabled: !!pathname },
     { ...getSHOW_IN_FOLDER(), enabled: !!pathname },
     SEPARATOR,
     // C-NATIVE-DOCX-RTF-EXPORT R-2: the export group — gated exactly like
@@ -59,11 +63,25 @@ export const showContextMenu = async (event, tab) => {
     { ...getEXPORT_DOCX(), enabled: !!pathname }
   ]
 
-  const clickedId = await window.electron.ipcRenderer.invoke(
-    'mt::window-popup-context-menu',
-    { items, x: event.clientX, y: event.clientY }
-  )
+  const canUsePin = () => capture.isCurrent() && (pinned || !getPinUnavailableReason(pathname))
+  let livePin = canUsePin()
+  const stop = watch(canUsePin, (current) => {
+    livePin &&= current
+  }, { flush: 'sync' })
+  let clickedId
+  try {
+    clickedId = await window.electron.ipcRenderer.invoke(
+      'mt::window-popup-context-menu',
+      { items, x: event.clientX, y: event.clientY, withIcons: true }
+    )
+  } finally {
+    stop()
+  }
 
   const handler = HANDLERS[clickedId]
-  if (handler) handler(tab.id)
+  if (clickedId === 'pinFile') {
+    if (pinItem.enabled && livePin) await handler(capture, !pinned)
+  } else if (handler) {
+    handler(id)
+  }
 }

@@ -35,6 +35,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - 2026-12-03 C-SIDEBAR-FILES-RECENTS T-020: use a single atomic preferences edit for paths, UTC promotions and clear epoch. Add coherent dated snapshots and receipt-aware Undo.
 //   - 2026-11-23 C-RECENTS-SERIALIZE T-002: recent_add_inner moves onto
 //     the encompassing PrefsState::update — ONE store-mutex acquisition
 //     spans the whole load→modify→save, so two overlapping adds can no
@@ -70,9 +71,9 @@
 //   - 2026-04-29 B3-step-8: initial impl.
 // END_CHANGE_SUMMARY
 
-use crate::m005_prefs::PrefsState;
-use serde_json::Value;
-use tauri::State;
+use crate::m005_prefs::{PrefsEntry, PrefsState};
+use serde_json::{Map, Value};
+use tauri::{Emitter, State};
 
 /// Prefs key holding the recent-docs array.
 pub const KEY_RECENT_DOCS: &str = "recentDocuments";
@@ -80,25 +81,250 @@ pub const KEY_RECENT_DOCS: &str = "recentDocuments";
 /// Cap matching v1.2.3's 10-item limit. Configurable in F-RECENT-CAP-PREF.
 pub const MAX_RECENT_DOCS: usize = 10;
 
+const KEY_RECENT_DATES: &str = "recentDocumentPromotions";
+const KEY_RECENT_EPOCH: &str = "recentDocumentsClearEpoch";
+
+fn path_list(value: Option<&Value>) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    value.and_then(Value::as_array).into_iter().flatten()
+        .filter_map(Value::as_str)
+        .filter(|path| !path.is_empty() && !path.contains('\0') && seen.insert(*path))
+        .take(MAX_RECENT_DOCS)
+        .map(str::to_owned)
+        .collect()
+}
+
 fn load(prefs: &PrefsState) -> Vec<String> {
-    match prefs.get(KEY_RECENT_DOCS) {
-        Some(Value::Array(arr)) => arr
-            .into_iter()
-            .filter_map(|v| match v {
-                Value::String(s) => Some(s),
-                _ => None,
-            })
-            .collect(),
-        _ => Vec::new(),
+    path_list(prefs.get(KEY_RECENT_DOCS).as_ref())
+}
+
+#[cfg(test)]
+fn store(prefs: &PrefsState, list: &[String]) -> Result<(), String> {
+    prefs.set(KEY_RECENT_DOCS.to_string(), serde_json::json!(list)).map_err(|error| error.to_string())
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentEntry {
+    path: String,
+    promoted_at: Option<i64>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentRemoval {
+    path: String,
+    index: usize,
+    promoted_at: Option<i64>,
+    epoch: u64,
+}
+
+struct RecentState {
+    paths: Vec<String>,
+    dates: std::collections::BTreeMap<String, i64>,
+    epoch: u64,
+}
+
+fn valid_promotion(time: i64) -> bool {
+    (0..=8_640_000_000_000_000).contains(&time)
+}
+
+impl RecentState {
+    fn from_prefs(data: &Map<String, Value>) -> Self {
+        let paths = path_list(data.get(KEY_RECENT_DOCS));
+        let stored_dates = data.get(KEY_RECENT_DATES).and_then(Value::as_object);
+        let dates = paths.iter().filter_map(|path| {
+            let time = stored_dates?.get(path)?.as_i64()?;
+            valid_promotion(time).then(|| (path.clone(), time))
+        }).collect();
+        let epoch = data.get(KEY_RECENT_EPOCH).and_then(Value::as_u64).unwrap_or(0);
+        Self { paths, dates, epoch }
+    }
+
+    fn into_prefs(mut self) -> Vec<PrefsEntry> {
+        self.paths.truncate(MAX_RECENT_DOCS);
+        self.dates.retain(|path, _| self.paths.contains(path));
+        vec![
+            PrefsEntry { key: KEY_RECENT_DOCS.to_string(), value: serde_json::json!(self.paths) },
+            PrefsEntry { key: KEY_RECENT_DATES.to_string(), value: serde_json::json!(self.dates) },
+            PrefsEntry { key: KEY_RECENT_EPOCH.to_string(), value: serde_json::json!(self.epoch) },
+        ]
     }
 }
 
-fn store(prefs: &PrefsState, list: &[String]) -> Result<(), String> {
-    let value = Value::Array(list.iter().cloned().map(Value::String).collect());
-    prefs
-        .set(KEY_RECENT_DOCS.to_string(), value)
-        .map_err(|e| e.to_string())
+fn promote(path: &str, now_ms: Option<i64>) -> impl FnOnce(&Map<String, Value>) -> (Vec<PrefsEntry>, bool) + '_ {
+    move |data| {
+        let mut state = RecentState::from_prefs(data);
+        if path.is_empty() || path.contains('\0') || state.paths.first().is_some_and(|head| head == path) {
+            safe_eprintln!("[Recent][add][BLOCK_RECENT_UNCHANGED count={}]", state.paths.len());
+            return (Vec::new(), false);
+        }
+        state.paths.retain(|entry| entry != path);
+        state.paths.insert(0, path.to_owned());
+        if let Some(now) = now_ms.filter(|time| valid_promotion(*time)) {
+            state.dates.insert(path.to_owned(), now);
+        }
+        safe_eprintln!("[Recent][add][BLOCK_RECENT_UPDATED count={}]", state.paths.len().min(MAX_RECENT_DOCS));
+        (state.into_prefs(), true)
+    }
 }
+
+fn current_time_ms() -> Option<i64> {
+    let elapsed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?;
+    i64::try_from(elapsed.as_millis()).ok()
+}
+
+pub(crate) fn recent_add_inner(prefs: &PrefsState, path: &str) -> Result<bool, String> {
+    prefs.update_many(promote(path, current_time_ms())).map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+fn recent_add_inner_with_rename(
+    prefs: &PrefsState,
+    path: &str,
+    rename: &dyn Fn(&std::path::Path, &std::path::Path) -> std::io::Result<()>,
+) -> Result<bool, String> {
+    prefs.update_many_with_rename(promote(path, current_time_ms()), rename).map_err(|error| error.to_string())
+}
+
+fn notify_history(app: &tauri::AppHandle) {
+    if let Err(error) = app.emit("mt::recent::changed", ()) {
+        safe_eprintln!("[Recent][broadcast][BLOCK_EMIT_FAILED err={error}]");
+    }
+}
+
+#[tauri::command]
+pub async fn mt_recent_add(path: String, app: tauri::AppHandle, prefs: State<'_, PrefsState>) -> Result<(), String> {
+    if let Err(error) = crate::m047_bookmarks::remember(&path) {
+        crate::m047_bookmarks::report_persistence_failure(&error);
+    }
+    if recent_add_inner(prefs.inner(), &path)? {
+        notify_history(&app);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn mt_recent_list(prefs: State<'_, PrefsState>) -> Result<Vec<String>, String> {
+    Ok(load(prefs.inner()))
+}
+
+#[tauri::command]
+pub async fn mt_recent_list_dated(prefs: State<'_, PrefsState>) -> Result<Vec<RecentEntry>, String> {
+    let data = prefs.get_many(vec![KEY_RECENT_DOCS.to_string(), KEY_RECENT_DATES.to_string()]);
+    let state = RecentState::from_prefs(&data);
+    Ok(state.paths.into_iter().map(|path| RecentEntry {
+        promoted_at: state.dates.get(&path).copied(),
+        path,
+    }).collect())
+}
+
+fn clear_history(prefs: &PrefsState) -> Result<(), String> {
+    prefs.update_many(|data| {
+        let mut state = RecentState::from_prefs(data);
+        state.paths.clear();
+        state.epoch = state.epoch.wrapping_add(1);
+        (state.into_prefs(), ())
+    }).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn mt_recent_clear(app: tauri::AppHandle, prefs: State<'_, PrefsState>) -> Result<(), String> {
+    clear_history(prefs.inner())?;
+    safe_eprintln!("[Recent][clear][BLOCK_RECENT_CLEARED]");
+    notify_history(&app);
+    Ok(())
+}
+
+// START_BLOCK_RECENT_REMOVE
+fn remove_with_receipt(prefs: &PrefsState, path: &str) -> Result<Option<RecentRemoval>, String> {
+    prefs.update_many(|data| {
+        let mut state = RecentState::from_prefs(data);
+        let Some(index) = state.paths.iter().position(|entry| entry == path) else {
+            return (Vec::new(), None);
+        };
+        let path = state.paths.remove(index);
+        let receipt = RecentRemoval {
+            promoted_at: state.dates.remove(&path),
+            epoch: state.epoch,
+            path,
+            index,
+        };
+        safe_eprintln!("[Recent][remove][BLOCK_RECENT_UPDATED removed_at={index} count={}]", state.paths.len());
+        (state.into_prefs(), Some(receipt))
+    }).map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+fn recent_remove_inner(prefs: &PrefsState, path: &str) -> Result<Option<usize>, String> {
+    Ok(remove_with_receipt(prefs, path)?.map(|receipt| receipt.index))
+}
+
+#[tauri::command]
+pub async fn mt_recent_remove_with_receipt(path: String, app: tauri::AppHandle, prefs: State<'_, PrefsState>) -> Result<Option<RecentRemoval>, String> {
+    let receipt = remove_with_receipt(prefs.inner(), &path)?;
+    if receipt.is_some() {
+        notify_history(&app);
+    }
+    Ok(receipt)
+}
+
+#[tauri::command]
+pub async fn mt_recent_remove(path: String, app: tauri::AppHandle, prefs: State<'_, PrefsState>) -> Result<Option<usize>, String> {
+    Ok(mt_recent_remove_with_receipt(path, app, prefs).await?.map(|receipt| receipt.index))
+}
+// END_BLOCK_RECENT_REMOVE
+
+// START_BLOCK_RECENT_INSERT
+fn insert_history(prefs: &PrefsState, path: &str, index: usize, receipt: Option<&RecentRemoval>) -> Result<bool, String> {
+    prefs.update_many(|data| {
+        let mut state = RecentState::from_prefs(data);
+        if path.is_empty() || path.contains('\0') {
+            return (Vec::new(), false);
+        }
+        if let Some(receipt) = receipt {
+            if receipt.epoch != state.epoch || state.paths.iter().any(|entry| entry == path) {
+                return (Vec::new(), false);
+            }
+            if let Some(time) = receipt.promoted_at.filter(|time| valid_promotion(*time)) {
+                state.dates.insert(path.to_owned(), time);
+            }
+        }
+        let previous = state.paths.clone();
+        state.paths.retain(|entry| entry != path);
+        let at = index.min(state.paths.len());
+        state.paths.insert(at, path.to_owned());
+        state.paths.truncate(MAX_RECENT_DOCS);
+        if previous == state.paths {
+            return (Vec::new(), false);
+        }
+        safe_eprintln!("[Recent][insert][BLOCK_RECENT_UPDATED at={at} count={}]", state.paths.len());
+        (state.into_prefs(), true)
+    }).map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+fn recent_insert_inner(prefs: &PrefsState, path: &str, index: usize) -> Result<(), String> {
+    insert_history(prefs, path, index, None).map(|_| ())
+}
+
+#[tauri::command]
+pub async fn mt_recent_insert(path: String, index: usize, app: tauri::AppHandle, prefs: State<'_, PrefsState>) -> Result<(), String> {
+    if insert_history(prefs.inner(), &path, index, None)? {
+        notify_history(&app);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn mt_recent_restore(receipt: RecentRemoval, app: tauri::AppHandle, prefs: State<'_, PrefsState>) -> Result<bool, String> {
+    let changed = insert_history(prefs.inner(), &receipt.path, receipt.index, Some(&receipt))?;
+    if changed {
+        notify_history(&app);
+    }
+    Ok(changed)
+}
+// END_BLOCK_RECENT_INSERT
 
 // ── C-RECENTS-SERIALIZE T-001/T-002: the #[cfg(test)] gap seam ─────
 // Test-only parked-interleaving seam for
@@ -160,154 +386,6 @@ fn recent_test_gap_park() {
     }
 }
 
-// ── C-RECENTS-SERIALIZE T-002: the shared add transform ────────────
-// Dedupe by exact path, promote to head, cap at MAX_RECENT_DOCS, plus
-// the unchanged-skip (exact element-sequence equality of the computed
-// vs the loaded list). `loaded` is the key's current value read under
-// the store guard; the returned Option drives PrefsState::update
-// (Some = persist the new generation, None = skip the persist
-// entirely). The console markers are count-only per module convention
-// (never paths).
-fn recent_add_closure(path: &str) -> impl Fn(Option<Value>) -> Option<Value> + '_ {
-    move |loaded: Option<Value>| {
-        let base: Vec<String> = match loaded {
-            Some(Value::Array(arr)) => arr
-                .into_iter()
-                .filter_map(|v| match v {
-                    Value::String(s) => Some(s),
-                    _ => None,
-                })
-                .collect(),
-            _ => Vec::new(),
-        };
-        let mut next = base.clone();
-        next.retain(|p| p != path);
-        next.insert(0, path.to_string());
-        if next.len() > MAX_RECENT_DOCS {
-            next.truncate(MAX_RECENT_DOCS);
-        }
-        if next == base {
-            safe_eprintln!(
-                "[Recent][add][BLOCK_RECENT_UNCHANGED count={}]",
-                next.len()
-            );
-            None
-        } else {
-            safe_eprintln!("[Recent][add][BLOCK_RECENT_UPDATED count={}]", next.len());
-            Some(Value::Array(
-                next.into_iter().map(Value::String).collect(),
-            ))
-        }
-    }
-}
-
-/// Pure-logic add — see m013b/fs.rs for the inner/outer split rationale.
-/// C-RECENTS-SERIALIZE: runs on the encompassing PrefsState::update —
-/// ONE store-mutex acquisition spans the whole load→modify→save (a
-/// changed list performs at most one atomic save while the lock is
-/// still held, so two overlapping adds can no longer erase each other's
-/// insert); an unchanged list (exact element-sequence equality) returns
-/// Ok WITHOUT any store write — no tmp, no rename, no new on-disk
-/// generation. The bookmark grant moment stays in mt_recent_add,
-/// outside the lock, ahead of the list write.
-pub(crate) fn recent_add_inner(prefs: &PrefsState, path: &str) -> Result<(), String> {
-    prefs
-        .update(KEY_RECENT_DOCS, recent_add_closure(path))
-        .map_err(|e| e.to_string())
-}
-
-/// C-RECENTS-SERIALIZE: test-only variant of recent_add_inner that
-/// delegates the persist to PrefsState::update_with_rename so pins can
-/// fail or count the final rename while exercising the real list path
-/// (the shared skip/dedupe closure above) rather than a re-implemented
-/// one.
-#[cfg(test)]
-fn recent_add_inner_with_rename(
-    prefs: &PrefsState,
-    path: &str,
-    rename: &dyn Fn(&std::path::Path, &std::path::Path) -> std::io::Result<()>,
-) -> Result<(), String> {
-    prefs
-        .update_with_rename(KEY_RECENT_DOCS, recent_add_closure(path), rename)
-        .map_err(|e| e.to_string())
-}
-
-/// Add a path to the recent list. Dedupes by exact-string match;
-/// most-recent moves to head; cap enforced.
-#[tauri::command]
-pub async fn mt_recent_add(path: String, prefs: State<'_, PrefsState>) -> Result<(), String> {
-    // C-15 T-M3: every recents entry is a grant moment — persist a
-    // security-scoped bookmark so sandboxed builds can reopen it later.
-    if let Err(error) = crate::m047_bookmarks::remember(&path) {
-        crate::m047_bookmarks::report_persistence_failure(&error);
-    }
-    recent_add_inner(prefs.inner(), &path)
-}
-
-/// Snapshot the recent list (most-recent first, ≤ MAX_RECENT_DOCS).
-#[tauri::command]
-pub async fn mt_recent_list(prefs: State<'_, PrefsState>) -> Result<Vec<String>, String> {
-    Ok(load(prefs.inner()))
-}
-
-/// Clear the entire list. v1.2.3 menu has "Clear Recent" item.
-#[tauri::command]
-pub async fn mt_recent_clear(prefs: State<'_, PrefsState>) -> Result<(), String> {
-    safe_eprintln!("[Recent][clear][BLOCK_RECENT_CLEARED]");
-    store(prefs.inner(), &[])
-}
-
-// START_BLOCK_RECENT_REMOVE
-/// Pure-logic remove — drops the first exact-match path and returns its
-/// old index (None when the path was not in the list). No store write
-/// happens for a missing path so a stray remove cannot corrupt the list.
-pub(crate) fn recent_remove_inner(prefs: &PrefsState, path: &str) -> Result<Option<usize>, String> {
-    let mut current = load(prefs);
-    let old_index = current.iter().position(|p| p == path);
-    if let Some(index) = old_index {
-        current.remove(index);
-        safe_eprintln!(
-            "[Recent][remove][BLOCK_RECENT_UPDATED removed_at={} count={}]",
-            index,
-            current.len()
-        );
-        store(prefs, &current)?;
-    }
-    Ok(old_index)
-}
-// END_BLOCK_RECENT_REMOVE
-
-// START_BLOCK_RECENT_INSERT
-/// Pure-logic insert-at — dedupe first, then splice at the clamped
-/// index; cap enforced. Inverse of recent_remove_inner for Undo.
-pub(crate) fn recent_insert_inner(prefs: &PrefsState, path: &str, index: usize) -> Result<(), String> {
-    let mut current = load(prefs);
-    current.retain(|p| p != path);
-    let at = index.min(current.len());
-    current.insert(at, path.to_string());
-    if current.len() > MAX_RECENT_DOCS {
-        current.truncate(MAX_RECENT_DOCS);
-    }
-    safe_eprintln!("[Recent][insert][BLOCK_RECENT_UPDATED at={} count={}]", at, current.len());
-    store(prefs, &current)
-}
-// END_BLOCK_RECENT_INSERT
-
-/// Remove a path from the recent list (C-46 welcome screen "Remove from
-/// list"). Returns Some(old index) when the path was present — feed that
-/// index back to mt_recent_insert to undo.
-#[tauri::command]
-pub async fn mt_recent_remove(path: String, prefs: State<'_, PrefsState>) -> Result<Option<usize>, String> {
-    recent_remove_inner(prefs.inner(), &path)
-}
-
-/// Insert a path at a given position (Undo of mt_recent_remove:
-/// restores the exact previous order). Dedupe + cap still enforced.
-#[tauri::command]
-pub async fn mt_recent_insert(path: String, index: usize, prefs: State<'_, PrefsState>) -> Result<(), String> {
-    recent_insert_inner(prefs.inner(), &path, index)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -323,6 +401,34 @@ mod tests {
 
     fn add_sync(prefs: &PrefsState, path: &str) {
         recent_add_inner(prefs, path).unwrap();
+    }
+
+    #[test]
+    fn history_receipt_preserves_promotion_and_clear_invalidates_it() {
+        let (dir, prefs) = fresh_prefs();
+        prefs.update_many(promote("/a.md", Some(1000))).unwrap();
+        prefs.update_many(promote("/b.md", Some(2000))).unwrap();
+        assert!(!prefs.update_many(promote("/b.md", Some(3000))).unwrap());
+        let receipt = remove_with_receipt(&prefs, "/b.md").unwrap().unwrap();
+        assert_eq!(receipt.promoted_at, Some(2000));
+        assert!(insert_history(&prefs, &receipt.path, receipt.index, Some(&receipt)).unwrap());
+        let committed = PrefsState::from_path(dir.path().join("preferences.json"));
+        assert_eq!(RecentState::from_prefs(&committed.all()).dates["/b.md"], 2000);
+
+        let second = remove_with_receipt(&prefs, "/b.md").unwrap().unwrap();
+        clear_history(&prefs).unwrap();
+        assert!(!insert_history(&prefs, &second.path, second.index, Some(&second)).unwrap());
+        assert!(load(&prefs).is_empty());
+    }
+
+    #[test]
+    fn history_undo_cannot_overwrite_a_newer_promotion() {
+        let (_dir, prefs) = fresh_prefs();
+        prefs.update_many(promote("/a.md", Some(1000))).unwrap();
+        let receipt = remove_with_receipt(&prefs, "/a.md").unwrap().unwrap();
+        prefs.update_many(promote("/a.md", Some(2000))).unwrap();
+        assert!(!insert_history(&prefs, &receipt.path, receipt.index, Some(&receipt)).unwrap());
+        assert_eq!(RecentState::from_prefs(&prefs.all()).dates["/a.md"], 2000);
     }
 
     #[test]
@@ -682,14 +788,12 @@ mod tests {
         let err = recent_add_inner_with_rename(&prefs, "/a.md", &fail_rename)
             .unwrap_err();
         assert!(err.contains("injected rename failure"), "got {err}");
-        // The reorder transform ran: the reloaded list shows the new
-        // order (a at head).
+        // Both failed writes must roll back the list and its promotion metadata.
         assert_eq!(
             load(&prefs),
             vec![
-                "/a.md".to_string(),
-                "/new.md".to_string(),
-                "/b.md".to_string()
+                "/b.md".to_string(),
+                "/a.md".to_string()
             ]
         );
     }

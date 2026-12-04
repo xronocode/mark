@@ -21,6 +21,7 @@
 //   edit.copy-as-markdown - Copies selection (or whole document) as raw Markdown text (C-40 T-004).
 //   view.zoom-in / view.zoom-out / view.actual-size - Unified zoom via preferences ZOOM_STEP/ZOOM_ACTUAL_SIZE (C-49).
 //   view.page-width.compact / .standard / .wide / .full / .custom - View › Page Width presets writing the per-document entry (titled) or the global editorLineWidth (untitled) and the Custom… row opening the quick-settings panel (C-PAGE-WIDTH-TABLES T-010).
+//   view.open-documents - Opens or refocuses the editor-window document list.
 //   view.command-palette - FIX-010 macOS root-palette command (Shift+Command+P); emits the existing show-command-palette route.
 //   help.guide - Opens the localized Mark Guide as a temporary untitled tab (C-40 G-3).
 //   view.outline - Toggles the «On this page» outline rail via the persisted outlineRailVisible preference (C-40 T-003).
@@ -944,6 +945,11 @@ const commands = [
 
   // --------------------------------------------------------------------------
   // View
+
+  {
+    id: 'view.open-documents',
+    execute: async () => bus.emit('mt::open-documents')
+  },
 
   ...(isOsx ? [{
     // FIX-010 / UC-025: one root-palette command for the native menu,

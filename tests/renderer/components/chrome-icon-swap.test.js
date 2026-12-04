@@ -2,7 +2,7 @@
 // VERSION: 1.0.0
 // START_MODULE_CONTRACT
 //   PURPOSE: Verify the C-38 T-006 N4 d icon swap in the chrome components — the right chromeIcons glyph renders in the tree, tabs, find bar and notifications, with the aria/click-target behaviour preserved.
-//   SCOPE: Component-level render assertions over tree.vue, treeFolder.vue, treeOpenedTab.vue, tabs.vue, search/index.vue and editorWithTabs/notifications.vue.
+//   SCOPE: Component-level render assertions over tree.vue, treeFolder.vue, openDocuments.vue, tabs.vue, search/index.vue and editorWithTabs/notifications.vue.
 //   DEPENDS: Vitest, @vue/test-utils, the pinia/i18n harness, window shims from tests/renderer/setup.ts.
 //   LINKS: .grace/verification/runtime.xml V-M-011 scenario-56; .grace/graph/runtime.xml M-057.
 //   ROLE: TEST
@@ -61,24 +61,15 @@ describe('chrome icon swap (C-38 T-006 N4 d)', () => {
   })
 
   describe('sideBar/tree.vue', () => {
-    const mountTree = async (tabs = []) => {
+    const mountTree = async () => {
       const Tree = (await import('@/components/sideBar/tree.vue')).default
       return shallowMount(Tree, {
-        props: { openedFiles: [], tabs },
         global: {
           plugins: [pinia, i18n],
-          stubs: { Folder: true, File: true, OpenedFile: true, TransitionGroup: true }
+          stubs: { Folder: true, File: true }
         }
       })
     }
-
-    it('renders the opened-files header actions from chromeIcons (save-all, close-all, chevron)', async () => {
-      const wrapper = await mountTree([{ id: 'tab-1', filename: 'a.md', isSaved: true }])
-      const names = iconNames(wrapper)
-      expect(names).toContain('chevron-right')
-      expect(names).toContain('save-all')
-      expect(names).toContain('close-all')
-    })
 
     it('renders the empty-root row with the file-plus glyph', async () => {
       const { useProjectStore } = await import('@/store/project')
@@ -88,7 +79,7 @@ describe('chrome icon swap (C-38 T-006 N4 d)', () => {
       ]
       const wrapper = await mountTree()
       // No create cache → the new-file row is rendered with its glyph.
-      expect(iconNames(wrapper)).toContain('file-plus')
+      expect(iconNames(wrapper)).toEqual(expect.arrayContaining(['chevron-right', 'file-plus']))
     })
   })
 
@@ -121,23 +112,23 @@ describe('chrome icon swap (C-38 T-006 N4 d)', () => {
     })
   })
 
-  describe('sideBar/treeOpenedTab.vue', () => {
-    it('renders the close glyph as an aria-hidden svg that still closes on click', async () => {
+  describe('editorWithTabs/openDocuments.vue', () => {
+    it('renders an aria-hidden close glyph within the named document action', async () => {
       const { useEditorStore } = await import('@/store/editor')
       const editorStore = useEditorStore()
-      editorStore.currentFile = { id: 'other', filename: 'other.md' }
+      editorStore.tabs = [{ id: 'tab-1', filename: 'a.md', pathname: '/tmp/a.md', isSaved: true }]
       editorStore.CLOSE_TAB = vi.fn()
 
-      const OpenedFile = (await import('@/components/sideBar/treeOpenedTab.vue')).default
-      const wrapper = mount(OpenedFile, {
-        props: { file: { id: 'tab-1', filename: 'a.md', pathname: '/tmp/a.md', isSaved: true } },
+      const OpenDocuments = (await import('@/components/editorWithTabs/openDocuments.vue')).default
+      const wrapper = mount(OpenDocuments, {
+        props: { open: true },
         global: { plugins: [pinia, i18n] }
       })
 
-      const svg = wrapper.find('svg.chrome-icon')
-      expect(svg.exists()).toBe(true)
-      expect(svg.attributes('aria-hidden')).toBe('true')
-      await svg.trigger('click')
+      const close = wrapper.get('button.document-close')
+      expect(iconNames(wrapper)).toEqual(['file-markdown', 'close'])
+      expect(close.get('svg.chrome-icon').attributes('aria-hidden')).toBe('true')
+      await close.trigger('click')
       expect(editorStore.CLOSE_TAB).toHaveBeenCalledWith(
         expect.objectContaining({ id: 'tab-1' })
       )

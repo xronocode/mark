@@ -16,6 +16,7 @@
 // CHANGE_SUMMARY:
 //   - 2026-05-08 B4-pre-alpha-step-1: initial bridge.
 
+import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import staticCommands from './commands'
 
 // Exported for C-WINDOWS-MENU-ACCELERATORS (windowMenuAccelerators.js):
@@ -42,7 +43,7 @@ export const installMenuBridge = () => {
     return
   }
 
-  ipc.on('mt::menu-invoked', async (_event, payload) => {
+  const dispatch = async (_event, payload) => {
     // Backend emits the id as a plain string; defensive against
     // shape evolution (some Tauri versions wrap into {id}).
     const id =
@@ -73,5 +74,14 @@ export const installMenuBridge = () => {
     } catch (e) {
       console.error(`[menu-bridge] command "${id}" execute failed:`, e)
     }
-  })
+  }
+
+  ipc.on('mt::menu-invoked', dispatch)
+  if (window.__TAURI_INTERNALS__) {
+    // A generic listener receives 'Any' events in every webview. This
+    // listener's Window target matches only the native command's recipient.
+    void getCurrentWebviewWindow().listen('mt::open-documents-menu-invoked', (event) => {
+      void dispatch(event, event.payload)
+    }).catch((error) => console.warn('[menu-bridge] Open documents listener failed:', error))
+  }
 }

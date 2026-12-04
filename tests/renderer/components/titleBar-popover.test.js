@@ -108,7 +108,7 @@ const i18n = createI18n({
           daysAgo: '{count} days ago'
         }
       },
-      contextMenu: { tabs: { copyPath: 'Copy Path' } }
+      contextMenu: { tabs: { copyPath: 'Copy Path', pin: 'Add to Pinned', unpin: 'Remove from Pinned' } }
     }
   }
 })
@@ -294,6 +294,33 @@ describe('titleBar trim + document info popover (C-40 T-002)', () => {
 
   // START_BLOCK_POPOVER_ACTIONS
   describe('popover actions', () => {
+    it.each([
+      ['changed', 'Add to Pinned', false],
+      ['unchanged', 'Remove from Pinned', true],
+      ['failed', 'Add to Pinned', false]
+    ])('handles a %s write from %s for the captured file', async (result, label, wasPinned) => {
+      const path = '/tmp/notes.md'
+      const wrapper = mountBar({ pathname: path })
+      const { useEditorStore } = await import('@/store/editor')
+      const { usePinnedStore } = await import('@/store/pinned')
+      const editor = useEditorStore()
+      editor.tabs = [{ id: 'notes', pathname: path }]
+      editor.currentFile = editor.tabs[0]
+      const pins = usePinnedStore()
+      pins.pinnedFiles = wasPinned ? [path] : []
+      const apply = vi.spyOn(pins, 'APPLY_PIN_INTENT').mockResolvedValue(result)
+
+      await openPopover(wrapper)
+      const button = wrapper.get('.document-info-pin')
+      expect(button.text()).toBe(label)
+      await button.trigger('click')
+      await flushPromises()
+
+      expect(apply).toHaveBeenCalledWith({ kind: 'set', path, pinned: !wasPinned }, expect.any(Function))
+      expect(wrapper.find('.doc-info-popover').exists()).toBe(result === 'failed')
+      wrapper.unmount()
+    })
+
     it('Rename reuses RESPONSE_FOR_RENAME and closes the popover', async () => {
       // Mount first: each mount installs a fresh pinia, and the component
       // binds the editor store of that instance.
@@ -425,19 +452,25 @@ describe('titleBar trim + document info popover (C-40 T-002)', () => {
       }
     })
 
-    it('switching to another file refreshes the popover metadata', async () => {
-      window.fileUtils.stat.mockResolvedValueOnce({
-        size: 2150,
-        mtimeMs: Date.now() - 60_000
-      })
+    it.each([false, true])('discards a stale stat after a new opening (same file: %s)', async (sameFile) => {
+      let resolveFirst
+      window.fileUtils.stat.mockReset()
+      window.fileUtils.stat.mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve }))
+      window.fileUtils.stat.mockResolvedValueOnce({ size: 4096 })
       const wrapper = mountBar()
-      await openPopover(wrapper)
+      await wrapper.find('.titlebar-title-btn').trigger('click')
+      if (sameFile) {
+        await wrapper.find('.titlebar-title-btn').trigger('click')
+      } else {
+        await wrapper.setProps({ pathname: '/tmp/home/<fixture>/Docs/other.md', filename: 'other.md' })
+      }
+      expect(wrapper.find('.doc-info-popover').exists()).toBe(false)
       expect(window.fileUtils.stat).toHaveBeenCalledTimes(1)
-
-      await wrapper.setProps({ pathname: '/tmp/home/<fixture>/Docs/other.md', filename: 'other.md' })
+      await openPopover(wrapper)
+      expect(wrapper.find('.doc-info-meta').text()).toContain('4.0 KB')
+      resolveFirst({ size: 1024 })
       await flushPromises()
-      expect(window.fileUtils.stat).toHaveBeenCalledTimes(2)
-      expect(wrapper.find('.doc-info-meta').text()).toContain('~/<fixture>/Docs')
+      expect(wrapper.find('.doc-info-meta').text()).toContain('4.0 KB')
     })
   })
   // END_BLOCK_POPOVER_CLOSE

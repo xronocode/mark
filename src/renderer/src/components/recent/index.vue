@@ -3,7 +3,7 @@
     <div class="welcome-content">
       <div class="brand">
         <img class="brand-icon" :src="brandLogo" alt="" draggable="false" />
-        <span class="brand-name">Mark</span>
+        <h1 class="brand-name welcome-heading" tabindex="-1">Mark</h1>
       </div>
       <div class="tagline">
         {{ t('recent.taglineLead') }}
@@ -238,6 +238,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - 2026-12-03 C-SIDEBAR-FILES-RECENTS T-020: Welcome undo uses a persisted history receipt and refreshes from committed state.
 //   LAST_CHANGE: v2.2.1 - 2026-10-22 FIX-009 acceptance follow-up: the
 //     tab count moved INTO the row title (recent.lastSessionWithCount,
 //     «Last session (N)»), replacing the separate plural label on the
@@ -403,8 +404,16 @@ const statRows = async (paths, max) => {
     .map((x) => makeRow(x.path, x.stat))
 }
 
-const hydrateFiles = async (paths) => {
-  recentFiles.value = await statRows(paths, MAX_RECENT_FILES_SHOWN)
+let historyGeneration = 0
+const refreshFiles = async () => {
+  const generation = ++historyGeneration
+  try {
+    const paths = await editorStore.GET_RECENT_FILES()
+    const rows = await statRows((paths || []).slice(0, 10), MAX_RECENT_FILES_SHOWN)
+    if (generation === historyGeneration) recentFiles.value = rows
+  } catch (error) {
+    console.warn('[Recent][refreshFiles][BLOCK_RECENT_READ_FAILED]', error)
+  }
 }
 
 const hydrateFolders = async (paths) => {
@@ -437,20 +446,16 @@ onMounted(async () => {
     const { homeDir } = await import('@tauri-apps/api/path')
     _homeDir = (await homeDir()).replace(/\/+$/, '')
   } catch { /* dev/test fallback */ }
-  const [recent, folders] = await Promise.all([
-    editorStore.GET_RECENT_FILES(),
-    projectStore.GET_RECENT_FOLDERS()
-  ])
   await Promise.all([
-    hydrateFiles((recent || []).slice(0, 10)),
-    // The store keeps ≤5 folders; stat them all so a missing one does
-    // not hide a live 4th/5th folder from the three visible rows.
-    hydrateFolders(folders || [])
+    refreshFiles(),
+    // Stat all stored folders so a missing one cannot hide a live row.
+    Promise.resolve(projectStore.GET_RECENT_FOLDERS()).then((folders) => hydrateFolders(folders || []))
   ])
   checkWhatsNew()
 })
 
 bus.on('mt::native-drag', onNativeDrag)
+const stopHistoryListener = window.electron.ipcRenderer.on('mt::recent::changed', refreshFiles)
 
 // ── paste opens the clipboard folder/file (C-52 R-2) ──────────────
 
@@ -481,6 +486,8 @@ window.addEventListener('keydown', onPasteKeyDown)
 onBeforeUnmount(() => {
   if (_toastTimer) clearTimeout(_toastTimer)
   bus.off('mt::native-drag', onNativeDrag)
+  historyGeneration++
+  stopHistoryListener?.()
   window.removeEventListener('keydown', onPasteKeyDown)
 })
 
@@ -584,18 +591,8 @@ const showToast = (payload) => {
 // END_BLOCK_SHOW_TOAST
 
 // START_BLOCK_REMOVE_RECENT
-// Removing only edits the recent list — the file/folder stays on disk.
-// The M-017 remove command returns the persisted old index (null when
-// the path was not stored); the undo insert puts the entry back exactly
-// there so the order is restored, and skips the insert when nothing was
-// removed from storage.
-//
-// Guard audit fe f-020: a rejected write never presents the removal
-// (the C-PREFS-WRITE-TRUTH rollback shape) — the in-memory splice is
-// restored, the removed-toast with its Undo offer never appears, and
-// exactly one localized warning names the failed history update next to
-// the existing console marker. The same warning covers a refused undo:
-// the visible list is restored but the stored list was not.
+// Show Undo only for an actual persisted removal. The receipt preserves
+// its timestamp and is invalid after a concurrent Clear recent.
 const notifyHistoryWriteFailure = () => {
   notice.notify({
     source: 'recent',
@@ -606,27 +603,16 @@ const notifyHistoryWriteFailure = () => {
 }
 
 const removeRecentFile = async (entry) => {
-  const index = recentFiles.value.findIndex((f) => f.path === entry.path)
-  if (index < 0) return
-  const snapshot = [...recentFiles.value]
-  recentFiles.value.splice(index, 1)
-  let persistedIndex = null
+  if (!recentFiles.value.some((file) => file.path === entry.path)) return
   try {
-    const removedAt = await ipcRecent.remove(entry.path)
-    if (typeof removedAt === 'number') persistedIndex = removedAt
-  } catch (e) {
-    console.warn('[Recent][removeRecentFile][BLOCK_RECENT_REMOVED] persisted=false', e)
-    recentFiles.value = snapshot
+    const receipt = await ipcRecent.removeWithReceipt(entry.path)
+    historyGeneration++
+    recentFiles.value = recentFiles.value.filter((file) => file.path !== entry.path)
+    if (receipt) showToast({ kind: 'file', name: entry.name, receipt })
+  } catch (error) {
+    console.warn('[Recent][removeRecentFile][BLOCK_RECENT_REMOVED] persisted=false', error)
     notifyHistoryWriteFailure()
-    return
   }
-  showToast({
-    kind: 'file',
-    name: entry.name,
-    path: entry.path,
-    index: persistedIndex,
-    snapshot
-  })
 }
 
 // Folders: the store keeps up to 5 while the screen shows ≤3 live ones,
@@ -664,10 +650,9 @@ const undoRemove = async () => {
   if (_toastTimer) clearTimeout(_toastTimer)
   toast.value = null
   if (entry.kind === 'file') {
-    recentFiles.value = entry.snapshot
-    if (typeof entry.index !== 'number') return
     try {
-      await ipcRecent.insert(entry.path, entry.index)
+      await ipcRecent.restore(entry.receipt)
+      await refreshFiles()
     } catch (e) {
       console.warn('[Recent][undoRemove][BLOCK_RECENT_UNDONE] persisted=false', e)
       notifyHistoryWriteFailure()
@@ -819,6 +804,7 @@ function onNativeDrag(event) {
 }
 
 .brand-name {
+  margin: 0;
   font-size: 40px;
   font-weight: 800;
   letter-spacing: -0.02em;

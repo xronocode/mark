@@ -1,5 +1,7 @@
+import { toRaw } from 'vue'
 import bus from '../../bus'
 import { useEditorStore } from '../../store/editor'
+import { usePinnedStore } from '../../store/pinned'
 
 export const closeThis = (tabId) => {
   bus.emit('TABS::close-this', tabId)
@@ -40,12 +42,28 @@ export const toggleSplitView = (tabId) => {
   bus.emit('TABS::toggle-split-view', tabId)
 }
 
-// C-51 T-002: Pin/Unpin the tab's file — tabs.vue's TABS::pin-file
-// listener resolves the tab's pathname and toggles the persisted pinned
-// list.
-export const pinFile = (tabId) => {
-  bus.emit('TABS::pin-file', tabId)
+export const getPinUnavailableReason = (path) => {
+  if (!path) return 'contextMenu.tabs.pinUnavailableUntitled'
+  if (!window.fileUtils?.hasMarkdownExtension(path)) return 'contextMenu.tabs.pinUnavailableFormat'
+  if (usePinnedStore().isKnownMissing(path)) return 'contextMenu.tabs.pinUnavailableMissing'
+  return null
 }
+
+export const captureTabPin = (tab) => {
+  const editorStore = useEditorStore()
+  const source = toRaw(tab)
+  const { id, pathname: path } = tab
+  return {
+    path,
+    isCurrent: () => editorStore.tabs.some((candidate) =>
+      candidate.id === id && candidate.pathname === path && toRaw(candidate) === source)
+  }
+}
+
+export const pinFile = (capture, pinned) => usePinnedStore().APPLY_PIN_INTENT(
+  { kind: 'set', path: capture.path, pinned },
+  () => capture.isCurrent() && (!pinned || !getPinUnavailableReason(capture.path))
+)
 
 // C-40 T-004: copy-document flavors from the tab context menu.
 export const copyAsMarkdown = (tabId) => {

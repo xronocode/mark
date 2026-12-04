@@ -24,9 +24,6 @@ const i18n = createI18n({
     en: {
       sideBar: {
         tree: {
-          openedFiles: 'Opened Files',
-          saveAll: 'Save All',
-          closeAll: 'Close All',
           openFolder: 'Open Folder',
           closeFolder: 'Close Folder',
           createFile: 'Create File',
@@ -50,55 +47,16 @@ describe('sideBar/tree.vue — deep coverage', () => {
     Tree = (await import('@/components/sideBar/tree.vue')).default
   })
 
-  const mountComponent = (propsOverride = {}) =>
+  const mountComponent = () =>
     shallowMount(Tree, {
-      props: { openedFiles: [], tabs: [], ...propsOverride },
       global: {
         plugins: [pinia, i18n],
         stubs: {
           Folder: true,
-          File: true,
-          OpenedFile: true,
-          TransitionGroup: true
+          File: true
         }
       }
     })
-
-  describe('toggleOpenedFiles', () => {
-    it('toggles showOpenedFiles state', () => {
-      const wrapper = mountComponent({ tabs: [{ id: 't1', filename: 'a.md', isSaved: true }] })
-
-      expect(wrapper.vm.showOpenedFiles).toBe(true)
-      wrapper.vm.toggleOpenedFiles()
-      expect(wrapper.vm.showOpenedFiles).toBe(false)
-      wrapper.vm.toggleOpenedFiles()
-      expect(wrapper.vm.showOpenedFiles).toBe(true)
-    })
-  })
-
-  describe('saveAll', () => {
-    it('calls ASK_FOR_SAVE_ALL with isClose=false', async () => {
-      const { useEditorStore } = await import('@/store/editor')
-      const editorStore = useEditorStore()
-      editorStore.ASK_FOR_SAVE_ALL = vi.fn()
-
-      const wrapper = mountComponent()
-      wrapper.vm.saveAll(false)
-
-      expect(editorStore.ASK_FOR_SAVE_ALL).toHaveBeenCalledWith(false)
-    })
-
-    it('calls ASK_FOR_SAVE_ALL with isClose=true', async () => {
-      const { useEditorStore } = await import('@/store/editor')
-      const editorStore = useEditorStore()
-      editorStore.ASK_FOR_SAVE_ALL = vi.fn()
-
-      const wrapper = mountComponent()
-      wrapper.vm.saveAll(true)
-
-      expect(editorStore.ASK_FOR_SAVE_ALL).toHaveBeenCalledWith(true)
-    })
-  })
 
   describe('openFolder', () => {
     it('calls ASK_FOR_OPEN_PROJECT', async () => {

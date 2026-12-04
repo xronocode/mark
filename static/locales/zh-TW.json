@@ -146,7 +146,16 @@
     "alignCenter": "置中對齊",
     "alignRight": "靠右對齊"
   },
+  "openDocuments": {
+    "empty": "沒有開啟的文件",
+    "untitled": "未命名文件",
+    "unsaved": "未儲存的變更",
+    "closeDocument": "關閉 {name}",
+    "saveAll": "全部儲存",
+    "closeAll": "全部關閉"
+  },
   "titleBar": {
+    "applicationMenu": "應用程式選單",
     "popover": {
       "rename": "重新命名…",
       "words": "字數",
@@ -545,6 +554,7 @@
         "title": "視窗與面板",
         "titleBarStyle": "視窗標題欄",
         "titleBarStyleNative": "系統",
+        "showEditorTabs": "顯示編輯器分頁",
         "statusBarHelp": "在視窗底部顯示行數、字數、字元數與閱讀時間（也可透過「顯示方式 › 狀態列」切換）。",
         "titleBarStyleCustom": "自訂",
         "statusBar": "顯示狀態列",
@@ -706,6 +716,7 @@
         "autoPairQuote": "自動閉合引號",
         "textDirection": "文字方向",
         "imagePreferRelativeDirectory": "將圖片儲存到文件旁",
+        "tabBarVisibility": "顯示編輯器分頁",
         "statusBarVisibility": "顯示狀態列（行數、字數、字元數、閱讀時間）",
         "language": "應用程式語言",
         "codeFontSize": "程式碼文字大小",
@@ -776,6 +787,9 @@
     "addToDictionary": "加入字典",
     "cut": "剪下",
     "tabs": {
+      "pinUnavailableUntitled": "釘選檔案（請先儲存文件）",
+      "pinUnavailableFormat": "釘選檔案（僅限 Markdown）",
+      "pinUnavailableMissing": "釘選檔案（找不到檔案）",
       "showInFolder": "在資料夾中顯示",
       "close": "關閉",
       "rename": "重新命名",
@@ -1037,6 +1051,7 @@
       "help": "說明"
     },
     "view": {
+      "openDocuments": "已開啟的文件",
       "focus": "專注模式",
       "toggleSidebar": "切換側邊欄",
       "reloadWindow": "重新載入視窗",
@@ -1761,6 +1776,29 @@
     "heading4": "標題 4"
   },
   "sideBar": {
+    "panes": {
+      "label": "側邊欄",
+      "noPinned": "將已儲存的 Markdown 分頁拖到此處，或從分頁選單選擇「{action}」。",
+      "noPinnedHidden": "開啟已儲存的 Markdown 檔案資訊，然後選擇「{action}」。",
+      "noPinnedTitle": "沒有已釘選的檔案",
+      "historyEmpty": "記錄是空的",
+      "historyEmptyHint": "開啟或儲存的檔案會顯示在此處。",
+      "historyDates": "日期表示檔案最近加入記錄或移到清單頂端的時間。",
+      "today": "今天",
+      "yesterday": "昨天",
+      "unknownDate": "日期未知",
+      "removeHistory": "從記錄中移除 · {name}",
+      "rowActions": "動作 · {name}",
+      "moveUp": "上移",
+      "moveDown": "下移",
+      "fileMissing": "找不到檔案",
+      "historyReadFailed": "無法載入最近使用的檔案。",
+      "historyWriteFailed": "無法更新最近使用的檔案。",
+      "retry": "重試",
+      "fileUnavailable": "無法檢查檔案是否可用。",
+      "pinDropCue": "放開以釘選檔案",
+      "showRecentTab": "顯示「最近使用」分頁"
+    },
     "tree": {
       "closeAll": "全部關閉",
       "openFolder": "開啟資料夾",
@@ -1798,8 +1836,11 @@
       "toc": "目錄"
     },
     "pinned": {
+      "retryWrite": "重試",
+      "dropAdded": "已釘選檔案",
+      "dropAlreadyPinned": "檔案已釘選",
       "writeFailedTitle": "釘選未儲存",
-      "writeFailedBody": "無法儲存釘選清單 — 變更保留在此視窗中，並將在下一次釘選動作時重試。"
+      "writeFailedBody": "上次變更未儲存。請再試一次。"
     }
   },
   "rollback": {

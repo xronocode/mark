@@ -148,7 +148,16 @@
     "alignCenter": "По центру",
     "alignRight": "По правому краю"
   },
+  "openDocuments": {
+    "empty": "Нет открытых документов",
+    "untitled": "Документ без названия",
+    "unsaved": "Несохранённые изменения",
+    "closeDocument": "Закрыть {name}",
+    "saveAll": "Сохранить все",
+    "closeAll": "Закрыть все"
+  },
   "titleBar": {
+    "applicationMenu": "Меню приложения",
     "popover": {
       "rename": "Переименовать…",
       "words": "слов",
@@ -548,6 +557,7 @@
         "title": "Окно и панели",
         "titleBarStyle": "Заголовок окна",
         "titleBarStyleNative": "Системный",
+        "showEditorTabs": "Показывать вкладки редактора",
         "statusBarHelp": "Строки, слова, символы и время чтения внизу окна (также Вид › Панель состояния).",
         "titleBarStyleCustom": "Собственный",
         "statusBar": "Показывать панель состояния",
@@ -709,6 +719,7 @@
         "autoPairQuote": "Автозакрытие кавычек",
         "textDirection": "Направление текста",
         "imagePreferRelativeDirectory": "Сохранять изображения рядом с документом",
+        "tabBarVisibility": "Показывать вкладки редактора",
         "statusBarVisibility": "Показывать панель состояния (строки, слова, символы, время чтения)",
         "language": "Язык интерфейса",
         "codeFontSize": "Размер кода",
@@ -784,6 +795,9 @@
     "addToDictionary": "Добавить в словарь",
     "cut": "Вырезать",
     "tabs": {
+      "pinUnavailableUntitled": "Закрепить файл (сначала сохраните документ)",
+      "pinUnavailableFormat": "Закрепить файл (только Markdown)",
+      "pinUnavailableMissing": "Закрепить файл (файл не найден)",
       "showInFolder": "Показать в папке",
       "close": "Закрыть",
       "rename": "Переименовать",
@@ -1045,6 +1059,7 @@
       "help": "Справка"
     },
     "view": {
+      "openDocuments": "Открытые документы",
       "focus": "Режим фокусировки",
       "toggleSidebar": "Боковая панель",
       "reloadWindow": "Перезагрузить окно",
@@ -1779,6 +1794,29 @@
     "heading4": "Заголовок 4"
   },
   "sideBar": {
+    "panes": {
+      "label": "Боковая панель",
+      "noPinned": "Перетащите сюда вкладку сохранённого Markdown-файла или выберите «{action}» в её меню.",
+      "noPinnedHidden": "Откройте сведения о сохранённом файле Markdown и выберите «{action}».",
+      "noPinnedTitle": "Пока нет закреплённых файлов",
+      "historyEmpty": "История пуста",
+      "historyEmptyHint": "Здесь появятся файлы, которые вы открыли или сохранили.",
+      "historyDates": "Дата показывает, когда файл последний раз был добавлен или поднят в истории.",
+      "today": "Сегодня",
+      "yesterday": "Вчера",
+      "unknownDate": "Дата неизвестна",
+      "removeHistory": "Убрать из истории · {name}",
+      "rowActions": "Действия · {name}",
+      "moveUp": "Выше",
+      "moveDown": "Ниже",
+      "fileMissing": "Файл не найден",
+      "historyReadFailed": "Не удалось загрузить недавние файлы.",
+      "historyWriteFailed": "Не удалось обновить недавние файлы.",
+      "retry": "Повторить",
+      "fileUnavailable": "Не удалось проверить доступность файла.",
+      "pinDropCue": "Отпустите, чтобы закрепить",
+      "showRecentTab": "Показывать вкладку «Недавние»"
+    },
     "tree": {
       "closeAll": "Закрыть все",
       "openFolder": "Открыть папку",
@@ -1817,8 +1855,11 @@
       "toc": "Оглавление"
     },
     "pinned": {
+      "retryWrite": "Повторить",
+      "dropAdded": "Файл закреплён",
+      "dropAlreadyPinned": "Файл уже закреплён",
       "writeFailedTitle": "Закрепление не сохранено",
-      "writeFailedBody": "Не удалось сохранить список закреплений — изменение сохранено в этом окне и будет повторено при следующем действии с закреплениями."
+      "writeFailedBody": "Последнее изменение не сохранено. Повторите попытку."
     }
   },
   "rollback": {

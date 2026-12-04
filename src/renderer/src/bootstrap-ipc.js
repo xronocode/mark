@@ -181,6 +181,9 @@ const setupIpcListenersImpl = async () => {
     listen('mt::user-preference', (event) => {
       if (event?.payload && typeof event.payload === 'object') {
         prefs.SET_USER_PREFERENCE(event.payload)
+        if (Object.hasOwn(event.payload, 'tabBarVisibility')) {
+          void prefs.REFRESH_TAB_BAR_VISIBILITY?.()
+        }
       }
     }),
 

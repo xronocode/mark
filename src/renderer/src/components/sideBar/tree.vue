@@ -4,38 +4,6 @@
       <!-- Placeholder -->
     </div>
 
-    <!-- C-51 T-002: Recent + Pinned collapsible sections above the tree
-         (canvas MacOS). Hidden while their lists are empty. -->
-    <file-sections></file-sections>
-
-    <!-- Opened tabs — hidden when there are no open tabs (user feedback). -->
-    <div v-if="tabs && tabs.length > 0" class="opened-files">
-      <div class="title">
-        <chrome-icon
-          name="chevron-right"
-          :size="12"
-          class="icon-arrow"
-          :class="{ fold: !showOpenedFiles }"
-          aria-hidden="true"
-          @click.stop="toggleOpenedFiles()"
-        ></chrome-icon>
-        <span class="default-cursor text-overflow" @click.stop="toggleOpenedFiles()">{{
-          t('sideBar.tree.openedFiles')
-        }}</span>
-        <a href="javascript:;" :title="t('sideBar.tree.saveAll')" @click.stop="saveAll(false)">
-          <chrome-icon name="save-all" :size="14" aria-hidden="true"></chrome-icon>
-        </a>
-        <a href="javascript:;" :title="t('sideBar.tree.closeAll')" @click.stop="saveAll(true)">
-          <chrome-icon name="close-all" :size="14" aria-hidden="true"></chrome-icon>
-        </a>
-      </div>
-      <div v-show="showOpenedFiles" class="opened-files-list">
-        <transition-group name="list">
-          <opened-file v-for="tab of tabs" :key="tab.id" :file="tab"></opened-file>
-        </transition-group>
-      </div>
-    </div>
-
     <!-- v1.1.0 Phase-A6: multi-root rendering — one section per opened folder.
          C-51 T-001: the root header doubles as the folder-switcher row
          (canvas Main): name + chevron-down open the existing folder picker;
@@ -114,25 +82,24 @@
       </div>
     </div>
 
-    <!-- C-51 T-011: with no folder open the sidebar shows only the file
-         sections above — the old Open Folder button + RECENT folders list
-         moved to the welcome screen (C-46) and are gone from here. -->
   </div>
 </template>
 
 <script setup>
 // FILE: src/renderer/src/components/sideBar/tree.vue
-// VERSION: 2.2.0
+// VERSION: 2.4.0
 // START_MODULE_CONTRACT
-//   PURPOSE: The sidebar Files column — Recent/Pinned sections (fileSections.vue), the opened-tabs list, and the multi-root folder tree with the C-51 T-001 folder-switcher header (semibold like folder rows, C-51 T-013) and Markdown-only view filter.
-//   SCOPE: Section composition, per-root collapse state, root-level filtered folder/file lists (store/treeFilter.js per the treeShowAllFiles preference), root close/create wiring; with no folder open only the file sections remain (C-51 T-011 removed the empty-state Open Folder button and RECENT folders list — both live on the welcome screen, C-46).
-//   DEPENDS: vue, pinia, store/project, store/editor, store/preferences, store/treeFilter, ./treeFolder.vue, ./treeFile.vue, ./treeOpenedTab.vue, ./fileSections.vue, ../icons/chromeIcons.js, bus, vue-i18n.
+//   PURPOSE: The Files pane — the multi-root folder tree with the C-51 T-001 folder-switcher header (semibold like folder rows, C-51 T-013) and Markdown-only view filter.
+//   SCOPE: Section composition, per-root collapse state, root-level filtered folder/file lists (store/treeFilter.js per the treeShowAllFiles preference), root close/create wiring.
+//   DEPENDS: vue, pinia, store/project, store/preferences, store/treeFilter, ./treeFolder.vue, ./treeFile.vue, ../icons/chromeIcons.js, bus, vue-i18n.
 //   LINKS: .grace/changes/archive/C-51 T-001/T-002/T-011/T-013; .canvas/Main.dc.html (switcher + tree); .canvas/MacOS.dc.html (sections); .grace/graph/runtime.xml M-011; .grace/verification/runtime.xml V-M-011.
 //   ROLE: RUNTIME
 //   MAP_MODE: LOCALS
 // END_MODULE_CONTRACT
 //
 // START_CHANGE_SUMMARY
+//   - 2026-12-03 v2.4.0: C-SIDEBAR-FILES-RECENTS T-040 — route open tab actions to the window-level Open documents list.
+//   - 2026-12-03 v2.3.0: C-SIDEBAR-FILES-RECENTS T-010 — the shell owns Recent and Pinned, and roots precede the legacy Opened files list.
 //   - 2026-10-17 v2.2.0: C-51 T-013 — the root folder-switcher name is
 //     semibold (600) like folder rows, and the unused .bold style rule
 //     (a leftover that no template ever applied) is gone; every file row
@@ -148,7 +115,7 @@
 //     folder picker; the left chevron keeps the collapse toggle), root
 //     lists filter through store/treeFilter.js (Markdown-only unless
 //     treeShowAllFiles; the empty-root placeholder keys on the visible
-//     lists), and fileSections.vue (Recent + Pinned) mounts above the
+//     lists). At that revision fileSections.vue (Recent + Pinned) mounted above the
 //     tree.
 //   - 2026-10-15 C-38 T-006 N4 d: every icon in the tree chrome renders
 //     from the drawn chromeIcons set (chevron-right arrows, save-all /
@@ -158,31 +125,21 @@
 import { ref, onMounted, nextTick } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useProjectStore } from '@/store/project'
-import { useEditorStore } from '@/store/editor'
 import { usePreferencesStore } from '@/store/preferences'
 import { visibleFolders, visibleFiles } from '@/store/treeFilter'
 import Folder from './treeFolder.vue'
 import File from './treeFile.vue'
-import OpenedFile from './treeOpenedTab.vue'
-import FileSections from './fileSections.vue'
 import { ChromeIcon } from '../icons/chromeIcons.js'
 import bus from '../../bus'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
 
-defineProps({
-  openedFiles: Array,
-  tabs: Array
-})
-
 const depth = 0
-const showOpenedFiles = ref(true)
 const createName = ref('')
 const input = ref(null)
 
 const projectStore = useProjectStore()
-const editorStore = useEditorStore()
 const preferenceStore = usePreferencesStore()
 
 // Per-root collapse state, keyed by canonical pathname. Default = expanded
@@ -235,17 +192,9 @@ const openFolder = () => {
   projectStore.ASK_FOR_OPEN_PROJECT()
 }
 
-const saveAll = (isClose) => {
-  editorStore.ASK_FOR_SAVE_ALL(isClose)
-}
-
 const createFileInRoot = (root) => {
   projectStore.CHANGE_ACTIVE_ITEM(root)
   bus.emit('SIDEBAR::new', 'file')
-}
-
-const toggleOpenedFiles = () => {
-  showOpenedFiles.value = !showOpenedFiles.value
 }
 
 // From createFileOrDirectoryMixins
@@ -337,56 +286,14 @@ onMounted(() => {
   transform: rotate(0);
 }
 
-.opened-files > .title,
 .project-tree > .title {
   height: 30px;
   line-height: 30px;
   font-size: 14px;
 }
 
-.opened-files .title {
-  padding-right: 15px;
-  /* C-51 T-011: chevron starts at the shared row inset, like the
-     fileSections headers. */
-  padding-left: var(--sideBarRowInset, 12px);
-  display: flex;
-  align-items: center;
-}
-
-.opened-files .title > span {
-  flex: 1;
-}
-
-.opened-files .title > a {
-  display: none;
-  text-decoration: none;
-  color: var(--sideBarColor);
-  margin-left: 8px;
-}
-.opened-files div.title:hover > a,
-.opened-files div.title > a:hover {
-  display: block;
-}
-
-.opened-files div.title:hover > a:hover,
-.opened-files div.title > a:hover:hover {
-  color: var(--highlightThemeColor);
-}
-.opened-files {
-  display: flex;
-  flex-direction: column;
-}
 .default-cursor {
   cursor: pointer;
-}
-.opened-files .opened-files-list {
-  max-height: 200px;
-  overflow: auto;
-  flex: 1;
-}
-
-.opened-files .opened-files-list::-webkit-scrollbar:vertical {
-  width: 8px;
 }
 
 .project-tree {

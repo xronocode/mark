@@ -18,17 +18,11 @@ describe('sideBar/tree.vue', () => {
   it('mounts without errors', async () => {
     const Tree = (await import('@/components/sideBar/tree.vue')).default
     const wrapper = shallowMount(Tree, {
-      props: {
-        openedFiles: [],
-        tabs: []
-      },
       global: {
         plugins: [pinia, i18n],
         stubs: {
           Folder: true,
-          File: true,
-          OpenedFile: true,
-          TransitionGroup: true
+          File: true
         }
       }
     })
@@ -39,17 +33,11 @@ describe('sideBar/tree.vue', () => {
   it('renders no Open Folder button and no recent-folders list when no projects are open (C-51 T-011)', async () => {
     const Tree = (await import('@/components/sideBar/tree.vue')).default
     const wrapper = shallowMount(Tree, {
-      props: {
-        openedFiles: [],
-        tabs: []
-      },
       global: {
         plugins: [pinia, i18n],
         stubs: {
           Folder: true,
-          File: true,
-          OpenedFile: true,
-          TransitionGroup: true
+          File: true
         }
       }
     })
@@ -64,43 +52,13 @@ describe('sideBar/tree.vue', () => {
     expect(wrapper.find('.tree-view').exists()).toBe(true)
   })
 
-  it('renders opened files section when tabs are present', async () => {
+  it('keeps editor tabs out of the Files tree', async () => {
+    const { useEditorStore } = await import('@/store/editor')
+    const editor = useEditorStore()
+    editor.tabs = [{ id: 'tab-1', filename: 'open-only.md', isSaved: true }]
     const Tree = (await import('@/components/sideBar/tree.vue')).default
-    const wrapper = shallowMount(Tree, {
-      props: {
-        openedFiles: [],
-        tabs: [{ id: 'tab-1', filename: 'test.md', isSaved: true }]
-      },
-      global: {
-        plugins: [pinia, i18n],
-        stubs: {
-          Folder: true,
-          File: true,
-          OpenedFile: true,
-          TransitionGroup: true
-        }
-      }
-    })
-    expect(wrapper.find('.opened-files').exists()).toBe(true)
-  })
-
-  it('hides opened files section when tabs are empty', async () => {
-    const Tree = (await import('@/components/sideBar/tree.vue')).default
-    const wrapper = shallowMount(Tree, {
-      props: {
-        openedFiles: [],
-        tabs: []
-      },
-      global: {
-        plugins: [pinia, i18n],
-        stubs: {
-          Folder: true,
-          File: true,
-          OpenedFile: true,
-          TransitionGroup: true
-        }
-      }
-    })
+    const wrapper = shallowMount(Tree, { global: { plugins: [pinia, i18n] } })
     expect(wrapper.find('.opened-files').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('open-only.md')
   })
 })

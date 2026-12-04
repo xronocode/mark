@@ -1,91 +1,216 @@
 <template>
-  <div class="sidebar-sections">
+  <div v-show="activePane !== 'files'" class="sidebar-sections">
     <!-- START_BLOCK_SECTION_RECENT -->
     <section
-      v-if="recentRows.length > 0"
+      v-show="activePane === 'recent'"
+      id="sidebar-pane-recent"
+      ref="recentPanel"
       class="sidebar-section"
       data-section="recent"
+      role="tabpanel"
+      aria-labelledby="sidebar-tab-recent"
+      :tabindex="recentGroups.length || recentReadFailed || recentFailure ? undefined : 0"
+      :aria-description="t('sideBar.panes.historyDates')"
+      @pointerenter="pointerInRecent = true"
+      @pointerleave="leaveRecent"
+      @focusout="releaseRecentFocus"
     >
-      <div class="section-title" @click.stop="toggleSection('recent')">
-        <chrome-icon
-          name="chevron-right"
-          :size="12"
-          class="icon-arrow"
-          :class="{ fold: !openSections.recent }"
-          aria-hidden="true"
-        ></chrome-icon>
-        <span class="default-cursor text-overflow">{{ t('sideBar.tree.recentFiles') }}</span>
-        <!-- C-67: clear the whole Recent list, like «Close all» on Opened files. -->
+      <div class="section-title">
+        <h2 tabindex="-1">{{ t('sideBar.tree.recentFiles') }}</h2>
         <button
+          v-if="recentGroups.length"
           type="button"
           class="section-action"
+          :disabled="recentMutationPending"
           :title="t('sideBar.tree.clearRecent')"
           :aria-label="t('sideBar.tree.clearRecent')"
-          @click.stop="clearRecent"
+          @click="runRecentMutation()"
         >
-          <chrome-icon name="broom" :size="14" aria-hidden="true"></chrome-icon>
+          <chrome-icon name="broom" :size="14" aria-hidden="true" />
         </button>
       </div>
-      <div v-show="openSections.recent" class="section-list">
-        <div
-          v-for="row in recentRows"
-          :key="row.path"
-          class="section-file"
-          :class="{ missing: row.missing, current: isCurrent(row.path) }"
-          :title="row.path"
-          @click="openPath(row)"
-        >
-          <span class="section-file-name">{{ row.name }}</span>
+      <div v-if="!recentReadFailed && !recentFailure && recentLoaded && !recentGroups.length" class="section-empty">
+        <strong>{{ t('sideBar.panes.historyEmpty') }}</strong>
+        <p>{{ t('sideBar.panes.historyEmptyHint') }}</p>
+      </div>
+      <div v-if="recentGroups.length" class="section-list">
+        <div v-for="group in recentGroups" :key="group.day" class="section-day">
           <button
-            class="section-remove"
-            :title="t('sideBar.tree.remove')"
-            @click.stop="removeRecent(row)"
+            type="button"
+            class="section-day-toggle"
+            :aria-expanded="!foldedDays.has(group.day)"
+            :aria-controls="`sidebar-recent-day-${group.day}`"
+            @click="toggleDay(group.day)"
           >
-            <chrome-icon name="close" :size="10" aria-hidden="true"></chrome-icon>
+            <chrome-icon name="chevron-right" :size="12" aria-hidden="true" />
+            {{ group.label }}
           </button>
+          <div :id="`sidebar-recent-day-${group.day}`" :hidden="foldedDays.has(group.day)">
+            <div
+              v-for="row in group.rows"
+              :key="row.path"
+              class="section-file"
+              :class="{ missing: isMissing(row.path), current: isCurrent(row.path) }"
+              :data-path="row.path"
+            >
+              <button
+                type="button"
+                class="section-open"
+                :aria-current="isCurrent(row.path) || undefined"
+                :aria-disabled="isMissing(row.path) || undefined"
+                :aria-label="row.path"
+                :aria-description="rowDescription(row)"
+                :title="rowTitle(row)"
+                @pointerdown="captureRecentPointer($event, row.path, 'open')"
+                @click="activateRecent($event, row.path, 'open')"
+              >
+                <span class="section-file-detail">
+                  <span class="section-file-name">{{ row.name }}</span>
+                  <span v-if="rowDetail(row)" class="section-subtitle">{{ rowDetail(row) }}</span>
+                </span>
+                <span v-if="isDirty(row.path)" class="section-dirty" aria-hidden="true" />
+                <time v-if="row.time" class="section-time" :datetime="row.dateTime">{{ row.time }}</time>
+              </button>
+              <button
+                type="button"
+                class="section-remove"
+                :title="t('sideBar.panes.removeHistory', { name: row.name })"
+                :aria-label="t('sideBar.panes.removeHistory', { name: row.name })"
+                :aria-disabled="recentMutationPending || undefined"
+                @pointerdown="captureRecentPointer($event, row.path, 'remove')"
+                @click="activateRecent($event, row.path, 'remove')"
+              >
+                <chrome-icon name="close" :size="13" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
         </div>
+      </div>
+      <div v-if="recentReadFailed || recentFailure" class="section-message">
+        <p role="status">
+          {{ t(recentFailure ? 'sideBar.panes.historyWriteFailed' : 'sideBar.panes.historyReadFailed') }}
+        </p>
+        <button type="button" @click="retryRecent($event.currentTarget)">{{ t('sideBar.panes.retry') }}</button>
       </div>
     </section>
     <!-- END_BLOCK_SECTION_RECENT -->
 
     <!-- START_BLOCK_SECTION_PINNED -->
     <section
-      v-if="pinnedRows.length > 0"
+      v-show="activePane === 'pinned'"
+      id="sidebar-pane-pinned"
+      ref="pinnedPanel"
       class="sidebar-section"
       data-section="pinned"
+      data-editor-pin-target="panel"
+      :class="{ 'pin-drop-ready': editorPinDrag.eligible, 'pin-drop-over': editorPinDrag.target === 'panel' }"
+      role="tabpanel"
+      aria-labelledby="sidebar-tab-pinned"
+      :tabindex="pinnedRows.length || pinnedStore.pinWriteFailed ? undefined : 0"
+      @scroll="dismissPinMenu()"
     >
-      <div class="section-title" @click.stop="toggleSection('pinned')">
-        <chrome-icon
-          name="chevron-right"
-          :size="12"
-          class="icon-arrow"
-          :class="{ fold: !openSections.pinned }"
-          aria-hidden="true"
-        ></chrome-icon>
-        <span class="default-cursor text-overflow">{{ t('sideBar.tree.pinnedFiles') }}</span>
+      <div class="section-title">
+        <h2 tabindex="-1">{{ t('sideBar.tree.pinnedFiles') }}</h2>
       </div>
-      <div v-show="openSections.pinned" class="section-list">
+      <div v-if="pinnedStore.pinWriteFailed" class="section-message">
+        <p role="status">{{ t('sideBar.pinned.writeFailedTitle') }}</p>
+        <button type="button" @click="pinnedStore.RETRY_PIN_MUTATION()">
+          {{ t('sideBar.panes.retry') }}
+        </button>
+      </div>
+      <div v-if="!pinnedRows.length" class="section-empty">
+        <strong>{{ t('sideBar.panes.noPinnedTitle') }}</strong>
+        <p>{{ t(showTabBar ? 'sideBar.panes.noPinned' : 'sideBar.panes.noPinnedHidden', { action: t('contextMenu.tabs.pin') }) }}</p>
+        <button
+          v-if="currentPinTarget"
+          ref="pinCurrentButton"
+          type="button"
+          class="section-pin-current"
+          :title="currentPinTarget.pathname"
+          @pointerdown="capturePinCurrent"
+          @keydown="handlePinCurrentKeydown"
+          @click="pinCurrentFile"
+        >
+          <chrome-icon name="pin-solid" :size="14" aria-hidden="true" />
+          <span>{{ t('contextMenu.tabs.pin') }} · {{ currentPinTarget.filename }}</span>
+        </button>
+      </div>
+      <div v-else class="section-list">
         <div
-          v-for="(row, index) in pinnedRows"
+          v-for="row in pinnedRows"
           :key="row.path"
           class="section-file"
-          :class="{ missing: row.missing, current: isCurrent(row.path) }"
-          :title="row.path"
+          :class="{ missing: isMissing(row.path), current: isCurrent(row.path) }"
+          :data-path="row.path"
           draggable="true"
-          @click="openPath(row)"
-          @dragstart="onDragStart(index, $event)"
-          @dragover.prevent
-          @drop="onDrop(index)"
+          @dragstart="onDragStart(row.path, $event)"
+          @dragend="dragFrom = null"
+          @dragover="onDragOver($event)"
+          @drop="onDrop(row.path, $event)"
         >
-          <span class="section-file-name">{{ row.name }}</span>
+          <span class="section-grip" aria-hidden="true">⠿</span>
           <button
-            class="section-remove"
-            :title="row.missing ? t('sideBar.tree.remove') : t('sideBar.tree.unpin')"
-            @click.stop="unpinRow(row)"
+            type="button"
+            class="section-open"
+            :aria-current="isCurrent(row.path) || undefined"
+            :aria-disabled="isMissing(row.path) || undefined"
+            :aria-label="row.path"
+            :aria-description="rowDescription(row)"
+            :title="rowTitle(row)"
+            @click="pinnedStore.pinnedFiles.includes(row.path) && openPath(row.path)"
           >
-            <chrome-icon name="close" :size="10" aria-hidden="true"></chrome-icon>
+            <span class="section-file-detail">
+              <span class="section-file-name">{{ row.name }}</span>
+              <span v-if="rowDetail(row)" class="section-subtitle">{{ rowDetail(row) }}</span>
+            </span>
+            <span v-if="isDirty(row.path)" class="section-dirty" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            class="section-row-actions"
+            aria-haspopup="menu"
+            :aria-expanded="pinMenu?.path === row.path"
+            :aria-controls="pinMenu?.path === row.path ? 'sidebar-pin-menu' : undefined"
+            :aria-label="t('sideBar.panes.rowActions', { name: row.name })"
+            :title="t('sideBar.panes.rowActions', { name: row.name })"
+            @click="togglePinMenu(row.path, $event.currentTarget)"
+          >
+            <span aria-hidden="true">⋯</span>
           </button>
         </div>
+      </div>
+      <div
+        v-if="pinMenu"
+        id="sidebar-pin-menu"
+        ref="pinMenuElement"
+        class="section-pin-menu"
+        role="menu"
+        :aria-label="pinMenu.trigger.getAttribute('aria-label')"
+        :style="pinMenu.style"
+        @keydown="handlePinMenuKeys"
+      >
+        <button
+          type="button"
+          role="menuitem"
+          :disabled="!pinMenu.before"
+          @click="usePinMenu('before')"
+        >
+          <chrome-icon name="arrow-up" :size="14" aria-hidden="true" />
+          {{ t('sideBar.panes.moveUp') }}
+        </button>
+        <button
+          type="button"
+          role="menuitem"
+          :disabled="!pinMenu.after"
+          @click="usePinMenu('after')"
+        >
+          <chrome-icon name="arrow-down" :size="14" aria-hidden="true" />
+          {{ t('sideBar.panes.moveDown') }}
+        </button>
+        <button type="button" role="menuitem" @click="usePinMenu('unpin')">
+          <chrome-icon name="close" :size="14" aria-hidden="true" />
+          {{ t('sideBar.tree.unpin') }}
+        </button>
       </div>
     </section>
     <!-- END_BLOCK_SECTION_PINNED -->
@@ -94,387 +219,972 @@
 
 <script setup>
 // FILE: src/renderer/src/components/sideBar/fileSections.vue
-// VERSION: 1.3.0
+// VERSION: 1.5.0
 // START_MODULE_CONTRACT
-//   PURPOSE: The two collapsible sidebar sections above the folder tree (C-51 T-002) — Recent (existing recent-files list, newest first, up to 10) and Pinned (persisted pinnedFiles list, drag to reorder); rows open the file through the existing open path, missing files render greyed with a Remove action, and section collapsed state persists.
-//   SCOPE: recent list load/refresh/remove, pinned list render/unpin/drag-reorder, per-path missing detection via ipcFs.stat, collapse persistence via ipcPrefs.
-//   DEPENDS: vue, pinia, store/editor (GET_RECENT_FILES, tabs, currentFile), store/pinned, ipc/runtime (ipcFs, ipcPrefs, ipcRecent), ../icons/chromeIcons.js, vue-i18n.
-//   LINKS: .grace/changes/archive/C-51 T-002/T-013; .grace/changes/archive/C-67; .canvas/MacOS.dc.html (Recent/Pinned); .grace/graph/runtime.xml M-011; .grace/verification/runtime.xml V-M-011.
+//   PURPOSE: Present window-local Recent and Pinned panes over the authoritative dated history and persisted pin order.
+//   SCOPE: Local-calendar history groups, guarded Recent snapshots and path actions, Pinned action menu and drag reorder, focus recovery and shared bounded file availability checks.
+//   DEPENDS: vue, pinia, store/editor, store/pinned, IPC runtime and listener contract, chromeIcons.js, vue-i18n.
+//   LINKS: .grace/changes/active/C-SIDEBAR-FILES-RECENTS T-030; .grace/graph/runtime.xml M-011; .grace/verification/runtime.xml V-M-011.
 //   ROLE: RUNTIME
 //   MAP_MODE: LOCALS
 // END_MODULE_CONTRACT
 //
 // START_MODULE_MAP
-//   openSections - collapse state per section (true = expanded); defaults true, hydrated from ipcPrefs on mount.
-//   toggleSection - flip one section + persist `sideBar<Name>Collapsed` (true = collapsed).
-//   recentRows - {path, name, missing} rows from editor GET_RECENT_FILES capped at 10, newest first.
-//   reloadRecent - re-query + re-stat the recent list (mount and current-file changes).
-//   removeRecent - drop one row: ipcRecent.remove then local splice (matches the welcome-screen semantics).
-//   clearRecent - C-67 header broom: ipcRecent.clear then empty the local rows (warns, never throws, on a backend failure).
-//   pinnedRows - computed rows from the pinned store + the pinnedMissing stat set.
-//   statPinned / statPaths - mark rows whose ipcFs.stat reports MT_FS_NOT_FOUND (same detection as the welcome screen).
-//   openPath - existing open path: select the open tab or send mt::open-file; missing rows do nothing.
-//   isCurrent - the row's path is the editor's current file (soft pill).
-//   onDragStart / onDrop - HTML5 drag reorder inside Pinned → pinned store MOVE_PINNED.
+//   recentGroups - the visible foldable snapshot, separate from the latest dated list.
+//   refreshRecent - coalesce invalidations and reject obsolete responses.
+//   activateRecent - validate the captured target against current history before dispatch.
+//   runRecentMutation - apply just the successful local change and reconcile on release.
+//   visiblePaths / pathsToStat / pumpStats - bound verification of visible rows and missing open documents.
+//   restoreRowFocus - focus a surviving row or heading after a focused row disappears.
+//   pinnedRows / usePinMenu / onDrop - display stored order and dispatch path-keyed pin intent.
+//   currentPinTarget / capturePinCurrent / pinCurrentFile - capture the eligible current document and pin it from the empty pane.
+//   handlePinCurrentKeydown - capture the same current document for keyboard activation.
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
-//   LAST_CHANGE: v1.3.0 - 2026-10-19 C-67: «Clear Recent» broom in the Recent header.
-//   v1.2.0 - 2026-10-17 C-51 T-013: file rows lose the
-//   leading file-type icon and bold — the name starts on the shared text
-//   grid (--sideBarRowInset + the folder icon slot, aligning with folder
-//   names and tree file rows), every row is regular weight, and the
-//   current file in Recent/Pinned is marked by accent text only.
-//   v1.1.0 - 2026-10-16 C-51 T-011: the section-header
-//   chevron starts at the shared --sideBarRowInset (12px) instead of
-//   touching the sidebar's left edge; the Pinned section itself stays
-//   hidden while empty exactly as before (user correction).
-//   v1.0.0 - 2026-10-16 C-51 T-002: initial component —
-//   Recent + Pinned sections above the tree, hidden while empty, rows on
-//   the shared 32px grid, missing files greyed with a hover Remove,
-//   collapse state persisted through ipcPrefs.
+//   - C-SIDEBAR-FILES-RECENTS: recheck missing open documents after watcher invalidation.
+//   LAST_CHANGE: v1.5.0 - 2026-12-03 C-SIDEBAR-FILES-RECENTS T-030: grouped, stable Recent history and keyboard and pointer actions for manual pin ordering.
+//   v1.4.0 - 2026-12-03 C-SIDEBAR-FILES-RECENTS T-010: independent mounted panes replace persisted collapse sections.
+//   v1.3.0 - 2026-10-19 C-67: Clear Recent broom in the Recent header.
+//   v1.2.0 - 2026-10-17 C-51 T-013: rows align with the tree text grid, drop file icons and use accent text for the current file.
+//   v1.1.0 - 2026-10-16 C-51 T-011: shared sidebar inset for section headers.
+//   v1.0.0 - 2026-10-16 C-51 T-002: initial Recent and Pinned sections.
 // END_CHANGE_SUMMARY
-import { ref, computed, watch, onMounted } from 'vue'
+
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import { useEditorStore } from '@/store/editor'
 import { usePinnedStore } from '@/store/pinned'
-import { ipcFs, ipcPrefs, ipcRecent } from '../../ipc/runtime'
+import { useLayoutStore } from '@/store/layout'
+import { captureTabPin, getPinUnavailableReason, pinFile } from '@/contextMenu/tabs/actions'
+import { editorPinDrag } from '@/contextMenu/tabs/pinDrag'
+import { useIpcListener } from '../../ipc/contract'
+import { ipcFs, ipcRecent, WATCH_EVENT_CHANNEL } from '../../ipc/runtime'
 import { ChromeIcon } from '../icons/chromeIcons.js'
 
 const MAX_RECENT_ROWS = 10
+const STAT_CONCURRENCY = 4
 
-// Collapsed-state persistence keys (true = collapsed). Absent key means
-// expanded — the default for a fresh profile.
-const COLLAPSE_KEYS = Object.freeze({
-  recent: 'sideBarRecentCollapsed',
-  pinned: 'sideBarPinnedCollapsed'
+const props = defineProps({
+  activePane: { type: String, required: true }
 })
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const editorStore = useEditorStore()
 const pinnedStore = usePinnedStore()
-
+const { showTabBar } = storeToRefs(useLayoutStore())
 const { currentFile, tabs } = storeToRefs(editorStore)
+const dirtyTabs = computed(() => tabs.value.filter((tab) => tab.pathname && tab.isSaved === false))
 
-const openSections = ref({ recent: true, pinned: true })
-const recentRows = ref([])
-const pinnedMissing = ref(new Set())
-const dragFrom = ref(-1)
-
-// START_BLOCK_MISSING_DETECTION
-// Same convention as the C-46 welcome screen: ipcInvoke maps the backend
-// rejection to an IpcError whose cause.code is MT_FS_NOT_FOUND (message
-// serializes as "[object Object]"); the plain-message regex covers
-// non-structured rejections.
-const MISSING_CODE = 'MT_FS_NOT_FOUND'
-const MISSING_RE = /MT_FS_NOT_FOUND|No such file/i
-const isMissingPathError = (e) => {
-  if (e?.cause?.code === MISSING_CODE || e?.code === MISSING_CODE) return true
-  const msg = String(e?.cause?.message || e?.message || e || '')
-  return MISSING_RE.test(msg)
-}
-
-const statPaths = async (paths) => {
-  const results = await Promise.all(
-    paths.map((p) =>
-      ipcFs.stat(p).then(() => false).catch((e) => isMissingPathError(e))
-    )
-  )
-  const missing = new Set()
-  paths.forEach((p, i) => {
-    if (results[i]) missing.add(p)
-  })
-  return missing
-}
-// END_BLOCK_MISSING_DETECTION
+const recentPanel = ref(null)
+const pinnedPanel = ref(null)
+const pinCurrentButton = ref(null)
+let pinPress = null
+const recentGroups = ref([])
+const recentLoaded = ref(false)
+const recentReadFailed = ref(false)
+const recentFailure = ref(null)
+const recentMutationPending = ref(false)
+const foldedDays = ref(new Set())
+const pinMenuElement = ref(null)
+const pinMenu = ref(null)
+const dragFrom = ref(null)
+let pointerInRecent = false
+let pressed = null
+const windowActive = ref(true)
+let disposed = false
 
 // START_BLOCK_SECTION_STATE
-const toggleSection = (key) => {
-  const next = !openSections.value[key]
-  openSections.value = { ...openSections.value, [key]: next }
-  ipcPrefs.set(COLLAPSE_KEYS[key], next === false).catch(() => {})
+function rowNames(paths) {
+  const names = paths.map((path) => window.path.basename(path))
+  const observed = new Set()
+  const duplicates = new Set()
+  for (const name of names) {
+    if (observed.has(name)) duplicates.add(name)
+    observed.add(name)
+  }
+  return paths.map((path, i) => ({
+    path,
+    name: names[i],
+    parent: duplicates.has(names[i]) ? window.path.dirname(path) : ''
+  }))
 }
 
-const basenameOf = (p) => {
-  try {
-    return window.path.basename(p)
-  } catch {
-    return p
+function samePath(a, b) {
+  return a === b || window.fileUtils?.isSamePathSync?.(a, b)
+}
+
+function isCurrent(path) {
+  return Boolean(samePath(currentFile.value?.pathname, path))
+}
+
+function isDirty(path) {
+  return dirtyTabs.value.some((tab) => samePath(tab.pathname, path))
+}
+
+function openPath(path) {
+  if (isMissing(path)) return
+  if (pathStatuses.value.get(path) === 'unavailable') {
+    checkedStats.delete(path)
+    scheduleStats(pathsToStat.value)
+  }
+  const openedTab = tabs.value.find((tab) => samePath(tab.pathname, path))
+  if (openedTab) {
+    if (!isCurrent(path)) editorStore.UPDATE_CURRENT_FILE(openedTab)
+    return
+  }
+  window.electron.ipcRenderer.send('mt::open-file', path, {})
+}
+
+function availabilityDescription(path) {
+  const status = pathStatuses.value.get(path)
+  if (status === 'missing') return t('sideBar.panes.fileMissing')
+  if (status === 'unavailable') return t('sideBar.panes.fileUnavailable')
+  return ''
+}
+
+function rowDetail(row) {
+  return [row.parent, availabilityDescription(row.path)].filter(Boolean).join(' · ')
+}
+
+function rowDescription(row) {
+  return [row.fullDate, isDirty(row.path) && t('openDocuments.unsaved'), availabilityDescription(row.path)]
+    .filter(Boolean).join(' · ') || undefined
+}
+
+function rowTitle(row) {
+  return [row.path, rowDescription(row)].filter(Boolean).join('\n')
+}
+
+function getVisibleRows(panel) {
+  return [...panel.querySelectorAll('.section-file')].filter((row) => !row.closest('[hidden]'))
+}
+
+function captureRowFocus(panel) {
+  const active = document.activeElement
+  if (!panel?.contains(active)) return null
+  const row = active.closest('.section-file')
+  return {
+    active,
+    index: getVisibleRows(panel).indexOf(row),
+    path: row?.dataset.path,
+    control: [...active.classList].find((name) =>
+      ['section-open', 'section-remove', 'section-row-actions'].includes(name))
   }
 }
 
-const isCurrent = (path) => {
-  const current = currentFile.value?.pathname
-  if (!current) return false
-  if (window.fileUtils?.isSamePathSync) {
-    return !!window.fileUtils.isSamePathSync(current, path)
-  }
-  return current === path
+async function restoreRowFocus(panel, focus, selector) {
+  if (!focus) return
+  await nextTick()
+  if (!windowActive.value || !panel?.isConnected || props.activePane !== panel.dataset.section) return
+  if (document.activeElement !== document.body && document.activeElement !== focus.active) return
+  if (focus.active.isConnected && !focus.active.closest('[hidden]')) return
+  const rows = getVisibleRows(panel)
+  const surviving = rows.find((row) => row.dataset.path === focus.path)
+  const successor = rows[Math.min(focus.index, rows.length - 1)]
+  const target = (focus.control && surviving?.querySelector(`.${focus.control}`)) ??
+    successor?.querySelector(selector) ?? panel.querySelector('h2')
+  target?.focus()
 }
 // END_BLOCK_SECTION_STATE
 
-// START_BLOCK_OPEN_PATH
-// The existing open path (same as treeFile.vue): select the already-open
-// tab, otherwise ask main to open the file. Missing rows are inert.
-const openPath = (row) => {
-  if (!row || row.missing) return
-  const openedTab = tabs.value.find((f) =>
-    window.fileUtils?.isSamePathSync?.(f.pathname, row.path)
-  )
-  if (openedTab) {
-    if (currentFile.value.pathname !== openedTab.pathname) {
-      editorStore.UPDATE_CURRENT_FILE(openedTab)
-    }
-  } else {
-    window.electron.ipcRenderer.send('mt::open-file', row.path, {})
-  }
+// START_BLOCK_RECENT_DATES
+function localDay(date) {
+  return date.getFullYear() * 10000 + (date.getMonth() + 1) * 100 + date.getDate()
 }
-// END_BLOCK_OPEN_PATH
+
+function localDayLabel(date, today, yesterday, dateFormat) {
+  const day = localDay(date)
+  if (day === today) return t('sideBar.panes.today')
+  if (day === yesterday) return t('sideBar.panes.yesterday')
+  return dateFormat.format(date)
+}
+
+function datedEntries(list) {
+  const unique = new Map()
+  for (const entry of list) {
+    const { path, promotedAt } = entry ?? {}
+    if (typeof path !== 'string' || !path || unique.has(path)) continue
+    const date = Number.isFinite(promotedAt) ? new Date(promotedAt) : null
+    unique.set(path, Number.isFinite(date?.getTime()) ? date : null)
+    if (unique.size === MAX_RECENT_ROWS) break
+  }
+  return unique
+}
+
+function groupRecent(entries) {
+  const now = new Date()
+  const today = localDay(now)
+  now.setDate(now.getDate() - 1)
+  const yesterday = localDay(now)
+  const dateFormat = new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium' })
+  const timestamp = new Intl.DateTimeFormat(locale.value, { dateStyle: 'full', timeStyle: 'short' })
+  const timeFormat = new Intl.DateTimeFormat(locale.value, { timeStyle: 'short' })
+  const groups = new Map()
+  for (const row of rowNames([...entries.keys()])) {
+    const date = entries.get(row.path)
+    const day = date ? localDay(date) : 'unknown'
+    if (!groups.has(day)) {
+      const label = date ? localDayLabel(date, today, yesterday, dateFormat) : t('sideBar.panes.unknownDate')
+      groups.set(day, { day, label, rows: [] })
+    }
+    groups.get(day).rows.push({
+      ...row,
+      time: date ? timeFormat.format(date) : '',
+      dateTime: date?.toISOString(),
+      fullDate: date ? timestamp.format(date) : ''
+    })
+  }
+  return [...groups.values()].sort((a, b) => {
+    if (a.day === b.day) return 0
+    if (a.day === 'unknown') return 1
+    if (b.day === 'unknown') return -1
+    return b.day - a.day
+  })
+}
+
+let midnightTimer
+function scheduleNextDay() {
+  clearTimeout(midnightTimer)
+  if (props.activePane !== 'recent' || !windowActive.value) return
+  const now = new Date()
+  const nextDay = new Date(now)
+  nextDay.setHours(24, 0, 0, 0)
+  midnightTimer = setTimeout(() => {
+    refreshRecentDates()
+    scheduleNextDay()
+  }, nextDay.getTime() - now.getTime())
+}
+
+function toggleDay(day) {
+  if (foldedDays.value.has(day)) foldedDays.value.delete(day)
+  else foldedDays.value.add(day)
+}
+
+watch(locale, refreshRecentDates)
+// END_BLOCK_RECENT_DATES
 
 // START_BLOCK_RECENT_LIST
-const reloadRecent = async () => {
+let latestRecent = null
+let recentVersion = 0
+let settledVersion = -1
+let recentRead
+const rebuildOnEntry = ref(true)
+let recentView = 0
+let recentPresentationDirty = true
+
+function refreshRecentDates() {
+  recentPresentationDirty = true
+  applyRecent()
+}
+
+function canReadRecent() {
+  return !disposed && windowActive.value && props.activePane === 'recent'
+}
+
+function applyRecent() {
+  if (!canReadRecent() || !latestRecent || settledVersion !== recentVersion) return
+  if (!recentPresentationDirty) return
+  if (!rebuildOnEntry.value && (pointerInRecent || recentPanel.value?.contains(document.activeElement))) return
+  const focus = captureRowFocus(recentPanel.value)
+  const groups = groupRecent(latestRecent)
+  const present = new Set(groups.map(({ day }) => day))
+  foldedDays.value = new Set([...foldedDays.value].filter((day) => present.has(day)))
+  recentGroups.value = groups
+  recentLoaded.value = true
+  rebuildOnEntry.value = false
+  recentPresentationDirty = false
+  void restoreRowFocus(recentPanel.value, focus, '.section-open')
+}
+
+function refreshRecent() {
+  if (!canReadRecent() || settledVersion === recentVersion) return recentRead
+  if (recentRead) return recentRead
+
+  // Yield before reading so consecutive events share one request. An event
+  // during a read invalidates its result and schedules one replacement.
+  recentRead = Promise.resolve().then(async () => {
+    try {
+      await historySubscription
+      while (canReadRecent() && settledVersion !== recentVersion) {
+        const version = recentVersion
+        try {
+          const entries = datedEntries(await ipcRecent.listDated())
+          if (version !== recentVersion || !canReadRecent()) continue
+          latestRecent = entries
+          settledVersion = version
+          recentReadFailed.value = false
+          refreshRecentDates()
+        } catch {
+          if (version !== recentVersion || !canReadRecent()) continue
+          latestRecent = null
+          settledVersion = version
+          recentReadFailed.value = true
+        }
+      }
+    } finally {
+      recentRead = null
+    }
+  })
+  return recentRead
+}
+
+function invalidateRecent() {
+  recentVersion += 1
+  void refreshRecent()
+}
+
+function leaveRecent() {
+  pointerInRecent = false
+  applyRecent()
+}
+
+function releaseRecentFocus() {
+  queueMicrotask(applyRecent)
+}
+
+function captureRecentPointer(event, path, action) {
+  pressed = event.button === 0 && event.isPrimary !== false ? { path, action, view: recentView } : null
+}
+
+async function activateRecent(event, path, action) {
+  if (event.detail > 0 && (pressed?.path !== path || pressed.action !== action || pressed.view !== recentView)) {
+    pressed = null
+    return
+  }
+  pressed = null
+  const view = recentView
+  if (!canReadRecent() || recentMutationPending.value) return
+  // A native change notification may still be in transit from the other
+  // window. Validate against a read started after this activation.
+  invalidateRecent()
+  await refreshRecent()
+  if (view !== recentView || !canReadRecent() || settledVersion !== recentVersion || recentMutationPending.value) return
+  if (!latestRecent?.has(path)) {
+    if (!recentReadFailed.value && recentFailure.value?.path === path) recentFailure.value = null
+    return
+  }
+  if (action === 'open') openPath(path)
+  else await runRecentMutation(path)
+}
+
+async function runRecentMutation(path = null) {
+  if (!canReadRecent() || recentMutationPending.value) return
+  const view = recentView
+  const panel = recentPanel.value
+  const focus = captureRowFocus(panel)
+  recentMutationPending.value = true
+  recentFailure.value = null
   try {
-    const list = await editorStore.GET_RECENT_FILES()
-    const paths = (Array.isArray(list) ? list : []).filter(Boolean).slice(0, MAX_RECENT_ROWS)
-    const missing = await statPaths(paths)
-    recentRows.value = paths.map((p) => ({
-      path: p,
-      name: basenameOf(p),
-      missing: missing.has(p)
-    }))
+    if (path === null) await ipcRecent.clear()
+    else if ((await ipcRecent.remove(path)) === null) return
+    if (view === recentView && canReadRecent()) {
+      recentGroups.value = path === null ? [] : recentGroups.value
+        .map((group) => ({ ...group, rows: group.rows.filter((row) => row.path !== path) }))
+        .filter((group) => group.rows.length)
+      // The heading is the fallback when the clear button disappears.
+      void restoreRowFocus(panel, focus, '.section-open')
+    }
   } catch {
-    recentRows.value = []
+    recentFailure.value = { path }
+  } finally {
+    recentMutationPending.value = false
+    invalidateRecent()
   }
 }
 
-const removeRecent = async (row) => {
-  try {
-    await ipcRecent.remove(row.path)
-  } catch {
-    // keep going — the local row still drops; backend list retries never
+async function retryRecent(trigger) {
+  const restoreFocus = document.activeElement === trigger
+  if (recentFailure.value) {
+    const { path } = recentFailure.value
+    if (path === null) await runRecentMutation()
+    else await activateRecent({ detail: 0 }, path, 'remove')
+  } else {
+    invalidateRecent()
+    await refreshRecent()
   }
-  recentRows.value = recentRows.value.filter((r) => r.path !== row.path)
-}
-
-// C-67: header broom — empty the shared recent list (the home screen reads
-// the same list). The local rows drop even if the backend call fails.
-const clearRecent = async () => {
-  try {
-    await ipcRecent.clear()
-  } catch (e) {
-    console.warn('[SideBar][clearRecent][BLOCK_RECENT_CLEARED] persisted=false', e)
+  await nextTick()
+  if (restoreFocus && !trigger.isConnected && canReadRecent() && document.activeElement === document.body) {
+    recentPanel.value?.querySelector('h2')?.focus()
   }
-  recentRows.value = []
+  applyRecent()
 }
 // END_BLOCK_RECENT_LIST
 
-// START_BLOCK_PINNED_LIST
-const pinnedRows = computed(() =>
-  pinnedStore.pinnedFiles.map((p) => ({
-    path: p,
-    name: basenameOf(p),
-    missing: pinnedMissing.value.has(p)
-  }))
-)
+// START_BLOCK_MISSING_DETECTION
+const pathStatuses = ref(new Map())
+let runningStats = 0
+const queuedStats = new Map()
+const checkedStats = new Map()
+const pinnedRows = computed(() => rowNames(pinnedStore.pinnedFiles))
+const currentPinTarget = computed(() => {
+  const tab = currentFile.value
+  if (pinnedRows.value.length || !tab?.id || getPinUnavailableReason(tab.pathname)) return null
+  return tab
+})
 
-const statPinned = async () => {
-  pinnedMissing.value = await statPaths(pinnedStore.pinnedFiles)
+function capturePinCurrent() {
+  if (!currentPinTarget.value) return
+  pinPress = { capture: captureTabPin(currentPinTarget.value), valid: true }
 }
 
-const unpinRow = (row) => {
-  pinnedStore.UNPIN_FILE(row.path)
+function handlePinCurrentKeydown(event) {
+  if (!event.repeat && ['Enter', ' '].includes(event.key)) capturePinCurrent()
 }
 
-// Re-stat when the pinned list changes (pin/unpin from any context menu
-// or another window's broadcast) so missing markers stay honest.
+function pinCurrentFile() {
+  const target = currentPinTarget.value
+  const pressed = pinPress
+  pinPress = null
+  if (!target || (pressed && !pressed.valid)) return
+  return pinFile(pressed?.capture ?? captureTabPin(target), true)
+}
+
 watch(
-  () => pinnedStore.pinnedFiles,
+  () => [currentPinTarget.value?.id, currentPinTarget.value?.pathname],
   () => {
-    statPinned()
+    if (pinPress) pinPress.valid = false
   },
-  { deep: true }
+  { flush: 'sync' }
 )
 
-// Refresh the recent list when the editor opens/switches files — the
-// backend reorders mt_recent on every open.
-watch(
-  () => currentFile.value?.pathname,
-  () => {
-    reloadRecent()
+watch(currentPinTarget, async (target, former) => {
+  if (target || !former || document.activeElement !== pinCurrentButton.value) return
+  const previousPath = former.pathname
+  await nextTick()
+  const panel = pinnedPanel.value
+  if (currentPinTarget.value || !panel?.isConnected || !windowActive.value ||
+      props.activePane !== 'pinned' || document.activeElement !== document.body) return
+  const rows = getVisibleRows(panel)
+  const next = rows.find((row) => row.dataset.path === previousPath) ?? rows[0]
+  const focus = next?.querySelector('.section-open') ?? panel.querySelector('h2')
+  focus?.focus({ preventScroll: true })
+})
+
+const visiblePaths = computed(() => {
+  if (!windowActive.value) return new Set()
+  if (props.activePane === 'pinned') return new Set(pinnedStore.pinnedFiles)
+  if (props.activePane !== 'recent' || rebuildOnEntry.value) return new Set()
+  return new Set(recentGroups.value.flatMap((group) =>
+    foldedDays.value.has(group.day) ? [] : group.rows.map(({ path }) => path)
+  ))
+})
+
+const pathsToStat = computed(() => {
+  if (!windowActive.value) return visiblePaths.value
+  const paths = new Set(visiblePaths.value)
+  for (const { pathname } of tabs.value) {
+    if (pinnedStore.isKnownMissing(pathname)) paths.add(pathname)
   }
-)
+  return paths
+})
+
+function isMissing(path) {
+  return pathStatuses.value.get(path) === 'missing'
+}
+
+async function statPath(path) {
+  try {
+    const stat = await ipcFs.stat(path)
+    return stat?.isFile === false ? 'missing' : 'present'
+  } catch (error) {
+    const code = error?.cause?.code ?? error?.code
+    const message = error?.cause?.message ?? error?.message
+    return code === 'MT_FS_NOT_FOUND' || /MT_FS_NOT_FOUND|No such file/i.test(message)
+      ? 'missing'
+      : 'unavailable'
+  }
+}
+
+function pumpStats() {
+  while (!disposed && windowActive.value && runningStats < STAT_CONCURRENCY && queuedStats.size) {
+    const [path, job] = queuedStats.entries().next().value
+    queuedStats.delete(path)
+    if (!pathsToStat.value.has(path)) {
+      checkedStats.delete(path)
+      continue
+    }
+    runningStats += 1
+    const isCurrent = () => !disposed && checkedStats.get(path) === job && pathsToStat.value.has(path)
+    void pinnedStore.CHECK_PATH_AVAILABILITY(path, statPath, isCurrent).then((status) => {
+      if (status && checkedStats.get(path) === job && visiblePaths.value.has(path)) {
+        pathStatuses.value.set(path, status)
+      } else if ((!status || !pathsToStat.value.has(path)) && checkedStats.get(path) === job) {
+        checkedStats.delete(path)
+      }
+      runningStats -= 1
+      pumpStats()
+    })
+  }
+}
+
+function scheduleStats(paths) {
+  for (const [path] of queuedStats) {
+    if (paths.has(path)) continue
+    queuedStats.delete(path)
+    checkedStats.delete(path)
+  }
+  for (const path of paths) {
+    if (checkedStats.has(path)) continue
+    const job = {}
+    checkedStats.set(path, job)
+    queuedStats.set(path, job)
+  }
+  pumpStats()
+}
+
+function resetStats() {
+  queuedStats.clear()
+  checkedStats.clear()
+  pathStatuses.value.clear()
+}
+
+function onFileChanged({ kind, paths }) {
+  if (!Array.isArray(paths) || !['create', 'modify', 'remove', 'any'].includes(kind)) return
+  for (const path of paths) {
+    checkedStats.delete(path)
+    queuedStats.delete(path)
+    if (kind === 'remove') {
+      if (visiblePaths.value.has(path)) pathStatuses.value.set(path, 'missing')
+    } else if (pathStatuses.value.get(path) !== 'missing') {
+      pathStatuses.value.delete(path)
+    }
+    if (kind === 'remove' && (visiblePaths.value.has(path) || pinnedStore.isPinned(path) ||
+        pinnedStore.isKnownMissing(path) || tabs.value.some((tab) => tab.pathname === path))) {
+      pinnedStore.SET_PATH_AVAILABILITY(path, 'missing')
+    }
+  }
+  scheduleStats(pathsToStat.value)
+}
+
+watch(pathsToStat, scheduleStats)
+// END_BLOCK_MISSING_DETECTION
+
+// START_BLOCK_PINNED_LIST
+watch(() => pinnedStore.pinnedFiles.slice(), () => {
+  if (props.activePane !== 'pinned') return
+  const focus = captureRowFocus(pinnedPanel.value)
+  if (pinMenu.value && !pinnedStore.pinnedFiles.includes(pinMenu.value.path)) {
+    const focusWasInMenu = pinMenuElement.value?.contains(document.activeElement)
+    dismissPinMenu(focusWasInMenu)
+    const target = focusWasInMenu ? captureRowFocus(pinnedPanel.value) : focus
+    void restoreRowFocus(pinnedPanel.value, target, '.section-row-actions')
+    return
+  }
+  void restoreRowFocus(pinnedPanel.value, focus, '.section-row-actions')
+})
+
+async function togglePinMenu(path, trigger) {
+  if (pinMenu.value?.path === path) return dismissPinMenu(true)
+  const index = pinnedStore.pinnedFiles.indexOf(path)
+  if (index < 0) return
+  const rect = trigger.getBoundingClientRect()
+  pinMenu.value = {
+    path,
+    trigger,
+    before: pinnedStore.pinnedFiles[index - 1],
+    after: pinnedStore.pinnedFiles[index + 1],
+    style: { right: `${Math.max(4, window.innerWidth - rect.right)}px` }
+  }
+  await nextTick()
+  const menu = pinMenuElement.value
+  if (!menu) return
+  const height = menu.offsetHeight
+  menu.style.top = `${Math.max(4, rect.bottom + height < window.innerHeight ? rect.bottom : rect.top - height)}px`
+  menu.querySelector('button:not(:disabled)')?.focus({ preventScroll: true })
+}
+
+function dismissPinMenu(restoreFocus = false) {
+  const menu = pinMenu.value
+  pinMenu.value = null
+  if (restoreFocus) menu?.trigger.focus({ preventScroll: true })
+}
+
+function usePinMenu(action) {
+  const { path, [action]: destination } = pinMenu.value
+  dismissPinMenu(true)
+  if (action === 'unpin') return pinnedStore.UNPIN_FILE(path)
+  if (destination) return pinnedStore.MOVE_PINNED_BY_PATH({ path, destination, position: action })
+}
+
+function handlePinMenuKeys(event) {
+  if (event.key === 'Escape' || event.key === 'Tab') {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+    }
+    dismissPinMenu(true)
+    return
+  }
+  const buttons = [...event.currentTarget.querySelectorAll('button:not(:disabled)')]
+  const index = buttons.indexOf(document.activeElement)
+  const last = buttons.length - 1
+  const target = { ArrowUp: (index + last) % buttons.length, ArrowDown: (index + 1) % buttons.length, Home: 0, End: last }[event.key]
+  if (target === undefined) return
+  event.preventDefault()
+  buttons[target]?.focus()
+}
 // END_BLOCK_PINNED_LIST
 
 // START_BLOCK_DRAG_REORDER
-// Drag to reorder within Pinned only. The dragged index lives in a ref
-// (dataTransfer text is unreliable across engines); drop above/below the
-// midpoint is not needed — each row is a drop target that inserts at its
-// own index.
-const onDragStart = (index, event) => {
-  dragFrom.value = index
+function onDragStart(path, event) {
+  if (event.target.closest('.section-row-actions')) {
+    event.preventDefault()
+    return
+  }
+  clearGestures()
+  dismissPinMenu()
+  dragFrom.value = path
   if (event.dataTransfer) {
     event.dataTransfer.effectAllowed = 'move'
-    try {
-      event.dataTransfer.setData('text/plain', String(index))
-    } catch {
-      /* some engines restrict setData — the ref index is the source of truth */
-    }
+    event.dataTransfer.setData('text/plain', 'mark-pinned-row')
   }
 }
 
-const onDrop = (index) => {
-  const from = dragFrom.value
-  dragFrom.value = -1
-  if (from < 0 || from === index) return
-  pinnedStore.MOVE_PINNED({ from, to: index })
+function onDragOver(event) {
+  if (!dragFrom.value) return
+  event.preventDefault()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+}
+
+function onDrop(destination, event) {
+  const path = dragFrom.value
+  dragFrom.value = null
+  if (!path) return
+  event.preventDefault()
+  event.stopPropagation()
+  if (path === destination) return
+  const rect = event.currentTarget.getBoundingClientRect()
+  const position = event.clientY < rect.top + rect.height / 2 ? 'before' : 'after'
+  return pinnedStore.MOVE_PINNED_BY_PATH({ path, destination, position })
 }
 // END_BLOCK_DRAG_REORDER
 
-onMounted(async () => {
-  await pinnedStore.LOAD_PINNED_FILES()
-  const [recentCollapsed, pinnedCollapsed] = await Promise.all([
-    ipcPrefs.get(COLLAPSE_KEYS.recent).catch(() => null),
-    ipcPrefs.get(COLLAPSE_KEYS.pinned).catch(() => null)
-  ])
-  openSections.value = {
-    recent: recentCollapsed !== true,
-    pinned: pinnedCollapsed !== true
+// START_BLOCK_PANE_LIFECYCLE
+function clearGestures() {
+  if (pinPress) pinPress.valid = false
+  pressed = null
+  dragFrom.value = null
+}
+
+function onGlobalPointerDown(event) {
+  pinPress = null
+  pressed = null
+  const menu = pinMenu.value
+  if (menu && !menu.trigger.contains(event.target) && !pinMenuElement.value?.contains(event.target)) {
+    dismissPinMenu()
   }
-  await Promise.all([reloadRecent(), statPinned()])
+}
+
+function onWindowBlur() {
+  windowActive.value = false
+  clearGestures()
+  dismissPinMenu()
+  pointerInRecent = false
+  recentView += 1
+  clearTimeout(midnightTimer)
+  if (props.activePane === 'recent') rebuildOnEntry.value = true
+  recentVersion += 1
+}
+
+function onWindowFocus() {
+  windowActive.value = true
+  if (props.activePane === 'recent') {
+    invalidateRecent()
+    scheduleNextDay()
+  }
+  scheduleStats(pathsToStat.value)
+}
+
+watch(() => props.activePane, (pane) => {
+  clearGestures()
+  dismissPinMenu()
+  pointerInRecent = false
+  recentView += 1
+  resetStats()
+  recentVersion += 1
+  rebuildOnEntry.value = true
+  if (pane === 'recent') void refreshRecent()
+  scheduleNextDay()
+}, { immediate: true, flush: 'sync' })
+
+const windowListeners = [
+  ['blur', onWindowBlur],
+  ['focus', onWindowFocus],
+  ['pointerdown', onGlobalPointerDown, true],
+  ['pointercancel', clearGestures],
+  ['keydown', (event) => { if (event.key === 'Escape') clearGestures() }],
+  ['resize', () => dismissPinMenu(true)]
+]
+
+const ipcDisposers = []
+const historySubscription = subscribe('mt::recent::changed', invalidateRecent)
+void subscribe(WATCH_EVENT_CHANNEL, onFileChanged)
+
+async function subscribe(channel, handler) {
+  try {
+    const dispose = await useIpcListener(channel, handler, { manual: true })
+    if (disposed) dispose()
+    else ipcDisposers.push(dispose)
+    return true
+  } catch {
+    return false
+  }
+}
+
+onMounted(() => {
+  for (const args of windowListeners) window.addEventListener(...args)
 })
+
+onUnmounted(() => {
+  disposed = true
+  clearTimeout(midnightTimer)
+  resetStats()
+  for (const args of windowListeners) window.removeEventListener(...args)
+  for (const dispose of ipcDisposers) dispose()
+})
+// END_BLOCK_PANE_LIFECYCLE
 </script>
 
 <style scoped>
 .sidebar-sections {
-  flex-shrink: 0;
-  font-size: 14px;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  font-size: 13px;
   color: var(--sideBarColor);
 }
 
 .sidebar-section {
-  display: flex;
-  flex-direction: column;
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: 0 6px 6px;
 }
 
 .section-title {
-  height: 28px;
-  padding-right: 15px;
-  /* C-51 T-011: the disclosure chevron starts at the shared row inset —
-     not flush with the sidebar's left edge (user smoke 2026-10-16). */
-  padding-left: var(--sideBarRowInset, 12px);
   display: flex;
   align-items: center;
-  font-size: 13px;
-  color: var(--sideBarTextColor);
+  justify-content: space-between;
+  gap: 4px;
+  min-height: 34px;
+  padding-inline: 6px 2px;
   user-select: none;
 }
 
-.section-title > span {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.section-title h2 {
+  min-width: 0;
+  margin: 0;
+  font: inherit;
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
-/* C-67: header action (Recent › Clear), revealed on header hover like the
-   Opened files «Save all / Close all» icons. */
-.section-title > .section-action {
-  display: none;
-  align-items: center;
-  margin-left: 8px;
-  padding: 0;
+.section-empty,
+.section-message {
+  margin: 12px 6px;
+  line-height: 1.5;
+}
+
+.section-empty p,
+.section-message p {
+  margin: 4px 0;
+}
+
+.section-day + .section-day {
+  margin-top: 10px;
+}
+
+.sidebar-section button {
+  font: inherit;
+  color: inherit;
   border: 0;
   background: transparent;
-  color: var(--sideBarColor);
+  border-radius: 4px;
   cursor: pointer;
 }
-.section-title:hover > .section-action,
-.section-title > .section-action:focus-visible {
-  display: flex;
-}
-.section-title > .section-action:hover {
-  color: var(--highlightThemeColor);
+
+.sidebar-section button:focus-visible,
+.section-title h2:focus-visible {
+  outline: 2px solid var(--chromeAccent);
+  outline-offset: -2px;
 }
 
-.icon-arrow {
-  margin-right: 5px;
-  transition: all 0.25s ease-out;
-  transform: rotate(90deg);
-  color: var(--sideBarTextColor);
+.sidebar-section button:hover:not(:disabled):not(.section-open) {
+  background: var(--sideBarItemHoverBgColor);
 }
 
-.icon-arrow.fold {
-  transform: rotate(0);
+.sidebar-section button:disabled,
+.sidebar-section button[aria-disabled='true'] {
+  cursor: default;
 }
 
-.default-cursor {
-  cursor: pointer;
+.section-action,
+.section-remove,
+.section-row-actions {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  min-height: 24px;
+  padding: 0;
+}
+
+.section-action {
+  width: 28px;
+  min-height: 28px;
 }
 
 .section-file {
   display: flex;
-  position: relative;
   align-items: center;
-  height: 32px;
-  box-sizing: border-box;
-  padding-right: 10px;
-  /* C-51 T-013: the file-type icon is gone; names start on the shared
-     text grid (--sideBarRowInset + the folder icon slot) like the tree
-     file rows, aligning with folder names. */
-  padding-left: calc(var(--sideBarRowInset, 12px) + 20px);
-  /* C-51 T-013: one regular weight for every row in every section. */
+  min-height: 44px;
+  padding-inline: 4px 2px;
   font-weight: 400;
-  cursor: default;
-  user-select: none;
+  border-radius: 4px;
 }
 
 .section-file:hover {
   background: var(--sideBarItemHoverBgColor);
 }
 
-.section-file.current > .section-file-name {
-  /* C-51 T-013: the current file is marked by accent text only — the pill
-     lives in the tree; Recent/Pinned never bold a row (user smoke). */
-  color: var(--chromeAccent);
+.section-file.current {
+  background: var(--chromeAccentSoft);
+  box-shadow: inset 2px 0 var(--chromeAccent);
 }
 
-.section-file.missing {
-  opacity: 0.5;
+.section-file.missing .section-file-name {
+  text-decoration: line-through;
 }
 
-.section-file-name {
+.section-open {
   flex: 1;
   min-width: 0;
+  min-height: 32px;
+  padding: 4px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  text-align: start;
+}
+
+.section-file-detail {
+  display: block;
+  flex: 1;
+  min-width: 0;
+}
+
+.section-file-name,
+.section-subtitle {
+  display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.section-remove {
-  all: unset;
-  display: none;
-  cursor: pointer;
-  flex-shrink: 0;
-  width: 18px;
-  height: 18px;
-  margin-left: 6px;
-  border-radius: 4px;
-  color: var(--sideBarIconColor);
+.section-subtitle,
+.section-time {
+  font-size: 11px;
+}
+
+.section-pin-current {
+  display: flex;
   align-items: center;
-  justify-content: center;
+  gap: 6px;
+  min-height: 28px;
+  max-width: 100%;
+  text-align: start;
 }
 
-.section-remove svg {
-  pointer-events: none;
+.section-pin-current span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.section-file:hover > .section-remove {
-  display: inline-flex;
+.section-pin-current svg {
+  flex: none;
 }
 
-.section-remove:hover {
-  color: var(--highlightThemeColor);
-  background: var(--floatHoverColor, rgba(0, 0, 0, 0.06));
+.section-dirty {
+  flex: 0 0 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.section-time {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.section-day-toggle {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 2px 5px;
+  text-align: start;
+}
+
+.section-day-toggle[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+
+.section-grip {
+  flex: none;
+  cursor: grab;
+  padding-inline-start: 2px;
+}
+
+.section-row-actions span {
+  font-size: 17px;
+  line-height: 1;
+}
+
+.pin-drop-ready {
+  outline: 1px dashed var(--chromeAccent);
+  outline-offset: -2px;
+}
+
+.pin-drop-over {
+  outline: 2px solid var(--chromeAccent);
+}
+
+.section-pin-menu {
+  position: fixed;
+  z-index: 10;
+  display: grid;
+  width: max-content;
+  max-width: calc(100vw - 8px);
+  max-height: calc(100vh - 8px);
+  overflow: auto;
+  padding: 4px;
+  color: var(--floatFontColor);
+  background: var(--floatBgColor);
+  border: 1px solid var(--floatBorderColor);
+  border-radius: 6px;
+  box-shadow: 0 4px 12px var(--floatShadow);
+}
+
+.section-pin-menu button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 4px 8px;
+  text-align: start;
+}
+
+.section-pin-menu button:disabled {
+  opacity: 0.5;
+}
+
+.section-message button {
+  min-height: 24px;
+  text-decoration: underline;
 }
 </style>

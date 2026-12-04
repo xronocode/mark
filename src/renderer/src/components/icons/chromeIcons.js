@@ -1,5 +1,5 @@
 // FILE: src/renderer/src/components/icons/chromeIcons.js
-// VERSION: 2.6.0
+// VERSION: 2.7.0
 // START_MODULE_CONTRACT
 //   PURPOSE: One drawn chrome-icon set (16 px grid, 1.4 px stroke, round caps/joins) for every icon around the document — title bar, tabs, sidebar, find bar, dialogs, notifications, status bar (C-40 T-002, C-38 T-006 N4 d), the document-surface expand glyph (C-51 T-006) and the pinned-file row mark (C-51 T-011; redrawn as a filled pushpin silhouette in C-51 T-013 — the set's one fill-only glyph).
 //   SCOPE: Icon path descriptors drawn on the approved canvas grid plus the ChromeIcon render component and a string renderer (chromeIconMarkup) for non-Vue surfaces (the notification service template); no theming, no IPC. The expand descriptor is the canonical drawing — muya duplicates it inline (EXPAND_ICON_PATH) and a unit test pins the two identical.
@@ -20,7 +20,8 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
-//   LAST_CHANGE: v2.6.0 - 2026-10-27 C-TITLEBAR-MODE-CHIPS: six mode-*
+//   LAST_CHANGE: v2.7.0 - 2026-12-03 C-SIDEBAR-FILES-RECENTS: use the approved history and filled diagonal pin glyphs for the sidebar tablist.
+//   v2.6.0 - 2026-10-27 C-TITLEBAR-MODE-CHIPS: six mode-*
 //   descriptors join the set for the titlebar chips (standard page, two
 //   split panes, source angle brackets, diff plus/minus bars, typewriter
 //   fixed line with arrows, focus ring with centre dot) — same 0 0 16 16
@@ -206,6 +207,10 @@ export const CHROME_ICONS = Object.freeze({
     part('path', { d: 'M8.6 2.2v3.4H12' }, { cap: 'round', join: 'round' }),
     part('path', { d: 'M10.6 9.6h4.2M12.7 7.5v4.2' }, { cap: 'round' })
   ]),
+  documents: Object.freeze([
+    part('rect', { x: 4.8, y: 2.5, width: 8.8, height: 10.9, rx: 1.5 }),
+    part('path', { d: 'M2.3 4.6v8.1c0 1.3.6 2 1.9 2m2.9-9h4.2M7.1 8h4.2' }, { cap: 'round' })
+  ]),
   'file-markdown': Object.freeze([
     part('rect', { x: 2.4, y: 3, width: 11.2, height: 10, rx: 1.4 }),
     part('path', { d: 'M4.9 10.6V5.4l2 2.4 2-2.4v5.2' }, { cap: 'round', join: 'round' }),
@@ -349,6 +354,24 @@ export const CHROME_ICONS = Object.freeze({
   'mode-focus': Object.freeze([
     part('circle', { cx: 8, cy: 8, r: 6 }),
     part('circle', { cx: 8, cy: 8, r: 1.5 }, { fill: true })
+  ]),
+
+  // C-SIDEBAR-FILES-RECENTS: paths and pin rotation from the approved final mock.
+  history: Object.freeze([
+    part('path', { d: 'M2.1 7.2A5.8 5.8 0 1 1 3.3 12M2 3.9v3.5h3.4M8 4.5v3.8l2.5 1.4' }, { cap: 'round', join: 'round' })
+  ]),
+  'pin-solid': Object.freeze([
+    part('path', {
+      d: 'M5.7 1.5h4.6v1.9H9.2v3.9l1.7 1.5v1.1H5.1V8.8l1.7-1.5V3.4H5.7z',
+      transform: 'rotate(32 8 8)',
+      fill: 'currentColor',
+      'stroke-width': 1.35
+    }, { cap: 'round', join: 'round' }),
+    part('path', {
+      d: 'M8 10v4.7',
+      transform: 'rotate(32 8 8)',
+      'stroke-width': 1.35
+    }, { cap: 'round', join: 'round' })
   ]),
 
   // ── C-51 T-011/T-013: the pinned-file row mark (tree + Opened files) ──

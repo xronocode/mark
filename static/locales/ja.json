@@ -146,7 +146,16 @@
     "alignCenter": "中央揃え",
     "alignRight": "右揃え"
   },
+  "openDocuments": {
+    "empty": "開いている文書はありません",
+    "untitled": "無題の文書",
+    "unsaved": "未保存の変更",
+    "closeDocument": "{name} を閉じる",
+    "saveAll": "すべて保存",
+    "closeAll": "すべて閉じる"
+  },
   "titleBar": {
+    "applicationMenu": "アプリケーションメニュー",
     "popover": {
       "rename": "名称変更…",
       "words": "単語",
@@ -545,6 +554,7 @@
         "title": "ウィンドウとパネル",
         "titleBarStyle": "ウィンドウのタイトルバー",
         "titleBarStyleNative": "システム",
+        "showEditorTabs": "エディターのタブを表示",
         "statusBarHelp": "行数・単語数・文字数・読了時間をウィンドウの下部に表示します（「表示 › ステータスバー」でも切り替えられます）。",
         "titleBarStyleCustom": "カスタム",
         "statusBar": "ステータスバーを表示",
@@ -706,6 +716,7 @@
         "autoPairQuote": "引用符を自動で閉じる",
         "textDirection": "テキストの方向",
         "imagePreferRelativeDirectory": "画像をドキュメントの横に保存する",
+        "tabBarVisibility": "エディターのタブを表示",
         "statusBarVisibility": "ステータスバーを表示（行数・単語数・文字数・読了時間）",
         "language": "アプリの言語",
         "codeFontSize": "コードのテキストサイズ",
@@ -776,6 +787,9 @@
     "addToDictionary": "辞書に追加",
     "cut": "切り取り",
     "tabs": {
+      "pinUnavailableUntitled": "ファイルをピン留め（先に保存してください）",
+      "pinUnavailableFormat": "ファイルをピン留め（Markdown のみ）",
+      "pinUnavailableMissing": "ファイルをピン留め（ファイルが見つかりません）",
       "showInFolder": "フォルダで表示",
       "close": "閉じる",
       "rename": "名前を変更",
@@ -1037,6 +1051,7 @@
       "help": "ヘルプ"
     },
     "view": {
+      "openDocuments": "開いている文書",
       "focus": "フォーカスモード",
       "toggleSidebar": "サイドバーの切り替え",
       "reloadWindow": "ウィンドウを再読み込み",
@@ -1753,6 +1768,29 @@
     "heading4": "見出し4"
   },
   "sideBar": {
+    "panes": {
+      "label": "サイドバー",
+      "noPinned": "保存済みの Markdown タブをここにドラッグするか、タブメニューから「{action}」を選択してください。",
+      "noPinnedHidden": "保存済みの Markdown ファイルの情報を開き、「{action}」を選択します。",
+      "noPinnedTitle": "ピン留めされたファイルはありません",
+      "historyEmpty": "履歴は空です",
+      "historyEmptyHint": "開いたファイルや保存したファイルがここに表示されます。",
+      "historyDates": "日付はファイルが最後に履歴に追加されたか、先頭に移動したときのものです。",
+      "today": "今日",
+      "yesterday": "昨日",
+      "unknownDate": "日付不明",
+      "removeHistory": "履歴から削除 · {name}",
+      "rowActions": "操作 · {name}",
+      "moveUp": "上へ移動",
+      "moveDown": "下へ移動",
+      "fileMissing": "ファイルが見つかりません",
+      "historyReadFailed": "最近使ったファイルを読み込めませんでした。",
+      "historyWriteFailed": "最近使ったファイルを更新できませんでした。",
+      "retry": "再試行",
+      "fileUnavailable": "ファイルが利用できるか確認できませんでした。",
+      "pinDropCue": "ドロップしてピン留め",
+      "showRecentTab": "「最近使ったファイル」タブを表示"
+    },
     "tree": {
       "closeAll": "すべて閉じる",
       "openFolder": "フォルダを開く",
@@ -1790,8 +1828,11 @@
       "toc": "目次"
     },
     "pinned": {
+      "retryWrite": "再試行",
+      "dropAdded": "ファイルをピン留めしました",
+      "dropAlreadyPinned": "すでにピン留めされています",
       "writeFailedTitle": "ピンを保存できませんでした",
-      "writeFailedBody": "ピンリストを保存できませんでした — 変更はこのウィンドウ内に保持され、次のピン操作時に再試行されます。"
+      "writeFailedBody": "最後の変更は保存されませんでした。もう一度お試しください。"
     }
   },
   "rollback": {

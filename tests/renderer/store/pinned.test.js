@@ -1,183 +1,140 @@
 // FILE: tests/renderer/store/pinned.test.js
-// VERSION: 1.0.0
+// VERSION: 1.1.0
 // START_MODULE_CONTRACT
-//   PURPOSE: C-51 T-002 unit tests for store/pinned.js — pin/unpin/toggle, append order, drag reorder bounds, persistence through the ipcPrefs key, load sanitizing, and the SIDEBAR::pin-file + TABS::pin-file wiring.
-//   SCOPE: Pinia store actions over the mocked @tauri-apps/api/core invoke; project-store bus handler dispatch.
-//   DEPENDS: src/renderer/src/store/pinned.js, src/renderer/src/store/project.js, tests/renderer/setup.ts (invoke mock + window shims).
-//   LINKS: .grace/changes/archive/C-51 T-002; .grace/verification/runtime.xml V-M-011.
+//   PURPOSE: Verify the renderer's committed pin view and path-keyed intents.
+//   SCOPE: Hydration, legacy entry points, concurrent invalidation, and persistence failure with retry.
+//   DEPENDS: src/renderer/src/store/pinned.js, Pinia, Vitest, mocked renderer IPC.
+//   LINKS: .grace/changes/active/C-SIDEBAR-FILES-RECENTS T-020; .grace/verification/runtime.xml V-M-011.
 //   ROLE: TEST
 //   MAP_MODE: LOCALS
 // END_MODULE_CONTRACT
 //
 // START_MODULE_MAP
-//   prefsStore - in-test backing map for mt::prefs::get / mt::prefs::set.
-//   installPrefsInvoke - per-test invoke implementation over prefsStore.
+//   prefs - mocked preference read and pin intent boundary.
+//   deferred - controlled IPC reply for invalidation ordering tests.
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
-//   LAST_CHANGE: v1.0.0 - 2026-10-16 C-51 T-002: initial tests.
+//   LAST_CHANGE: v1.1.0 - 2026-12-03 C-SIDEBAR-FILES-RECENTS: verify intent and authoritative reconciliation.
 // END_CHANGE_SUMMARY
 
 import { setupTestPinia } from '../pinia'
-import { invoke } from '@tauri-apps/api/core'
 import { usePinnedStore, PINNED_FILES_KEY } from '@/store/pinned'
+import notice from '@/services/notification'
 
-vi.mock('@/bus', () => ({
-  default: { on: vi.fn(), off: vi.fn(), emit: vi.fn() }
-}))
+const prefs = vi.hoisted(() => ({ get: vi.fn(), mutatePin: vi.fn() }))
+vi.mock('@/ipc/runtime', () => ({ ipcPrefs: prefs }))
+vi.mock('@/i18n', () => ({ t: (key) => key }))
+vi.mock('@/services/notification', () => ({ default: { notify: vi.fn() } }))
 
-vi.mock('@/services/notification', () => ({
-  default: { notify: vi.fn() }
-}))
-
-// Backing map so persistence round-trips like the real prefs store.
-const prefsStore = new Map()
-
-const installPrefsInvoke = () => {
-  prefsStore.clear()
-  // ipcInvoke translates 'mt::prefs::*' to 'mt_prefs_*' before invoke.
-  invoke.mockImplementation(async (cmd, args) => {
-    if (cmd === 'mt_prefs_get') {
-      return prefsStore.has(args?.key) ? prefsStore.get(args?.key) : null
-    }
-    if (cmd === 'mt_prefs_set') {
-      prefsStore.set(args?.key, args?.value)
-      return null
-    }
-    return undefined
-  })
+const deferred = () => {
+  let resolve
+  const promise = new Promise((done) => { resolve = done })
+  return { promise, resolve }
 }
 
-describe('store/pinned.js (C-51 T-002)', () => {
+describe('pinned store', () => {
   beforeEach(() => {
-    installPrefsInvoke()
     setupTestPinia()
+    prefs.get.mockReset()
+    prefs.mutatePin.mockReset()
+    prefs.get.mockResolvedValue([])
+    notice.notify.mockClear()
   })
 
-  it('pins a file, appends further pins in order and persists each write', async () => {
-    const pinned = usePinnedStore()
-    expect(await pinned.PIN_FILE('/tmp/a.md')).toBe(true)
-    expect(await pinned.PIN_FILE('/tmp/b.md')).toBe(true)
-    // duplicate pin is a no-op
-    expect(await pinned.PIN_FILE('/tmp/a.md')).toBe(false)
+  it('hydrates exact paths in committed order and sanitizes corrupt entries', async () => {
+    const store = usePinnedStore()
+    prefs.get.mockResolvedValue(['/tmp/a.md', 42, '', '/tmp/b.md', '/tmp/a.md'])
 
-    expect(pinned.pinnedFiles).toEqual(['/tmp/a.md', '/tmp/b.md'])
-    expect(prefsStore.get(PINNED_FILES_KEY)).toEqual(['/tmp/a.md', '/tmp/b.md'])
-    expect(pinned.isPinned('/tmp/a.md')).toBe(true)
-    expect(pinned.isPinned('/tmp/zz.md')).toBe(false)
+    expect(await store.LOAD_PINNED_FILES()).toEqual(['/tmp/a.md', '/tmp/b.md'])
+    expect(prefs.get).toHaveBeenCalledWith(PINNED_FILES_KEY)
+    expect(store.isPinned('/tmp/a.md')).toBe(true)
+    expect(store.isPinned('/tmp/A.md')).toBe(false)
+    expect(prefs.mutatePin).not.toHaveBeenCalled()
   })
 
-  it('unpins and toggles', async () => {
-    const pinned = usePinnedStore()
-    await pinned.PIN_FILE('/tmp/a.md')
-    await pinned.PIN_FILE('/tmp/b.md')
+  it('sends a desired state to the backend and reads after success or no-op', async () => {
+    const store = usePinnedStore()
+    prefs.mutatePin.mockResolvedValueOnce(true).mockResolvedValueOnce(false).mockResolvedValue(true)
+    prefs.get.mockResolvedValueOnce(['/tmp/a.md']).mockResolvedValueOnce(['/tmp/a.md', '/tmp/b.md'])
 
-    expect(await pinned.UNPIN_FILE('/tmp/a.md')).toBe(true)
-    expect(pinned.pinnedFiles).toEqual(['/tmp/b.md'])
-    expect(await pinned.UNPIN_FILE('/tmp/a.md')).toBe(false)
-
-    // toggle flips both ways
-    expect(await pinned.TOGGLE_PIN('/tmp/c.md')).toBe(true)
-    expect(await pinned.TOGGLE_PIN('/tmp/c.md')).toBe(false)
-    expect(pinned.pinnedFiles).toEqual(['/tmp/b.md'])
+    expect(await store.PIN_FILE('/tmp/a.md')).toBe(true)
+    expect(await store.PIN_FILE('/tmp/a.md')).toBe(false)
+    expect(store.pinnedFiles).toEqual(['/tmp/a.md', '/tmp/b.md'])
+    expect(await store.TOGGLE_PIN('/tmp/a.md')).toBe(false)
+    expect(prefs.mutatePin.mock.calls).toEqual([
+      [{ kind: 'set', path: '/tmp/a.md', pinned: true }],
+      [{ kind: 'set', path: '/tmp/a.md', pinned: true }],
+      [{ kind: 'set', path: '/tmp/a.md', pinned: false }]
+    ])
   })
 
-  it('reorders by drag move and persists the new order', async () => {
-    const pinned = usePinnedStore()
-    await pinned.PIN_FILE('/tmp/1.md')
-    await pinned.PIN_FILE('/tmp/2.md')
-    await pinned.PIN_FILE('/tmp/3.md')
+  it('captures a move by pathname and refreshes after a vanished destination', async () => {
+    const store = usePinnedStore()
+    store.pinnedFiles = ['/tmp/a.md', '/tmp/b.md']
+    prefs.mutatePin.mockResolvedValue(false)
+    prefs.get.mockResolvedValue(['/tmp/a.md', '/tmp/c.md'])
 
-    // drag the first row onto the last position
-    expect(await pinned.MOVE_PINNED({ from: 0, to: 2 })).toBe(true)
-    expect(pinned.pinnedFiles).toEqual(['/tmp/2.md', '/tmp/3.md', '/tmp/1.md'])
-    expect(prefsStore.get(PINNED_FILES_KEY)).toEqual(['/tmp/2.md', '/tmp/3.md', '/tmp/1.md'])
-
-    // out-of-range / same-position drops are no-ops
-    expect(await pinned.MOVE_PINNED({ from: 0, to: 5 })).toBe(false)
-    expect(await pinned.MOVE_PINNED({ from: 1, to: 1 })).toBe(false)
-    expect(pinned.pinnedFiles).toEqual(['/tmp/2.md', '/tmp/3.md', '/tmp/1.md'])
-  })
-
-  it('loads the persisted list and sanitizes corrupt entries', async () => {
-    prefsStore.set(PINNED_FILES_KEY, ['/tmp/a.md', 42, '', '/tmp/b.md', '/tmp/a.md'])
-    const pinned = usePinnedStore()
-    expect(await pinned.LOAD_PINNED_FILES()).toEqual(['/tmp/a.md', '/tmp/b.md'])
-    expect(pinned.pinnedFiles).toEqual(['/tmp/a.md', '/tmp/b.md'])
-  })
-
-  it('keeps state when the prefs backend is degraded', async () => {
-    invoke.mockImplementation(async (cmd) => {
-      if (cmd === 'mt_prefs_get') throw new Error('degraded')
-      if (cmd === 'mt_prefs_set') throw new Error('degraded')
-      return undefined
+    expect(await store.MOVE_PINNED({ from: 0, to: 1 })).toBe(false)
+    expect(prefs.mutatePin).toHaveBeenCalledWith({
+      kind: 'move', path: '/tmp/a.md', destination: '/tmp/b.md', position: 'after'
     })
-    const pinned = usePinnedStore()
-    await expect(pinned.LOAD_PINNED_FILES()).resolves.toEqual([])
-    // in-memory pin still works; persistence failure does not throw
-    await expect(pinned.PIN_FILE('/tmp/x.md')).resolves.toBe(true)
-    expect(pinned.pinnedFiles).toEqual(['/tmp/x.md'])
+    expect(store.pinnedFiles).toEqual(['/tmp/a.md', '/tmp/c.md'])
+    expect(await store.MOVE_PINNED({ from: 0, to: 3 })).toBe(false)
+    expect(prefs.mutatePin).toHaveBeenCalledTimes(1)
   })
 
-  // Guard audit fe f-019: the in-memory pin kept on a persistence refusal
-  // (the degraded-backend contract above) must not look saved — the store
-  // surfaces exactly one localized warning so the row's pin mark never
-  // masquerades as a persisted change.
-  it('a persistence refusal surfaces a localized warning (guard audit fe f-019)', async () => {
-    invoke.mockImplementation(async (cmd) => {
-      if (cmd === 'mt_prefs_set') throw new Error('degraded')
-      return undefined
-    })
-    const { default: notify } = await import('@/services/notification')
-    const pinned = usePinnedStore()
-    await pinned.PIN_FILE('/tmp/x.md')
-    expect(pinned.pinnedFiles).toEqual(['/tmp/x.md'])
-    expect(notify.notify).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'warning', source: 'pinned' })
-    )
+  it('discards an invalidated read and coalesces pending invalidations', async () => {
+    const store = usePinnedStore()
+    const stale = deferred()
+    prefs.get.mockReturnValueOnce(stale.promise).mockResolvedValue(['/tmp/latest.md'])
+    const initial = store.LOAD_PINNED_FILES()
+    store.LOAD_PINNED_FILES()
+    const refreshed = store.LOAD_PINNED_FILES()
+    stale.resolve(['/tmp/stale.md'])
+
+    expect(await initial).toEqual(['/tmp/latest.md'])
+    expect(await refreshed).toEqual(['/tmp/latest.md'])
+    expect(prefs.get).toHaveBeenCalledTimes(2)
   })
 
-  it('SIDEBAR::pin-file toggles the project store active item (tree context menu path)', async () => {
-    const bus = (await import('@/bus')).default
-    const { useProjectStore } = await import('@/store/project')
-    const projectStore = useProjectStore()
-    const pinned = usePinnedStore()
-    projectStore.LISTEN_FOR_SIDEBAR_CONTEXT_MENU()
+  it('preserves committed state on failure and retries the same intent against new state', async () => {
+    const store = usePinnedStore()
+    prefs.mutatePin.mockRejectedValueOnce(new Error('persistence failed')).mockResolvedValue(true)
+    prefs.get
+      .mockResolvedValueOnce(['/tmp/independent.md'])
+      .mockResolvedValueOnce(['/tmp/independent.md', '/tmp/a.md'])
 
-    const handler = bus.on.mock.calls.find((c) => c[0] === 'SIDEBAR::pin-file')[1]
-    projectStore.activeItem = { pathname: '/tmp/tree-file.md', isFile: true }
-    handler()
-    await new Promise((r) => setTimeout(r, 0))
-    expect(pinned.pinnedFiles).toEqual(['/tmp/tree-file.md'])
-
-    // second invocation unpins (toggle)
-    handler()
-    await new Promise((r) => setTimeout(r, 0))
-    expect(pinned.pinnedFiles).toEqual([])
+    expect(await store.PIN_FILE('/tmp/a.md')).toBe(false)
+    expect(store.pinnedFiles).toEqual(['/tmp/independent.md'])
+    expect(store.pinWriteFailed).toBe(true)
+    expect(notice.notify).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'warning',
+      source: 'pinned',
+      title: 'sideBar.pinned.writeFailedTitle',
+      actions: [expect.objectContaining({ label: 'sideBar.pinned.retryWrite' })]
+    }))
+    expect(await store.RETRY_PIN_MUTATION()).toBe(true)
+    expect(store.pinnedFiles).toEqual(['/tmp/independent.md', '/tmp/a.md'])
+    expect(store.pinWriteFailed).toBe(false)
+    expect(prefs.mutatePin.mock.calls[0]).toEqual(prefs.mutatePin.mock.calls[1])
   })
 
-  it('TABS::pin-file toggles the tab pathname (tab context menu path)', async () => {
-    const bus = (await import('@/bus')).default
-    const { HANDLERS } = await import('@/contextMenu/tabs/menuItems')
-    const pinned = usePinnedStore()
+  it('does not retry an older intent after a newer local mutation', async () => {
+    const store = usePinnedStore()
+    prefs.mutatePin.mockRejectedValueOnce(new Error('persistence failed')).mockResolvedValue(true)
+    await store.PIN_FILE('/tmp/a.md')
+    const retry = notice.notify.mock.calls[0][0].actions[0].handler
 
-    // contextMenu/tabs/actions.pinFile emits TABS::pin-file; tabs.vue's
-    // handler resolves the tab id → pathname → TOGGLE_PIN. Simulate the
-    // registered handler with the same lookup it performs.
-    const tabs = [{ id: 't1', pathname: '/tmp/tab-file.md' }, { id: 't2' }]
-    bus.on.mockImplementation(() => {})
-    HANDLERS.pinFile('t1')
-    expect(bus.emit).toHaveBeenCalledWith('TABS::pin-file', 't1')
+    await store.UNPIN_FILE('/tmp/a.md')
+    await retry()
+    expect(prefs.mutatePin).toHaveBeenCalledTimes(2)
+  })
 
-    const onPinFile = (tabId) => {
-      const tab = tabs.find((f) => f.id === tabId)
-      if (!tab || !tab.pathname) return
-      pinned.TOGGLE_PIN(tab.pathname)
-    }
-    onPinFile('t2') // untitled tab → no-op
-    expect(pinned.pinnedFiles).toEqual([])
-    onPinFile('t1')
-    await new Promise((r) => setTimeout(r, 0))
-    expect(pinned.pinnedFiles).toEqual(['/tmp/tab-file.md'])
+  it('retains the last committed view if the preference read fails', async () => {
+    const store = usePinnedStore()
+    store.pinnedFiles = ['/tmp/a.md']
+    prefs.get.mockRejectedValueOnce(new Error('degraded'))
+    expect(await store.LOAD_PINNED_FILES()).toEqual(['/tmp/a.md'])
   })
 })

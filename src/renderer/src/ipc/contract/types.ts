@@ -11,6 +11,9 @@
 // START_MODULE_MAP
 //   IpcErrorCode - stable error constants and corresponding value union.
 //   IpcError - tagged runtime transport error.
+//   PinIntent - path-keyed pin edit.
+//   DatedRecent - path with optional promotion time.
+//   RecentRemoval - undo receipt for one history generation.
 //   CommandName - sanctioned command-name union.
 //   FsStat - filesystem metadata shape.
 //   SearchOptions - search request options.
@@ -55,6 +58,19 @@ export class IpcError extends Error {
   }
 }
 
+export type PinIntent =
+  | { kind: 'set'; path: string; pinned: boolean }
+  | { kind: 'move'; path: string; destination: string; position: 'before' | 'after' }
+
+export interface DatedRecent {
+  path: string
+  promotedAt: number | null
+}
+export interface RecentRemoval extends DatedRecent {
+  index: number
+  epoch: number
+}
+
 /**
  * Command name set. Each entry pairs with a Rust `#[tauri::command]`
  * handler in src-tauri/src/m013b/. The `::` separator is namespace-only;
@@ -93,6 +109,10 @@ export type CommandName =
   | 'mt::recent::clear'
   | 'mt::recent::remove'
   | 'mt::recent::insert'
+  | 'mt::prefs::mutate_pin'
+  | 'mt::recent::list_dated'
+  | 'mt::recent::remove_with_receipt'
+  | 'mt::recent::restore'
   | 'mt::shortcut::register'
   | 'mt::shortcut::unregister'
   | 'mt::shortcut::list'
@@ -100,6 +120,7 @@ export type CommandName =
   | 'mt::spell::set_enabled'
   | 'mt::spell::set_lang'
   | 'mt::menu::taxonomy'
+  | 'mt::menu::set_open_documents_label'
   | 'mt::pandoc::status'
   | 'mt::pandoc::export'
   | 'mt::updater::check'
@@ -277,6 +298,22 @@ export interface CommandMap {
     args: { path: string; index: number }
     result: void
   }
+  'mt::prefs::mutate_pin': {
+    args: { intent: PinIntent }
+    result: boolean
+  }
+  'mt::recent::list_dated': {
+    args: Record<string, never>
+    result: DatedRecent[]
+  }
+  'mt::recent::remove_with_receipt': {
+    args: { path: string }
+    result: RecentRemoval | null
+  }
+  'mt::recent::restore': {
+    args: { receipt: RecentRemoval }
+    result: boolean
+  }
   'mt::shortcut::register': {
     args: { command: string; accelerator: string }
     result: void
@@ -299,6 +336,10 @@ export interface CommandMap {
   }
   'mt::spell::set_lang': {
     args: { lang: string }
+    result: void
+  }
+  'mt::menu::set_open_documents_label': {
+    args: { label: string }
     result: void
   }
   'mt::menu::taxonomy': {

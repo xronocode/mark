@@ -13,9 +13,12 @@ import {
 import notice from '../services/notification'
 import { documentOwner, captureDocumentSnapshot, inspectDocumentComposition } from '../util/documentSnapshot'
 import { createDocumentOperations } from '../util/documentOperations'
+import { resolveTabBarPreference } from '../util/editorTabVisibility'
+import { findCloseSuccessor, moveTabWithinGroup, projectEditorTabs } from '../util/editorTabOrder'
 import { recomputeDocumentSaved, applyDocumentFormat, captureFormatChoice, captureRestoredFormat, captureSessionFormats, captureDocumentFormat, serializedSavedText, captureSavedCheckpoint } from '../util/documentFormat'
 import { ipcDocumentSave } from '../ipc/runtime/documentSave'
 import { useRecentlyClosedStore } from './recentlyClosed'
+import { usePinnedStore } from './pinned'
 import {
   FileEncodingCommand,
   LineEndingCommand,
@@ -250,6 +253,10 @@ export const useEditorStore = defineStore('editor', {
     // the live autosaved preference afterwards.
     coldStartSession: null
   }),
+
+  getters: {
+    displayedTabs: (state) => projectEditorTabs(state.tabs, usePinnedStore().isPinned)
+  },
 
   actions: {
     updateTabIdToIndex() {
@@ -567,6 +574,7 @@ export const useEditorStore = defineStore('editor', {
               return tab ? this._flushFilePositionForTab(tab) : null
             })),
           onSaved: (tab, current) => {
+            usePinnedStore().SET_PATH_AVAILABILITY(tab.pathname, 'present')
             if (tab.id === this.currentFile.id) window.DIRNAME = window.path.dirname(tab.pathname)
             if (current) bus.emit('file-saved', {id:tab.id,pathname:tab.pathname})
             void ipcRecent.add(tab.pathname).catch(() => {})
@@ -1280,7 +1288,7 @@ export const useEditorStore = defineStore('editor', {
       layoutStore.SET_LAYOUT({
         rightColumn: 'files',
         showSideBar: !!sideBarVisibility,
-        showTabBar: !!tabBarVisibility
+        showTabBar: preferencesStore.SEED_TAB_BAR_VISIBILITY?.(tabBarVisibility, true) ?? resolveTabBarPreference(tabBarVisibility)
       })
       layoutStore.DISPATCH_LAYOUT_MENU_ITEMS()
       // C-40 T-005: preferences hydrated in app.vue onMounted (before
@@ -1351,7 +1359,9 @@ export const useEditorStore = defineStore('editor', {
       // Remove inactive owners first so a dying batch never renders an intermediate owner.
       const tabs=owners.map(owner=>this.tabs.find(t=>t.id===owner.id && t.documentToken===owner.documentToken)).filter(Boolean)
       tabs.sort((a,b)=>Number(a.id===this.currentFile.id)-Number(b.id===this.currentFile.id))
-      tabs.forEach(tab=>this.FORCE_CLOSE_TAB(tab))
+      const displayed = this.displayedTabs
+      const removed = new Set(tabs.map(({ id }) => id))
+      for (const tab of tabs) this.FORCE_CLOSE_TAB(tab, displayed, removed)
     },
 
     /**
@@ -1396,7 +1406,7 @@ export const useEditorStore = defineStore('editor', {
       })
     },
 
-    FORCE_CLOSE_TAB(file) {
+    FORCE_CLOSE_TAB(file, displayed = this.displayedTabs, removed = new Set([file.id])) {
       const { tabs, currentFile } = this
       const index = tabs.findIndex((t) => t.id === file.id)
       if (index > -1) {
@@ -1416,7 +1426,7 @@ export const useEditorStore = defineStore('editor', {
           useRecentlyClosedStore().RECORD_CLOSE({
             pathname: file.pathname,
             filename: file.filename,
-            stripIndex: index,
+            stripIndex: displayed.findIndex(({ id }) => id === file.id),
             wasActive: file.id === currentFile.id,
             root,
             closedAt: Date.now(),
@@ -1452,7 +1462,7 @@ export const useEditorStore = defineStore('editor', {
       this.updateTabIdToIndex() // Update before sending it out to prevent stale mappings.
 
       if (file.id === currentFile.id) {
-        const fileState = this.tabs[index] || this.tabs[index - 1] || this.tabs[0] || {}
+        const fileState = findCloseSuccessor(displayed, file.id, removed) || {}
         this.currentFile = fileState
         if (typeof fileState.markdown === 'string') {
           const { id, markdown, cursor, history, pathname, scrollTop, blocks, muyaIndexCursor, contentReloaded } =
@@ -1564,31 +1574,24 @@ export const useEditorStore = defineStore('editor', {
       }
     },
 
-    EXCHANGE_TABS_BY_ID(tabIDs) {
-      const { fromId, toId } = tabIDs
-      const { tabs } = this
-      const moveItem = (arr, from, to) => {
-        if (from === to) return true
-        const len = arr.length
-        const item = arr.splice(from, 1)
-        if (item.length === 0) return false
-
-        arr.splice(to, 0, item[0])
-        return arr.length === len
-      }
-
-      const fromIndex = tabs.findIndex((t) => t.id === fromId)
-      if (fromIndex === -1) return
-
+    EXCHANGE_TABS_BY_ID({ fromId, toId, position = 'before' }) {
+      const isPinned = usePinnedStore().isPinned
       if (!toId) {
-        moveItem(tabs, fromIndex, tabs.length - 1)
-      } else {
-        const toIndex = tabs.findIndex((t) => t.id === toId)
-        if (toIndex === -1) return
-        const realToIndex = fromIndex < toIndex ? toIndex - 1 : toIndex
-        moveItem(tabs, fromIndex, realToIndex)
+        const source = this.tabs.find(({ id }) => id === fromId)
+        if (!source) return false
+        const lastInGroup = this.tabs.findLast((tab) => isPinned(tab.pathname) === isPinned(source.pathname))
+        toId = lastInGroup.id
+        position = 'after'
       }
+      const reordered = moveTabWithinGroup(this.tabs, isPinned, {
+        sourceId: fromId,
+        destinationId: toId,
+        position
+      })
+      if (reordered === this.tabs) return false
+      this.tabs = reordered
       this.updateTabIdToIndex()
+      return true
     },
 
     RENAME_FILE(file) {
@@ -1636,7 +1639,7 @@ export const useEditorStore = defineStore('editor', {
 
     // Direction is a boolean where false is left and true right.
     CYCLE_TABS(direction) {
-      const { tabs, currentFile } = this
+      const { displayedTabs: tabs, currentFile } = this
       if (tabs.length <= 1) {
         return
       }
@@ -1721,7 +1724,6 @@ export const useEditorStore = defineStore('editor', {
       let fileState
       try { fileState = getBlankFileState(this.tabs, defaultEncoding, endOfLine, markdownString) }
       catch (error) { this._notifyFormatError(error.message); return false }
-      this.SHOW_TAB_VIEW(false)
 
       if (selected) {
         const { id, markdown } = fileState
@@ -1770,7 +1772,6 @@ export const useEditorStore = defineStore('editor', {
       this.PATCH_LIVE_DOCUMENT({ sessionId, sessionEpoch, revision: 1, markdown })
       // A resync updates its tab without stealing focus from another document.
       if (!previous?.active || previous.tabId !== tab.id) {
-        this.SHOW_TAB_VIEW(false)
         this.UPDATE_CURRENT_FILE(tab)
       }
       return tab.id
@@ -1837,14 +1838,12 @@ export const useEditorStore = defineStore('editor', {
         if (typeof guideMarkdown !== 'string' || !guideMarkdown) {
           guideMarkdown = await loadGuideMarkdown(i18n.global.locale?.value || 'en')
         }
-        this.SHOW_TAB_VIEW(false)
 
         const preferencesStore = usePreferencesStore()
         const { defaultEncoding, endOfLine } = preferencesStore
         let fileState
         try { fileState = getBlankFileState(this.tabs, defaultEncoding, endOfLine, guideMarkdown) }
         catch (error) { this._notifyFormatError(error.message); return false }
-        this.SHOW_TAB_VIEW(false)
         fileState.filename = i18n.global.t('guide.tabTitle')
         fileState.isGuide = true
 
@@ -1915,6 +1914,7 @@ export const useEditorStore = defineStore('editor', {
       this._opensInFlight = (this._opensInFlight || 0) + 1
       try {
         const { pathname, markdown } = markdownDocument
+        if (pathname) usePinnedStore().SET_PATH_AVAILABILITY(pathname, 'present')
 
         // START_BLOCK_POSITION_RESTORE
         // C-FILE-POSITION-MEMORY (spec D-4): every disk-open funnel — manual
@@ -1954,19 +1954,13 @@ export const useEditorStore = defineStore('editor', {
           return
         }
 
-        let keepTabBarState = false
         if (currentFile) {
           const { isSaved, pathname, isGuide } = currentFile
           // Never auto-close the guide: an agent opening a file while the
           // user reads "Connect your agent" must not make it vanish.
           if (isSaved && !pathname && !isGuide) {
-            keepTabBarState = true
             this.FORCE_CLOSE_TAB(currentFile)
           }
-        }
-
-        if (!keepTabBarState) {
-          this.SHOW_TAB_VIEW(false)
         }
 
         const { isMixedLineEndings } = markdownDocument
@@ -2034,15 +2028,6 @@ export const useEditorStore = defineStore('editor', {
         }
       } finally {
         this._opensInFlight = Math.max(0, (this._opensInFlight || 0) - 1)
-      }
-    },
-
-    SHOW_TAB_VIEW(always) {
-      const { tabs } = this
-      const layoutStore = useLayoutStore()
-      if (always || tabs.length === 1) {
-        layoutStore.SET_LAYOUT({ showTabBar: true })
-        layoutStore.DISPATCH_LAYOUT_MENU_ITEMS()
       }
     },
 
@@ -2614,6 +2599,7 @@ export const useEditorStore = defineStore('editor', {
         (tab.contentRevision || 0) !== reloadRevision
       switch (type) {
         case 'unlink':
+          usePinnedStore().SET_PATH_AVAILABILITY(pathname, 'missing')
           clearTimeout(autoSaveTimers.get(id))
           autoSaveTimers.delete(id)
           conflictActionTokens.delete(pathname)
@@ -2628,6 +2614,9 @@ export const useEditorStore = defineStore('editor', {
           break
         case 'add':
         case 'change': {
+          // Tree additions already passed stat. A raw modify can be a
+          // rename-source event and must not clear known missing status.
+          if (type === 'add') usePinnedStore().SET_PATH_AVAILABILITY(pathname, 'present')
           // C-STABILIZE-DIRTY-RELOAD: preferences and read-only/watch
           // flags select clean-tab reload behavior; none authorizes losing
           // unsaved edits. Dirty tabs use the existing explicit conflict choice.
@@ -2942,19 +2931,21 @@ export const useEditorStore = defineStore('editor', {
 // START_MODULE_CONTRACT
 //   PURPOSE: Pinia state and actions for open documents, persistence, autosave, and filesystem reloads.
 //   SCOPE: Session-incarnation-owned live tabs with one closure volume (C-SURFACE-OWNERSHIP): FORCE_CLOSE_TAB and _commitDocumentWindow deactivate a matching active binding eagerly through the one _deactivateLiveDocument path, CLOSE_LIVE_DOCUMENT deactivates the binding only and the streamed tab remains as a requiresExplicitSave document, and the lazy PATCH heal stays as defense-in-depth; complete text/format checkpoints, composition-first format actions, immutable correlated saves and explicit-retry autosave guard; current export appearance/page snapshots and pre-Save Word options with independent native print geometry; transient Find visibility and selection-prefill ownership; tab lifecycle, content revisions, save outcomes, watcher coordination with dirty-buffer protection across async reloads, per-tab diff baselines (recording only — resolution lives in diffView.vue), the FIX-009 cold-start session offer, and the FORCE_CLOSE_TAB record hook into the recently-closed history.
-//   DEPENDS: ipc runtime, Pinia, editor/project/preferences/recentlyClosed stores, renderer bus, store/diffSnapshots, util/externalReload, documentFormat/documentSnapshot/documentOperations, util/exportPageDefaults, util/exportSettingsNavigation.
+//   DEPENDS: ipc runtime, Pinia, editor/project/preferences/recentlyClosed/pinned stores, renderer bus, store/diffSnapshots, util/externalReload, documentFormat/documentSnapshot/documentOperations, util/exportPageDefaults, util/exportSettingsNavigation, util/editorTabVisibility, util/editorTabOrder.
 //   LINKS: .grace/graph/features.xml M-032; .grace/verification/features.xml V-M-032; .grace/graph/runtime.xml M-011 and M-052; .grace/changes/archive/C-EXTERNAL-RELOAD-OPERATION (one reload admission owner); .grace/changes/archive/C-FIX-016-AUTOSAVE-DISABLE-RACE; .grace/changes/archive/C-68 (opened baseline), .grace/changes/archive/C-43 (pre-reload ring); .grace/changes/archive/C-61 (PDF export + print); components/editorWithTabs/unsavedCloseDialog.js (FIX-011 CLOSE_UNSAVED_TAB confirm); .grace/changes/archive/C-FIX-009-SESSION-COLD-START and C-FIX-009-RECENTLY-CLOSED; util/pageWidthStore.js (C-PAGE-WIDTH-TABLES — RENAME/RENAME_IF_NEEDED also move the file's pageWidths entry); .grace/changes/archive/C-RENDER-REVIEW-FIXES (honest async notification actions).
 //   ROLE: RUNTIME
 //   MAP_MODE: EXPORTS
 // END_MODULE_CONTRACT
 //
 // START_MODULE_MAP
-//   useEditorStore - Pinia store: complete text/format state and guarded actions, transient Find visibility, tabs, content revisions, save/autosave, external reload admission delegated to util/externalReload (thin adapters), immutable EXPORT_DOCUMENT snapshots and captured Word options, PRINT_DOCUMENT and REMEMBER_EXPORT_OPTIONS; RENAME/RENAME_IF_NEEDED move stored table layouts, file positions and page widths to the new path.
+//   useEditorStore - Pinia store: canonical tab order, projected pinned-first navigation, complete text/format state and guarded actions, transient Find visibility, tabs, content revisions, save/autosave, external reload admission delegated to util/externalReload (thin adapters), immutable EXPORT_DOCUMENT snapshots and captured Word options, PRINT_DOCUMENT and REMEMBER_EXPORT_OPTIONS; RENAME/RENAME_IF_NEEDED move stored table layouts, file positions and page widths to the new path.
 //   __resetBootPhase - test hook that re-arms the boot-phase guard.
 //   getRememberedExportAppearance - Fresh guarded appearance view with defensive header/footer copies; retains reported same-realm failed writes.
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-SIDEBAR-FILES-RECENTS: keep pin availability missing after an unverified modify event.
+//   - 2026-12-03 C-SIDEBAR-FILES-RECENTS T-050: share open, save and watcher availability with pin eligibility without extra filesystem checks.
 //   - 2026-12-02 C-RELOAD-SAVED-CHECKPOINT: use the shared saved-checkpoint predicate for watcher probes.
 //   - 2026-12-01 FIX-024 (C-FIX-024-SAVE-ECHO-SUPPRESSION): dirty
 //     add/change events classify disk text against the saved serialization.

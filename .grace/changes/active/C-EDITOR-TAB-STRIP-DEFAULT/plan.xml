@@ -1,0 +1,196 @@
+<GraceChangePlan graceVersion="4.0" status="approved">
+  <C-EDITOR-TAB-STRIP-DEFAULT>
+    <IntentSummary>Implement the reviewed default-on document strip over the recorded sidebar candidate. Start with isolated executable policies and integrate visibility, direct pin actions and group-owned navigation and gestures before multi-platform acceptance. The owner authorized starting execution after three clean independent spec and test matrix reviews.</IntentSummary>
+    <BaselineAssertions>
+      <MustExist>
+        <Value>M-001</Value>
+      </MustExist>
+      <MustExist>
+        <Value>M-005</Value>
+      </MustExist>
+      <MustExist>
+        <Value>M-009</Value>
+      </MustExist>
+      <MustExist>
+        <Value>M-011</Value>
+      </MustExist>
+      <MustExist>
+        <Value>M-013-A</Value>
+      </MustExist>
+      <MustExist>
+        <Value>M-055</Value>
+      </MustExist>
+      <MustExist>
+        <Value>M-057</Value>
+      </MustExist>
+    </BaselineAssertions>
+    <TargetAssertions>
+      <MustVerify>
+        <Module>M-001</Module>
+      </MustVerify>
+      <MustVerify>
+        <Module>M-005</Module>
+      </MustVerify>
+      <MustVerify>
+        <Module>M-009</Module>
+      </MustVerify>
+      <MustVerify>
+        <Module>M-011</Module>
+      </MustVerify>
+      <MustVerify>
+        <Module>M-013-A</Module>
+      </MustVerify>
+      <MustVerify>
+        <Module>M-055</Module>
+      </MustVerify>
+      <MustVerify>
+        <Module>M-057</Module>
+      </MustVerify>
+      <MustPassCommand>
+        <Command>node node_modules/vitest/vitest.mjs run tests/renderer/util/editor-tab-visibility.test.js tests/renderer/util/editor-tab-order.test.js --coverage.enabled --coverage.include=src/renderer/src/util/editorTabVisibility.js --coverage.include=src/renderer/src/util/editorTabOrder.js --coverage.thresholds.perFile --coverage.thresholds.statements=100 --coverage.thresholds.lines=100 --coverage.thresholds.functions=100 --coverage.thresholds.branches=100</Command>
+      </MustPassCommand>
+      <MustPassCommand>
+        <Command>node node_modules/vitest/vitest.mjs run tests/renderer/store/preferences-write-truth.test.js tests/renderer/store/editor-boot-phase.test.js tests/renderer/components/tabs-scroll.test.js tests/renderer/components/sideBar/openDocuments.test.js</Command>
+      </MustPassCommand>
+      <MustPassCommand>
+        <Command>cargo test --manifest-path src-tauri/Cargo.toml m005_prefs</Command>
+      </MustPassCommand>
+      <MustPassCommand>
+        <Command>npm run typecheck:ipc</Command>
+      </MustPassCommand>
+      <MustPassCommand>
+        <Command>npm run build</Command>
+      </MustPassCommand>
+      <MustPassCommand>
+        <Command>node node_modules/@playwright/test/cli.js test tests/e2e/editor-tab-strip.spec.ts tests/e2e/recently-closed.spec.ts tests/e2e/compact-windows-fit.spec.ts --project=chromium --project=webkit-tab-strip</Command>
+      </MustPassCommand>
+    </TargetAssertions>
+    <DurableScope>
+      <GraphAnchors>
+        <M-001 />
+        <M-005 />
+        <M-009 />
+        <M-011 />
+        <M-013-A />
+        <M-055 />
+        <M-057 />
+      </GraphAnchors>
+      <VerificationAnchors>
+        <V-M-001 />
+        <V-M-005 />
+        <V-M-009 />
+        <V-M-011 />
+        <V-M-013-A />
+        <V-M-055 />
+        <V-M-057 />
+      </VerificationAnchors>
+    </DurableScope>
+    <ObservedWriteScope>
+      <File>src/renderer/src/util/editorTabVisibility.js</File>
+      <File>src/renderer/src/util/editorTabOrder.js</File>
+      <File>src/renderer/src/pages/app.vue</File>
+      <File>src/renderer/src/store/layout.js</File>
+      <File>src/renderer/src/store/editor.js</File>
+      <File>src/renderer/src/store/project.js</File>
+      <File>src/renderer/src/store/recentlyClosed.js</File>
+      <File>src/renderer/src/store/preferences.js</File>
+      <File>src/renderer/src/_shims/preferences/schema.json</File>
+      <File>src/renderer/src/commands/index.js</File>
+      <File>src/renderer/src/util/menuChecks.js</File>
+      <File>src/renderer/src/bootstrap-ipc.js</File>
+      <File>src/renderer/src/prefComponents/tabs/appearance/index.vue</File>
+      <File>src/renderer/src/util/documentOperations.js</File>
+      <File>src/renderer/src/contextMenu/tabs/pinDrag.js</File>
+      <File>src-tauri/src/m_v1_compat.rs</File>
+      <File>src-tauri/src/m005_prefs.rs</File>
+      <File>src-tauri/src/m009_menu.rs</File>
+      <File>src-tauri/src/main.rs</File>
+      <File>test/fixtures/ipc-channels/tauri.v2.json</File>
+      <File>tests/e2e/fixtures/tauri-shim.ts</File>
+      <File>tests/e2e/editor-tab-strip.spec.ts</File>
+      <File>tests/e2e/recently-closed.spec.ts</File>
+      <File>tests/e2e/compact-windows-fit.spec.ts</File>
+      <File>playwright.config.ts</File>
+      <File>tests/renderer/util/editor-tab-visibility.test.js</File>
+      <File>tests/renderer/util/editor-tab-order.test.js</File>
+      <File>.grace/graph/runtime.xml</File>
+      <File>.grace/verification/runtime.xml</File>
+      <Glob>src/renderer/src/components/editorWithTabs/*.vue</Glob>
+      <Glob>src/renderer/src/components/sideBar/*.vue</Glob>
+      <Glob>src/renderer/src/components/titleBar/*.vue</Glob>
+      <Glob>src/renderer/src/contextMenu/tabs/*.js</Glob>
+      <Glob>src/renderer/src/ipc/runtime/*.ts</Glob>
+      <Glob>static/locales/*.json</Glob>
+      <Glob>tests/renderer/store/*.test.js</Glob>
+      <Glob>tests/renderer/components/*.test.js</Glob>
+      <Glob>tests/renderer/contextMenu/*.test.js</Glob>
+      <Glob>tests/renderer/ipc/*.test.ts</Glob>
+      <Glob>tests/renderer/components/sideBar/*.test.js</Glob>
+    </ObservedWriteScope>
+    <ImplementationPlan>
+      <T-010>
+        <Title>Establish executable visibility and order policies</Title>
+        <DependsOn />
+        <AcceptanceCriteria>
+          <Criterion>Record the inherited source fingerprint and baseline checks. Cover canonical preference resolution, undecided startup, document eligibility, stable group projection, same-group reorder and displayed close successor. Measure all four metrics per policy module.</Criterion>
+        </AcceptanceCriteria>
+        <Verification>
+          <Command>node node_modules/vitest/vitest.mjs run tests/renderer/util/editor-tab-visibility.test.js tests/renderer/util/editor-tab-order.test.js --coverage.enabled --coverage.include=src/renderer/src/util/editorTabVisibility.js --coverage.include=src/renderer/src/util/editorTabOrder.js --coverage.thresholds.perFile --coverage.thresholds.statements=100 --coverage.thresholds.lines=100 --coverage.thresholds.functions=100 --coverage.thresholds.branches=100</Command>
+        </Verification>
+      </T-010>
+      <T-020>
+        <Title>Integrate canonical visibility and native preference convergence</Title>
+        <DependsOn>T-010</DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>Use one persisted boolean across bootstrap, Settings and View. Never convert legacy layout echoes into preference writes. Keep startup fail-closed until resolved and keep the saved choice after failed writes. Establish a backend commit order and discard stale snapshots.</Criterion>
+          <Criterion>Exercise welcome, both stored choices, all open/restore routes and focused or auxiliary window routing. Preserve existing reading mode and sidebar behavior.</Criterion>
+        </AcceptanceCriteria>
+        <Verification>
+          <Command>node node_modules/vitest/vitest.mjs run tests/renderer/store/preferences-write-truth.test.js tests/renderer/store/editor-boot-phase.test.js tests/renderer/components/tabs-scroll.test.js tests/renderer/components/sideBar/openDocuments.test.js</Command>
+          <Command>cargo test --manifest-path src-tauri/Cargo.toml m005_prefs</Command>
+          <Command>npm run typecheck:ipc</Command>
+        </Verification>
+      </T-020>
+      <T-030>
+        <Title>Expose discoverable pin and New tab actions</Title>
+        <DependsOn>T-020</DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>Use existing keyboard-reachable new-document route and deliver captured pin actions through the title disclosure, tabs, Open documents and empty Pinned. Preserve localized copy, menu/commit focus and popup ownership in narrow windows. Latch stale capture and obsolete title replies.</Criterion>
+        </AcceptanceCriteria>
+        <Verification>
+          <Command>node node_modules/vitest/vitest.mjs run tests/renderer/store/preferences-write-truth.test.js tests/renderer/store/editor-boot-phase.test.js tests/renderer/components/tabs-scroll.test.js tests/renderer/components/sideBar/openDocuments.test.js</Command>
+          <Command>npm run build</Command>
+        </Verification>
+      </T-030>
+      <T-040>
+        <Title>Integrate pinned projection, navigation, recovery and gestures</Title>
+        <DependsOn>T-010, T-030</DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>Keep one canonical editor order and use the same stable projection for strip, Open documents, navigation and close successor. Preserve the pre-removal projection for recovery, keep exact path membership authoritative and preserve live keyed DOM.</Criterion>
+          <Criterion>Use one terminal drag outcome with live capture, same-group autoscroll, preserved focus and no hover writes. Preserve recently closed behavior, save preflight semantics, intrinsic fit and the existing sidebar gestures.</Criterion>
+        </AcceptanceCriteria>
+        <Verification>
+          <Command>node node_modules/vitest/vitest.mjs run tests/renderer/util/editor-tab-visibility.test.js tests/renderer/util/editor-tab-order.test.js --coverage.enabled --coverage.include=src/renderer/src/util/editorTabVisibility.js --coverage.include=src/renderer/src/util/editorTabOrder.js --coverage.thresholds.perFile --coverage.thresholds.statements=100 --coverage.thresholds.lines=100 --coverage.thresholds.functions=100 --coverage.thresholds.branches=100</Command>
+          <Command>node node_modules/vitest/vitest.mjs run tests/renderer/store/preferences-write-truth.test.js tests/renderer/store/editor-boot-phase.test.js tests/renderer/components/tabs-scroll.test.js tests/renderer/components/sideBar/openDocuments.test.js</Command>
+          <Command>node node_modules/@playwright/test/cli.js test tests/e2e/editor-tab-strip.spec.ts tests/e2e/recently-closed.spec.ts tests/e2e/compact-windows-fit.spec.ts --project=chromium --project=webkit-tab-strip</Command>
+        </Verification>
+      </T-040>
+      <T-050>
+        <Title>Prove coverage and exact-candidate acceptance</Title>
+        <DependsOn>T-040</DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>Execute every matrix row on an exact source candidate. Attach renderer and Rust changed-code attribution, Chromium and WebKit screenshots and instruments, and real macOS and Windows plus supported Linux artifacts. Keep failed or pending evidence explicit and block final application until covered.</Criterion>
+          <Criterion>Refresh current-state graph and verification for modules touched. Capture final assertions and existing sidebar regressions without weakening gates.</Criterion>
+        </AcceptanceCriteria>
+        <Verification>
+          <Command>node node_modules/vitest/vitest.mjs run tests/renderer/util/editor-tab-visibility.test.js tests/renderer/util/editor-tab-order.test.js --coverage.enabled --coverage.include=src/renderer/src/util/editorTabVisibility.js --coverage.include=src/renderer/src/util/editorTabOrder.js --coverage.thresholds.perFile --coverage.thresholds.statements=100 --coverage.thresholds.lines=100 --coverage.thresholds.functions=100 --coverage.thresholds.branches=100</Command>
+          <Command>node node_modules/vitest/vitest.mjs run tests/renderer/store/preferences-write-truth.test.js tests/renderer/store/editor-boot-phase.test.js tests/renderer/components/tabs-scroll.test.js tests/renderer/components/sideBar/openDocuments.test.js</Command>
+          <Command>cargo test --manifest-path src-tauri/Cargo.toml m005_prefs</Command>
+          <Command>npm run typecheck:ipc</Command>
+          <Command>npm run build</Command>
+          <Command>node node_modules/@playwright/test/cli.js test tests/e2e/editor-tab-strip.spec.ts tests/e2e/recently-closed.spec.ts tests/e2e/compact-windows-fit.spec.ts --project=chromium --project=webkit-tab-strip</Command>
+        </Verification>
+      </T-050>
+    </ImplementationPlan>
+  </C-EDITOR-TAB-STRIP-DEFAULT>
+</GraceChangePlan>

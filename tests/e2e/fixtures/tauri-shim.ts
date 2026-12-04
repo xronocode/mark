@@ -36,6 +36,8 @@ export async function installTauriShim(page: Page): Promise<void> {
     // Per-spec override map; defaults below cover boot.
     if (!(window as any).__mockInvoke) (window as any).__mockInvoke = {}
 
+    let pinnedFiles: string[] = []
+    let pinWrites: Promise<boolean> = Promise.resolve(false)
     // Default fake handler table — return-on-call. Tests override via
     // window.__mockInvoke[cmd] = () => ...
     const defaults: Record<string, (args: any) => any> = {
@@ -72,6 +74,40 @@ export async function installTauriShim(page: Page): Promise<void> {
       },
       // backend prefs/keybindings — used at boot by install-window-globals
       // and bootstrap-ipc.
+      // Honor per-spec prefs storage while exercising the new pin-intent contract.
+      mt_prefs_get: ({ key }) => key === 'pinnedFiles' ? pinnedFiles : null,
+      mt_prefs_mutate_pin: ({ intent }) => {
+        const mutate = async () => {
+          const w = window as any
+          const overrides = w.__mockInvoke
+          const stored = await (overrides.mt_prefs_get || defaults.mt_prefs_get)({ key: 'pinnedFiles' })
+          const before: string[] = Array.isArray(stored) ? stored : []
+          const paths = [...before]
+          const index = paths.indexOf(intent.path)
+          if (intent.kind === 'set') {
+            if (intent.pinned && index === -1) paths.push(intent.path)
+            if (!intent.pinned && index !== -1) paths.splice(index, 1)
+          } else if (index !== -1 && intent.path !== intent.destination && paths.includes(intent.destination)) {
+            const [path] = paths.splice(index, 1)
+            const destination = paths.indexOf(intent.destination)
+            paths.splice(destination + Number(intent.position === 'after'), 0, path)
+          }
+          if (paths.length === before.length && paths.every((path, index) => path === before[index])) return false
+          if (overrides.mt_prefs_set) await overrides.mt_prefs_set({ key: 'pinnedFiles', value: paths })
+          else pinnedFiles = paths
+          w.__emitFakeEvent('mt::pins::changed', null)
+          return true
+        }
+        const request = pinWrites.then(mutate, mutate)
+        pinWrites = request
+        return request
+      },
+      mt_recent_list_dated: async () => {
+        const list = (window as any).__mockInvoke.mt_recent_list
+        const paths: string[] = list ? await list({}) : []
+        return (paths || []).map(path => ({ path, promotedAt: null }))
+      },
+      mt_menu_set_open_documents_label: () => null,
       mt_prefs_get_all: () => ({
         theme: 'paper',
         autoSave: false,
