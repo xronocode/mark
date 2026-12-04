@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createDocumentOperations } from '@/util/documentOperations'
+import { setActivePinia } from 'pinia'
+import { setupTestPinia } from '../pinia'
 
 function saveFixture() {
   const source = '/workspace/original.md'
@@ -67,5 +69,71 @@ describe('Save As document ownership', () => {
     ])
     expect(tab.pathname).toBe(source)
     expect(tab.nativeOpenTicket).toBe('previous-ticket')
+  })
+})
+
+describe('App Quit preparation', () => {
+  it('unlocks an approved window on the matching rollback and preserves its draft', async () => {
+    setActivePinia(setupTestPinia())
+    const { useEditorStore } = await import('@/store/editor')
+    const { invoke } = await import('@tauri-apps/api/core')
+    const editor = useEditorStore()
+    const snapshot = {
+      tabs: ['/workspace/file.md'], active: '/workspace/file.md', folders: [],
+      formats: [{ pathname: '/workspace/file.md', dirty: true }]
+    }
+    editor.tabs = [
+      { id: 'a', pathname: snapshot.active, markdown: '# dirty draft', locked: false },
+      { id: 'b', pathname: '', markdown: '# locked draft', locked: true }
+    ]
+    editor._sessionSnapshot = vi.fn(() => snapshot)
+    editor.REQUEST_DOCUMENT_OPERATION = vi.fn(async request => {
+      await request.commit([], { decision: 'discard' })
+      return { status: 'completed' }
+    })
+    vi.mocked(invoke).mockResolvedValueOnce(true)
+
+    await editor.PREPARE_APP_QUIT('owned-request')
+    expect(invoke).toHaveBeenCalledWith('mt_respond_editor_quit', {
+      request: 'owned-request', snapshot: { ...snapshot, formats: [] }
+    })
+    expect(editor.documentWindowClosing).toBe(true)
+    expect(editor.tabs.map(tab => tab.locked)).toEqual([true, true])
+    editor.CANCEL_APP_QUIT('stale-request')
+    expect(editor.documentWindowClosing).toBe(true)
+    editor.CANCEL_APP_QUIT('owned-request')
+    expect(editor.documentWindowClosing).toBe(false)
+    expect(editor.tabs.map(tab => tab.locked)).toEqual([false, true])
+    expect(editor.tabs.map(tab => tab.markdown)).toEqual(['# dirty draft', '# locked draft'])
+  })
+
+  it('ignores a Save choice from a dialog cancelled by the native Quit coordinator', async () => {
+    const { tab, deps } = saveFixture()
+    let stillCurrent = true
+    deps.confirm = vi.fn(async () => {
+      stillCurrent = false
+      return 'save'
+    })
+    const operations = createDocumentOperations(deps)
+    const commit = vi.fn()
+    const outcome = await operations.run({ kind: 'quit', isCurrent: () => stillCurrent, commit })
+    expect(outcome.status).toBe('cancelled')
+    expect(deps.writeSnapshot).not.toHaveBeenCalled()
+    expect(commit).not.toHaveBeenCalled()
+    expect(tab.isSaved).toBe(false)
+  })
+
+  it('keeps a discarded draft intact while sending an approval for the overall Quit', async () => {
+    const { tab, deps } = saveFixture()
+    tab.markdown = '# keep draft until the final app commit'
+    deps.confirm = vi.fn(async () => 'discard')
+    const operations = createDocumentOperations(deps)
+    const commit = vi.fn()
+    const outcome = await operations.run({ kind: 'quit', isCurrent: () => true, commit })
+    expect(outcome.status).toBe('completed')
+    expect(deps.writeSnapshot).not.toHaveBeenCalled()
+    expect(commit).toHaveBeenCalledTimes(1)
+    expect(tab.markdown).toBe('# keep draft until the final app commit')
+    expect(tab.isSaved).toBe(false)
   })
 })

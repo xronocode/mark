@@ -360,6 +360,18 @@ fn submit_external_open(
     excluded: Option<&m001_editor_windows::EditorTarget>,
 ) {
     use tauri::Manager;
+    let quit = app.state::<m001_save_close::AppQuit>();
+    let request = if quit.is_active() {
+        let access = m047_bookmarks::ensure_access(&request.path);
+        if m_v1_compat::build_open_new_tab_payload(access.as_str(), request.preview).is_err() {
+            safe_eprintln!("[main][{origin}][BLOCK_EXTERNAL_OPEN_REFUSED_DURING_QUIT]");
+            return;
+        }
+        let Some(request) = quit.defer_external_open(request) else { return; };
+        request
+    } else {
+        request
+    };
     let windows = app.state::<m001_editor_windows::EditorWindows>();
     let target = windows.launch_target(excluded);
     let path = request.path.clone();
@@ -376,6 +388,12 @@ fn submit_external_open(
     match (direct, target) {
         (Some(request), Some(target)) => deliver_launch_open(app, &target, &request, origin),
         _ => safe_eprintln!("[main][{origin}][BLOCK_QUEUED path={path}]"),
+    }
+}
+
+pub(crate) fn deliver_deferred_launches(app: &tauri::AppHandle, requests: Vec<LaunchOpen>) {
+    for request in requests {
+        submit_external_open(app, request, "quit_cancelled", None);
     }
 }
 
@@ -904,6 +922,7 @@ fn main() {
         .manage(PendingOpens::default())
         .manage(m001_editor_windows::EditorWindows::default())
         .manage(m001_editor_sessions::EditorSessions::default())
+        .manage(m001_save_close::AppQuit::default())
         .manage(m045_ext::ExtRegistry::new())
         // C-38 T-007: Mica outcome state for mt_window_effects_state /
         // mt_window_set_mica_theme (false everywhere Mica is not live).
@@ -1022,6 +1041,7 @@ fn main() {
             m001_save_close::mt_response_file_save_as,
             m001_save_close::mt_close_window,
             m001_save_close::mt_cancel_window_close,
+            m001_save_close::mt_respond_editor_quit,
             m001_save_close::mt_save_and_close_tabs,
             m001_save_close::mt_close_window_confirm,
             // M-021 (B4-pre-alpha-add): macOS .md default-handler
@@ -1053,15 +1073,12 @@ fn main() {
                 }
                 api.prevent_exit();
                 safe_eprintln!("[m001][lifecycle][BLOCK_EXIT_INTERCEPTED]");
-                let windows = tauri::Manager::state::<m001_editor_windows::EditorWindows>(app);
-                if let Some(win) = windows.attention_target()
-                    .and_then(|target| tauri::Manager::get_webview_window(app, target.label()))
-                {
-                    m001_save_close::request_window_close(&win);
-                } else {
-                    state.quit_approved.store(true, std::sync::atomic::Ordering::SeqCst);
-                    app.exit(0);
-                }
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Err(error) = m001_save_close::run_application_quit(app).await {
+                        safe_eprintln!("[m001][lifecycle][BLOCK_QUIT_FAILED reason={error}]");
+                    }
+                });
                 return;
             }
 
