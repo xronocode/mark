@@ -2397,6 +2397,7 @@
       </Commands>
       <Scenarios>
         <Scenario>C-SIDEBAR-FILES-RECENTS T-050: sidebar and document-tab menus resolve built-in glyphs from opt-in public IDs and finite pin or lock state. Roles, separators and legacy text-only callers use their existing native paths.</Scenario>
+        <Scenario>C-SIDEBAR-FILES-RECENTS T-050: an opted-in native glyph keeps its dimensions and alpha mask in light and dark mode, and switches foreground contrast with the theme.</Scenario>
         <scenario-metadata-t002-vm009>T-002: palette and native/bus format paths retain canonical text and dirty state; Unicode BOM variants are explicit, unavailable choices explain refusal, mixed source has no implied LF selection, and composition blocks before delay/palette/dispatch.</scenario-metadata-t002-vm009>
         <Scenario>
           scenario-1: All 128 menu items have explicit command-id and dispatch
@@ -3582,6 +3583,7 @@
         <Scenario>C-SIDEBAR-FILES-RECENTS T-030: a repeated Space keydown cannot rearm an interrupted pin gesture after a tab switch or window blur. A watcher removal blocks a visible Recent row immediately, even while its replacement stat is pending.</Scenario>
         <Scenario>C-SIDEBAR-FILES-RECENTS T-030: Pinned row actions are scoped to the opening that captured the source and adjacent destinations. Removing a captured path closes the menu and restores the triggering control or its successor. A delayed click from a former menu cannot affect the new row. Inserting a row preserves a still-live captured destination.</Scenario>
         <Scenario>C-SIDEBAR-FILES-RECENTS T-040: if context-menu dispatch removes the focused Open documents row before the menu settles, restore focus to the next surviving row, the preceding row or the empty list heading. A modal or an outside control that already owns focus keeps it.</Scenario>
+        <Scenario>C-SIDEBAR-FILES-RECENTS T-040: completion of Save all or a native context menu leaves a closed Open documents list closed and preserves outside focus. Reopening during dismissal keeps focus in the list. A document activation preserves focus already set by the editor. A language change updates the native View label without moving focus from a document row.</Scenario>
         <Scenario>C-SIDEBAR-FILES-RECENTS T-010: Files is initially selected. The fixed tablist fits at compact width, supports roving focus with wrap, Home and End, and keeps empty panels reachable. Mounted panes preserve tree state through selection changes. Hidden data panes do no history reads or missing-path checks and ignore legacy collapse preferences.</Scenario>
         <Scenario>
           C-COMPACT-WINDOWS-FIT: at the fixed 640x620 Settings window the

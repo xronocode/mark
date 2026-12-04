@@ -15,6 +15,7 @@
 
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
+import { invoke } from '@tauri-apps/api/core'
 import bus from '@/bus'
 import OpenDocuments from '@/components/editorWithTabs/openDocuments.vue'
 import { showContextMenu } from '@/contextMenu/tabs'
@@ -123,6 +124,31 @@ describe('Open documents', () => {
       expect(document.activeElement).toBe(surface)
     } finally {
       editorHost.remove()
+    }
+  })
+
+  it('keeps the editable control focused when the editor handles document activation', async () => {
+    const host = document.createElement('div')
+    host.className = 'editor-with-tabs'
+    const surface = document.createElement('div')
+    surface.className = 'container'
+    surface.tabIndex = -1
+    const editable = document.createElement('textarea')
+    surface.append(editable)
+    host.append(surface)
+    document.body.append(host)
+    const focusEditable = () => editable.focus()
+    bus.on('editor-focus', focusEditable)
+    try {
+      await show()
+      await wrapper.get('[data-document-id="b"] .document-open').trigger('click')
+      await flushPromises()
+
+      expect(wrapper.isVisible()).toBe(false)
+      expect(document.activeElement).toBe(editable)
+    } finally {
+      bus.off('editor-focus', focusEditable)
+      host.remove()
     }
   })
 
@@ -254,6 +280,28 @@ describe('Open documents', () => {
     }
   })
 
+  it('skips restoring overflow focus when View reopens the list during dismissal', async () => {
+    const overflow = document.createElement('button')
+    overflow.className = 'open-documents-toggle'
+    document.body.append(overflow)
+    const restoreFocus = vi.spyOn(overflow, 'focus')
+    try {
+      overflow.focus()
+      bus.emit('mt::toggle-open-documents', overflow)
+      await flushPromises()
+      restoreFocus.mockClear()
+
+      bus.emit('mt::toggle-open-documents', overflow)
+      await show()
+
+      expect(wrapper.isVisible()).toBe(true)
+      expect(restoreFocus).not.toHaveBeenCalled()
+      expect(document.activeElement).toBe(wrapper.get('.document-open').element)
+    } finally {
+      overflow.remove()
+    }
+  })
+
   it('keeps the document row focused when its context menu fails', async () => {
     const error = new Error('fixture menu failed')
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -267,6 +315,55 @@ describe('Open documents', () => {
     expect(warning).toHaveBeenCalledWith('[openDocuments] context menu failed:', error)
     expect(document.activeElement).toBe(row.element)
     expect(wrapper.isVisible()).toBe(true)
+  })
+
+  it.each(['Save all', 'the native context menu'])('keeps focus outside after %s finishes in a closed list', async (action) => {
+    let finish
+    const pending = new Promise((resolve) => { finish = resolve })
+    await wrapper.setProps({ open: true })
+    const saveAll = action === 'Save all'
+    const trigger = wrapper.get(saveAll ? '.document-actions button' : '.document-open')
+    if (saveAll) vi.spyOn(editor, 'ASK_FOR_SAVE_ALL').mockReturnValueOnce(pending)
+    else vi.mocked(showContextMenu).mockReturnValueOnce(pending)
+    await trigger.trigger(saveAll ? 'click' : 'contextmenu')
+
+    const restoreFocus = vi.spyOn(trigger.element, 'focus')
+    await wrapper.setProps({ open: false })
+    expect(wrapper.isVisible()).toBe(false)
+    welcome.focus()
+
+    finish()
+    await flushPromises()
+    expect(wrapper.isVisible()).toBe(false)
+    expect(document.activeElement).toBe(welcome)
+    expect(restoreFocus).not.toHaveBeenCalled()
+  })
+
+  it('updates the native View label on language changes without moving document focus', async () => {
+    const messages = i18n.global.getLocaleMessage('en')
+    const previousFrench = i18n.global.getLocaleMessage('fr')
+    vi.stubGlobal('__TAURI_INTERNALS__', {})
+    vi.mocked(invoke).mockClear().mockResolvedValueOnce(undefined)
+    try {
+      await show()
+      const focused = wrapper.get('[data-document-id="b"] .document-open').element
+      focused.focus()
+      i18n.global.setLocaleMessage('fr', {
+        ...messages,
+        menu: { view: { openDocuments: 'Documents ouverts' } }
+      })
+      i18n.global.locale.value = 'fr'
+      await flushPromises()
+
+      expect(invoke).toHaveBeenCalledWith('mt_menu_set_open_documents_label', { label: 'Documents ouverts' })
+      expect(wrapper.get('h2').text()).toBe('Documents ouverts')
+      expect(document.activeElement).toBe(focused)
+    } finally {
+      vi.unstubAllGlobals()
+      i18n.global.locale.value = 'en'
+      i18n.global.setLocaleMessage('fr', previousFrench)
+      await flushPromises()
+    }
   })
 
   it.each([

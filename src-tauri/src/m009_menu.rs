@@ -2541,10 +2541,19 @@ mod tests {
     fn sidebar_context_icons_are_fixed_and_preserve_pin_state() {
         let normal = sidebar_menu_glyph("pinFile", Some(ContextMenuAppearance::Pin))
             .unwrap().image(false);
+        let dark = sidebar_menu_glyph("pinFile", Some(ContextMenuAppearance::Pin))
+            .unwrap().image(true);
         let pinned = sidebar_menu_glyph("pinFile", Some(ContextMenuAppearance::Unpin))
             .unwrap().image(false);
         assert_eq!((normal.width(), normal.height()), (16, 16));
+        assert_eq!((dark.width(), dark.height()), (16, 16));
         assert_ne!(normal.rgba(), pinned.rgba());
+        assert!(normal.rgba().chunks_exact(4).any(|pixel| pixel[3] > 0));
+        for (light_pixel, dark_pixel) in normal.rgba().chunks_exact(4).zip(dark.rgba().chunks_exact(4)) {
+            assert_eq!(light_pixel[3], dark_pixel[3]);
+            assert_eq!(light_pixel[..3], [47; 3]);
+            assert_eq!(dark_pixel[..3], [232; 3]);
+        }
         assert!(sidebar_menu_glyph("other", Some(ContextMenuAppearance::Unpin)).is_none());
     }
 
