@@ -11,6 +11,7 @@
 # START_MODULE_MAP
 # END_MODULE_MAP
 # START_CHANGE_SUMMARY
+#   - 2026-12-03: share acceptance source restoration with the manual QA workflow.
 #   - 2026-12-02 C-ACCEPTANCE-CI-PROVENANCE: resolve missing historical acceptance commits before renderer coverage.
 #   - 2026-12-01 FIX-025: run the webkit-cross-block-delete project in the WebKit group — native cross-block deletion (heading + list under a table, Cut over a keyboard selection) is engine-sensitive and WKWebView is the engine the macOS build ships.
 #   - 2026-11-26 v1.12.0 GUARD-WARN-WAVE: cicd f-006 keeps main runs
@@ -135,33 +136,7 @@ jobs:
           cache: npm
 
       - name: restore acceptance source commits
-        shell: bash
-        run: |
-          node --input-type=module <<'JS'
-          import { execFileSync, spawnSync } from 'node:child_process'
-          import { readFileSync } from 'node:fs'
-
-          const isSha = sha => typeof sha === 'string' && /^[0-9a-f]{40}$/.test(sha)
-          const hasCommit = sha => {
-            const result = spawnSync('git', ['cat-file', '-e', `${sha}^{commit}`], { stdio: 'ignore' })
-            if (result.error) throw result.error
-            return result.status === 0
-          }
-
-          const registry = JSON.parse(readFileSync('docs/acceptance/registry.json', 'utf8'))
-          const missing = new Set()
-          for (const { source } of registry.artifacts) {
-            if (!isSha(source.sha)) throw new Error('Invalid acceptance source commit')
-            if (hasCommit(source.sha)) continue
-            if (Number.isInteger(source.pullRequest) && isSha(source.mergedAs) && hasCommit(source.mergedAs)) continue
-            missing.add(source.sha)
-          }
-          if (missing.size) {
-            execFileSync('git', ['fetch', '--no-tags', '--no-write-fetch-head', '--filter=tree:0', 'origin', ...missing], {
-              stdio: 'inherit'
-            })
-          }
-          JS
+        run: node tools/restore-acceptance-sources.mjs
 
       - name: npm ci
         run: npm ci

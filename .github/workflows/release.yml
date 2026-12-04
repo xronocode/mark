@@ -20,6 +20,7 @@
 # END_MODULE_MAP
 #
 # START_CHANGE_SUMMARY
+#   - 2026-12-03: restore historical acceptance sources before renderer tests in manual QA.
 #   - 2026-12-02 v3.14.0 C-RELEASE-PUBLICATION-RECOVERY: transport the sealed asset inventory beside the body and assets.
 #   - 2026-11-26 v3.13.0 GUARD-WARN-WAVE: cicd f-005 points every setup-node step at the repo-level .nvmrc (one exact runtime for checks and packaging instead of per-job '22' restatements). cicd f-009 makes the cask handoff recoverable — a bump branch pushed by a killed run carries no PR in any state (--state all proved it), so the rerun deletes the orphan branch and completes the fresh create instead of hard-failing on "cask branch exists without the exact PR"; the fresh and already-open paths are untouched (tests/tools/cask-branch-recovery.test.mjs executes the step against a synthetic tap). integration f-006 keeps the draft asset set exact — the digest manifest is written beside the body instead of inside the asset dir it used to leak from, every inventory asset must be non-empty at the assemble gate, and the publish upload loop refuses an empty asset before any draft mutation (tests/tools/draft-asset-inventory.test.mjs executes the inventory shell). The prerelease lane text is byte-identical.
 #   - 2026-11-25 v3.12.0 CICD-GUARD-FIXES: F-003 renames the tag-lane admission check to release/readiness-tag — the authorize-tag job and the release-governance.yml readiness job both reported release/readiness, so a branch-build run and a tag run shared one required-context name and context resolution was ambiguous; the branch lane and the strict payload admission keep release/readiness unchanged. F-008 injects the tag version into the prerelease build override — a prerelease DMG is named from the tag while the strict metadata preflight that pins tag=metadata on the stable lane is skipped, so the beta bundle kept the repo base version; the override now carries the tag version and tag↔version parity holds for prereleases too. The stable lane's text is byte-identical.
@@ -328,6 +329,8 @@ jobs:
         run: npm run release:governance
       - name: verify IPC types
         run: npm run typecheck:ipc
+      - name: restore acceptance source commits
+        run: node tools/restore-acceptance-sources.mjs
       - name: run renderer tests
         run: npm test
       - name: build renderer
