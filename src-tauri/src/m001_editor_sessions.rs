@@ -17,6 +17,11 @@
 //   is_session_preference - Check keys reserved for owned native sessions.
 //   EditorSessions::commit - Validate an editor revision and atomically merge its record.
 //   mt_commit_editor_session - Persist a snapshot from its native calling editor.
+//   EditorSessions::freeze_boot_profile - Capture the launch generation before any autosave.
+//   SessionRestoreResult - Count opened documents, folders and skipped entries.
+//   mt_editor_restore_offer - Describe the frozen offer for the primary Welcome screen.
+//   mt_restore_editor_profile - Restore saved editor identities with one final focus.
+//   mt_confirm_editor_restore_folders - Confirm folder adoption from a correlated destination editor.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
 //   LAST_CHANGE: C-EDITOR-MULTIWINDOW T-004, atomic owned session records and legacy projection.
@@ -28,8 +33,11 @@ use crate::m014_encoding::{validate_document_format, DocumentFormat};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
-use std::sync::Mutex;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicU8, Ordering};
+use tauri::Manager;
+use crate::m_v1_compat::{restore_saved_document, select_restored_document, focus_opened_editor, OpenedDocument};
 
 pub(crate) const SESSION_KEY: &str = "editorSessionsV1";
 const TABS: &str = "lastSessionTabs";
@@ -117,7 +125,7 @@ impl EditorSessionSnapshot {
     }
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct SessionRecord {
     id: String,
@@ -180,9 +188,200 @@ impl SessionProfile {
 #[derive(Default)]
 pub(crate) struct EditorSessions {
     committed: Mutex<HashMap<EditorTarget, u64>>,
+    boot: OnceLock<SessionProfile>,
+    restore: AtomicU8,
+    workspace_receipts: Mutex<HashMap<EditorTarget, WorkspaceReceipt>>,
+}
+
+const RESTORE_AVAILABLE: u8 = 0;
+const RESTORE_RUNNING: u8 = 1;
+const RESTORE_APPLIED: u8 = 2;
+
+struct RestoreAttempt<'a> {
+    state: &'a AtomicU8,
+    applied: bool,
+}
+
+impl Drop for RestoreAttempt<'_> {
+    fn drop(&mut self) {
+        self.state.store(
+            if self.applied { RESTORE_APPLIED } else { RESTORE_AVAILABLE }, Ordering::Release,
+        );
+    }
+}
+
+struct WorkspaceReceipt {
+    token: String,
+    count: usize,
+    confirm: tokio::sync::oneshot::Sender<usize>,
+}
+
+#[derive(Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SessionRestoreResult {
+    tabs: usize,
+    folders: usize,
+    skipped: usize,
+}
+
+struct RecordRestore {
+    target: EditorTarget,
+    selected: Option<OpenedDocument>,
+    local_selection: bool,
+    tabs: usize,
+    folders: usize,
+    skipped: usize,
+}
+
+impl RecordRestore {
+    fn focus_target(&self) -> &EditorTarget {
+        self.selected.as_ref().map(|document| &document.owner).unwrap_or(&self.target)
+    }
 }
 
 impl EditorSessions {
+    pub(crate) fn freeze_boot_profile(&self, prefs: &PrefsState, primary: u128) {
+        self.boot.get_or_init(|| {
+            let mut data = prefs.get_many(LEGACY_KEYS.map(str::to_owned).into_iter()
+                .chain(std::iter::once(SESSION_KEY.into())).collect());
+            if data.get(SESSION_KEY).is_some_and(|value| value.is_null() || SessionProfile::decode(value).is_err()) {
+                data.remove(SESSION_KEY);
+            }
+            let mut profile = SessionProfile::hydrate(&data, primary).expect("validated session profile");
+            profile.records.sort_by(|a, b| b.focus_order.cmp(&a.focus_order));
+            profile
+        });
+    }
+
+    fn restore_offer(&self) -> Vec<String> {
+        if self.restore.load(Ordering::Acquire) == RESTORE_APPLIED {
+            return Vec::new();
+        }
+        self.boot.get().into_iter().flat_map(|profile| &profile.records)
+            .flat_map(|record| &record.snapshot.tabs)
+            .filter_map(|path| Path::new(path).file_name().and_then(|name| name.to_str()))
+            .map(str::to_owned).collect()
+    }
+
+    fn begin_restore(&self) -> Option<RestoreAttempt<'_>> {
+        let _commits = self.committed.lock().unwrap_or_else(|error| error.into_inner());
+        self.restore.compare_exchange(
+            RESTORE_AVAILABLE, RESTORE_RUNNING, Ordering::AcqRel, Ordering::Acquire,
+        ).ok()?;
+        Some(RestoreAttempt { state: &self.restore, applied: false })
+    }
+
+    async fn restore_folders(&self, app: &tauri::AppHandle, target: &EditorTarget, folders: Vec<String>) -> usize {
+        let security = app.state::<crate::m013b::SecurityCtx>();
+        let folders: Vec<_> = folders.into_iter().filter_map(|folder| {
+            let (path, access) = resolve_saved_path(&folder, true)?;
+            security.grant(
+                target, &path, crate::m013b::state::GrantKind::Tree,
+                access.is_scoped().then_some(access),
+            ).ok()?.into_os_string().into_string().ok()
+        }).collect();
+        if folders.is_empty() {
+            return 0;
+        }
+        let token = format!("{:032x}", rand::random::<u128>());
+        let (confirm, response) = tokio::sync::oneshot::channel();
+        self.workspace_receipts.lock().unwrap_or_else(|error| error.into_inner()).insert(
+            target.clone(), WorkspaceReceipt { token: token.clone(), count: folders.len(), confirm },
+        );
+        let sent = target.emit_private(
+            app, "mt::restore-editor-folders", json!({ "token": token, "folders": folders }),
+        ).unwrap_or(false);
+        let count = if sent {
+            tokio::time::timeout(std::time::Duration::from_secs(5), response).await
+                .ok().and_then(Result::ok).unwrap_or(0)
+        } else {
+            0
+        };
+        self.workspace_receipts.lock().unwrap_or_else(|error| error.into_inner()).remove(target);
+        count
+    }
+
+    fn confirm_folders(&self, target: &EditorTarget, token: &str, count: usize) -> bool {
+        let mut pending = self.workspace_receipts.lock().unwrap_or_else(|error| error.into_inner());
+        if !pending.get(target).is_some_and(|receipt| receipt.token == token && count <= receipt.count) {
+            return false;
+        }
+        pending.remove(target).is_some_and(|receipt| receipt.confirm.send(count).is_ok())
+    }
+
+    async fn restore_record(
+        &self,
+        app: &tauri::AppHandle,
+        issuer: &EditorTarget,
+        record: &SessionRecord,
+    ) -> Option<RecordRestore> {
+        let id = u128::from_str_radix(&record.id, 16).ok()?;
+        let snapshot = &record.snapshot;
+        let windows = app.state::<EditorWindows>();
+        let files: Vec<_> = snapshot.tabs.iter()
+            .filter_map(|file| Some((file, resolve_saved_path(file, false)?.0))).collect();
+        let folders: Vec<_> = snapshot.folders.iter()
+            .filter(|folder| resolve_saved_path(folder, true).is_some()).cloned().collect();
+        if files.is_empty() && folders.is_empty() {
+            return None;
+        }
+        let mut created = false;
+        let mut has_home = true;
+        let target = if let Some(existing) = windows.target_for_session(id) {
+            existing
+        } else if folders.is_empty() && files.iter().all(|(_, path)| windows.adopted_owner(path).is_some()) {
+            // Existing owners resolve an entirely open record without opening an empty editor.
+            has_home = false;
+            issuer.clone()
+        } else {
+            let Ok(editor) = crate::m001_editor_windows::create_editor_window(app.clone(), Some(id)).await else {
+                return None;
+            };
+            created = true;
+            editor
+        };
+
+        let mut tabs = 0;
+        let mut restored_folders = 0;
+        let mut selected = None;
+        let mut saved_active_opened = false;
+        if windows.await_ready(&target).await {
+            restored_folders = self.restore_folders(app, &target, folders).await;
+            for (file, _) in files {
+                let format = snapshot.formats.iter().find(|format| &format.pathname == file)
+                    .map(|record| json!({ "format": record.format, "dirty": record.dirty }));
+                if let Some(document) = restore_saved_document(app, &target, file, format).await {
+                    tabs += 1;
+                    let is_active = snapshot.active.as_ref() == Some(file);
+                    if is_active || !saved_active_opened {
+                        saved_active_opened = is_active;
+                        selected = Some(document);
+                    }
+                }
+            }
+        }
+        if tabs + restored_folders == 0 {
+            if created {
+                if let Some(window) = app.get_webview_window(target.label()) {
+                    let _ = window.destroy();
+                }
+            }
+            return None;
+        }
+        if created {
+            if let Some(window) = app.get_webview_window(target.label()) {
+                let _ = window.show();
+            }
+        }
+        let local_selection = has_home && selected.as_ref().is_some_and(|document| {
+            document.owner == target && select_restored_document(app, document)
+        });
+        Some(RecordRestore {
+            target, selected, local_selection, tabs, folders: restored_folders,
+            skipped: snapshot.tabs.len() + snapshot.folders.len() - tabs - restored_folders,
+        })
+    }
+
     pub(crate) fn profile_seed(prefs: &PrefsState) -> (Option<u128>, u64) {
         let Some(profile) = prefs.get(SESSION_KEY).and_then(|value| SessionProfile::decode(&value).ok()) else {
             return (None, 0);
@@ -241,6 +440,9 @@ impl EditorSessions {
     ) -> Result<(), String> {
         snapshot.validate()?;
         let mut committed = self.committed.lock().unwrap_or_else(|error| error.into_inner());
+        if self.restore.load(Ordering::Acquire) == RESTORE_RUNNING {
+            return Err("MT_EDITOR_SESSION_RESTORING".into());
+        }
         if revision == 0 || committed.get(editor).is_some_and(|previous| *previous >= revision) {
             return Err("MT_EDITOR_SESSION_STALE".into());
         }
@@ -285,6 +487,81 @@ pub(crate) async fn mt_commit_editor_session(
     sessions.commit(&prefs, &windows, &editor, revision, snapshot)
 }
 
+fn resolve_saved_path(path: &str, folder: bool) -> Option<(PathBuf, crate::m047_bookmarks::BookmarkAccess)> {
+    let access = crate::m047_bookmarks::ensure_access(path);
+    let resolved = crate::m010_security::check_path(Path::new("/"), Path::new(access.as_str())).ok()?;
+    let metadata = std::fs::metadata(&resolved).ok()?;
+    (if folder { metadata.is_dir() } else { metadata.is_file() }).then_some((resolved, access))
+}
+
+#[tauri::command]
+pub(crate) fn mt_editor_restore_offer(
+    window: tauri::WebviewWindow,
+    sessions: tauri::State<'_, EditorSessions>,
+) -> Vec<String> {
+    if window.label() == "main" { sessions.restore_offer() } else { Vec::new() }
+}
+
+#[tauri::command]
+pub(crate) async fn mt_restore_editor_profile(
+    window: tauri::WebviewWindow,
+    sessions: tauri::State<'_, EditorSessions>,
+    windows: tauri::State<'_, EditorWindows>,
+) -> Result<SessionRestoreResult, String> {
+    let mut result = SessionRestoreResult::default();
+    if window.label() != "main" {
+        return Ok(result);
+    }
+    let issuer = windows.target(window.label()).ok_or("MT_EDITOR_UNAVAILABLE")?;
+    if !windows.await_ready(&issuer).await {
+        return Err("MT_EDITOR_UNAVAILABLE".into());
+    }
+    let Some(mut attempt) = sessions.begin_restore() else { return Ok(result); };
+    let app = window.app_handle();
+    let mut winners = Vec::new();
+    for record in sessions.boot.get().into_iter().flat_map(|profile| &profile.records) {
+        if windows.ready_target(issuer.label()).as_ref() != Some(&issuer) {
+            break;
+        }
+        if let Some(restored) = sessions.restore_record(app, &issuer, record).await {
+            result.tabs += restored.tabs;
+            result.folders += restored.folders;
+            result.skipped += restored.skipped;
+            winners.push(restored);
+        } else {
+            result.skipped += record.snapshot.tabs.len() + record.snapshot.folders.len();
+        }
+    }
+
+    for restored in &winners {
+        let target = restored.focus_target();
+        if windows.ready_target(target.label()).as_ref() != Some(target) {
+            continue;
+        }
+        if let Some(document) = &restored.selected {
+            if !restored.local_selection && !select_restored_document(app, document) {
+                continue;
+            }
+        }
+        focus_opened_editor(app, target);
+        break;
+    }
+    attempt.applied = result.tabs + result.folders > 0;
+    Ok(result)
+}
+
+#[tauri::command]
+pub(crate) fn mt_confirm_editor_restore_folders(
+    window: tauri::WebviewWindow,
+    sessions: tauri::State<'_, EditorSessions>,
+    windows: tauri::State<'_, EditorWindows>,
+    token: String,
+    count: usize,
+) -> bool {
+    windows.ready_target(window.label())
+        .is_some_and(|editor| sessions.confirm_folders(&editor, &token, count))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -299,6 +576,60 @@ mod tests {
             active: Some(document.into()),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn freezes_ranked_restore_offer_and_applies_it_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("prefs.json");
+        let a_file = path(dir.path(), "primary.md");
+        let b_file = path(dir.path(), "secondary.md");
+        let later_file = path(dir.path(), "later.md");
+        let prefs = PrefsState::from_path(file);
+        let windows = EditorWindows::default();
+        let a = windows.register_primary().unwrap();
+        let b = windows.reserve_editor(None).unwrap();
+        let sessions = EditorSessions::default();
+        windows.record_focus(&a);
+        sessions.commit(&prefs, &windows, &a, 1, snapshot(&a_file)).unwrap();
+        windows.record_focus(&b);
+        sessions.commit(&prefs, &windows, &b, 1, snapshot(&b_file)).unwrap();
+        sessions.freeze_boot_profile(&prefs, windows.session_identity(&a).unwrap().0);
+
+        sessions.commit(&prefs, &windows, &a, 2, snapshot(&later_file)).unwrap();
+        assert_eq!(sessions.restore_offer(), ["secondary.md", "primary.md"]);
+        let attempt = sessions.begin_restore().unwrap();
+        assert!(sessions.begin_restore().is_none());
+        assert_eq!(
+            sessions.commit(&prefs, &windows, &a, 3, snapshot(&later_file)).unwrap_err(),
+            "MT_EDITOR_SESSION_RESTORING"
+        );
+        drop(attempt);
+        let mut attempt = sessions.begin_restore().unwrap();
+        attempt.applied = true;
+        drop(attempt);
+        assert!(sessions.restore_offer().is_empty());
+        assert!(sessions.begin_restore().is_none());
+    }
+
+    #[test]
+    fn workspace_restore_acknowledgement_only_matches_the_destination_and_request() {
+        let windows = EditorWindows::default();
+        let a = windows.register_primary().unwrap();
+        let b = windows.reserve_editor(None).unwrap();
+        let sessions = EditorSessions::default();
+        let (confirm, mut response) = tokio::sync::oneshot::channel();
+        sessions.workspace_receipts.lock().unwrap().insert(a.clone(), WorkspaceReceipt {
+            token: "selected-workspace".into(),
+            count: 2,
+            confirm,
+        });
+        assert!(!sessions.confirm_folders(&b, "selected-workspace", 1));
+        assert!(!sessions.confirm_folders(&a, "stale", 1));
+        assert!(!sessions.confirm_folders(&a, "selected-workspace", 3));
+        assert!(sessions.confirm_folders(&a, "selected-workspace", 2));
+        assert_eq!(response.try_recv().unwrap(), 2);
+        assert!(!sessions.confirm_folders(&a, "selected-workspace", 2));
     }
 
     #[test]

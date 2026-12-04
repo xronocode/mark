@@ -52,6 +52,12 @@
 //   PathMutation::prepare_saved_document - Hold the saved destination until the originating tab acknowledges it.
 //   DocumentTransition - Renderer acknowledgement or release for one native ticket.
 //   mt_document_transition - Accept document lifecycle operations from the ticket's editor.
+//   EditorWindows::target_for_session - Resolve a stable saved identity to its current native lifetime.
+//   EditorWindows::await_ready - Wait for the exact editor to register its listeners.
+//   EditorWindows::adopted_owner - Resolve the current editor for a canonical open document.
+//   EditorWindows::begin_window_close - Issue one close request for a live editor lifetime.
+//   EditorWindows::settle_window_close - Consume the exact close acknowledgement or cancellation.
+//   EditorWindows::has_multiple_editors - Report whether Quit has more than one native participant.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
 //   LAST_CHANGE: Add a lifecycle registry for C-EDITOR-MULTIWINDOW T-001.
@@ -96,7 +102,13 @@ struct EditorRegistration {
     target: EditorTarget,
     session_id: u128,
     focus_order: u64,
-    ready: bool,
+    ready: tokio::sync::watch::Sender<bool>,
+    closing: Option<EditorCloseRequest>,
+}
+
+struct EditorCloseRequest {
+    token: u128,
+    expires: std::time::Instant,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -273,7 +285,8 @@ impl EditorWindows {
                 target: target.clone(),
                 session_id,
                 focus_order: 0,
-                ready: false,
+                ready: tokio::sync::watch::channel(false).0,
+                closing: None,
             },
         );
         Some(target)
@@ -290,7 +303,8 @@ impl EditorWindows {
         let state = self.lock();
         let entries = &state.windows;
         let entry = entries.get(label)?;
-        entry.ready.then(|| entry.target.clone())
+        let ready = *entry.ready.borrow();
+        ready.then(|| entry.target.clone())
     }
 
     pub(crate) fn mark_ready(&self, target: &EditorTarget) -> bool {
@@ -302,7 +316,7 @@ impl EditorWindows {
         if entry.target != *target {
             return false;
         }
-        entry.ready = true;
+        entry.ready.send_replace(true);
         true
     }
 
@@ -329,9 +343,68 @@ impl EditorWindows {
         self.lock()
             .windows
             .values()
-            .filter(|entry| (!require_ready || entry.ready) && excluded != Some(&entry.target))
+            .filter(|entry| (!require_ready || *entry.ready.borrow()) && excluded != Some(&entry.target))
             .max_by_key(|entry| (entry.focus_order, entry.target.label() == "main", entry.target.label()))
             .map(|entry| entry.target.clone())
+    }
+
+    pub(crate) fn has_multiple_editors(&self) -> bool {
+        self.lock().windows.len() > 1
+    }
+
+    pub(crate) fn target_for_session(&self, id: u128) -> Option<EditorTarget> {
+        self.lock().windows.values().find(|entry| entry.session_id == id).map(|entry| entry.target.clone())
+    }
+
+    pub(crate) async fn await_ready(&self, editor: &EditorTarget) -> bool {
+        let mut ready = {
+            let state = self.lock();
+            let Some(entry) = state.windows.get(editor.label()).filter(|entry| entry.target == *editor) else {
+                return false;
+            };
+            entry.ready.subscribe()
+        };
+        let completed = tokio::time::timeout(
+            std::time::Duration::from_secs(8), ready.wait_for(|ready| *ready),
+        ).await.is_ok_and(|result| result.is_ok());
+        completed && self.ready_target(editor.label()).as_ref() == Some(editor)
+    }
+
+    pub(crate) fn begin_window_close(&self, target: &EditorTarget) -> Option<String> {
+        let mut state = self.lock();
+        let editor = state.windows.get_mut(target.label()).filter(|editor| {
+            editor.target == *target && *editor.ready.borrow()
+        })?;
+        let now = std::time::Instant::now();
+        if editor.closing.as_ref().is_some_and(|request| request.expires > now) {
+            return None;
+        }
+        let token = rand::random::<u128>();
+        editor.closing = Some(EditorCloseRequest {
+            token, expires: now + std::time::Duration::from_secs(120),
+        });
+        Some(format!("{token:032x}"))
+    }
+
+    pub(crate) fn settle_window_close(&self, target: &EditorTarget, token: &str) -> bool {
+        let Ok(token) = u128::from_str_radix(token, 16) else {
+            return false;
+        };
+        let mut state = self.lock();
+        let Some(editor) = state.windows.get_mut(target.label()).filter(|editor| editor.target == *target) else {
+            return false;
+        };
+        let Some(request) = editor.closing.as_ref().filter(|request| request.token == token) else {
+            return false;
+        };
+        let valid = request.expires > std::time::Instant::now();
+        editor.closing = None;
+        valid
+    }
+
+    pub(crate) fn adopted_owner(&self, path: &Path) -> Option<EditorTarget> {
+        self.lock().documents.get(path).filter(|claim| claim.adoption == Adoption::Adopted)
+            .map(|claim| claim.editor.clone())
     }
 
     pub(crate) fn remove(&self, target: &EditorTarget) -> Vec<crate::LaunchOpen> {
@@ -837,6 +910,8 @@ pub(crate) async fn create_editor_window(
         .ok_or("editor reservation conflicts with a live session")?;
     template.label = target.label().to_owned();
     template.visible = false;
+    let show_immediately = restored_session.is_none();
+    template.focus = show_immediately;
     let (complete, result) = tokio::sync::oneshot::channel();
     let build_app = app.clone();
     let build_target = target.clone();
@@ -845,9 +920,14 @@ pub(crate) async fn create_editor_window(
             let window = WebviewWindowBuilder::from_config(&build_app, &template)?.build()?;
             track_window(&window, build_target.clone());
             apply_editor_chrome(&window);
-            if let Err(error) = window.show() {
-                let _ = window.destroy();
-                return Err(error);
+            crate::m001_save_close::wire_close_handler(&window);
+            #[cfg(not(target_os = "macos"))]
+            let _ = window.hide_menu();
+            if show_immediately {
+                if let Err(error) = window.show() {
+                    let _ = window.destroy();
+                    return Err(error);
+                }
             }
             Ok(window)
         })();
@@ -873,6 +953,31 @@ pub(crate) async fn create_editor_window(
         return Err(error);
     }
     Ok(target)
+}
+
+#[cfg(test)]
+mod close_quit {
+    use super::*;
+
+    #[test]
+    fn close_confirmation_is_single_use_and_cannot_follow_a_replaced_editor() {
+        let windows = EditorWindows::default();
+        let a = windows.register_primary().unwrap();
+        let b = windows.reserve_editor(None).unwrap();
+        assert!(windows.begin_window_close(&a).is_none());
+        windows.mark_ready(&a);
+        windows.mark_ready(&b);
+        let request = windows.begin_window_close(&a).unwrap();
+        assert!(windows.begin_window_close(&a).is_none());
+        assert!(!windows.settle_window_close(&b, &request));
+        assert!(windows.settle_window_close(&a, &request));
+        assert!(!windows.settle_window_close(&a, &request));
+        let late = windows.begin_window_close(&a).unwrap();
+        windows.remove(&a);
+        let replacement = windows.register_primary().unwrap();
+        windows.mark_ready(&replacement);
+        assert!(!windows.settle_window_close(&replacement, &late));
+    }
 }
 
 #[cfg(test)]
@@ -935,8 +1040,8 @@ mod registry {
         assert!(windows.mark_ready(&extra));
         assert_eq!(windows.ready_target(EXTRA), Some(extra));
         assert!(windows.ready_target("main").is_none());
-        assert!(windows.lock().windows[EXTRA].ready);
-        assert!(!windows.lock().windows["main"].ready);
+        assert!(*windows.lock().windows[EXTRA].ready.borrow());
+        assert!(!*windows.lock().windows["main"].ready.borrow());
     }
 
     #[test]
@@ -963,7 +1068,7 @@ mod registry {
         let main = windows.register_primary().unwrap();
         windows.mark_ready(&main);
         let failed = windows.register(EXTRA, Some(17)).unwrap();
-        assert!(!windows.lock().windows[EXTRA].ready);
+        assert!(!*windows.lock().windows[EXTRA].ready.borrow());
         windows.remove(&failed);
         assert!(windows.target(EXTRA).is_none());
         assert_eq!(windows.target("main"), Some(main));

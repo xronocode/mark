@@ -141,7 +141,7 @@ test.describe('session close-commit ordering (C-SESSION-DURABILITY)', () => {
       }
     }, SENTINEL_SETTLED)
     await page.evaluate(() => {
-      ;(window as any).__emitFakeEvent('mt::ask-for-close', null)
+      ;(window as any).__emitFakeEvent('mt::ask-for-close', { request: 'test-close-request' })
     })
 
     await page.waitForFunction(
@@ -169,7 +169,7 @@ test.describe('session close-commit ordering (C-SESSION-DURABILITY)', () => {
       w.__mockInvoke.mt_commit_editor_session = () => new Promise<void>(() => {})
     })
     await page.evaluate(() => {
-      ;(window as any).__emitFakeEvent('mt::ask-for-close', null)
+      ;(window as any).__emitFakeEvent('mt::ask-for-close', { request: 'test-close-request' })
     })
 
     await page.waitForFunction(
@@ -199,7 +199,7 @@ test.describe('session close-commit ordering (C-SESSION-DURABILITY)', () => {
       }
     })
     await page.evaluate(() => {
-      ;(window as any).__emitFakeEvent('mt::ask-for-close', null)
+      ;(window as any).__emitFakeEvent('mt::ask-for-close', { request: 'test-close-request' })
     })
 
     await page.waitForFunction(
