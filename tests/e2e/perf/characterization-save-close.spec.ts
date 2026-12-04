@@ -602,34 +602,25 @@ test.describe('save / close / session characterization (C-LARGE-DOC-STAGE-0 T-00
   })
 
   // ------------------------------------------------------------------
-  // 11. Cross-window — recorded as not applicable, asserted as a no-op
+  // 11. New Window command route; native window identity is verified by installed acceptance.
   // ------------------------------------------------------------------
-  test('File > New Window is a single-window no-op, so cross-window ownership is not applicable', async ({ page }) => {
-    test.info().annotations.push({
-      type: 'notApplicable',
-      description:
-        'Cross-window save/quit/session ownership cannot be characterized in this renderer harness: the --new-window CLI flag is a documented no-op until F-MULTI-WINDOW lands, and File > New Window only emits mt::cmd-new-editor-window (mt_cmd_new_editor_window) with no window factory behind the shim. F-MULTI-WINDOW is the trigger for adding real two-window coverage.'
-    })
+  test('File > New Window requests creation without touching the invoking editor', async ({ page }) => {
     await bootEditor(page)
-    const windowsBefore = await page.evaluate(
-      () => (window as any).__TAURI_INTERNALS__.metadata.windows.length
-    )
-    expect(windowsBefore).toBe(1)
+    await openFixture(page)
+    const before = await storeState(page)
 
     await page.evaluate(() => {
       const w = window as any
       w.__invokeLog = []
+      w.__mockInvoke.mt_cmd_new_editor_window = () => null
       w.__bus.emit('cmd::execute', 'file.new-window')
     })
     await page.waitForFunction(() =>
       ((window as any).__invokeLog || []).includes('mt_cmd_new_editor_window')
     )
-    // Give any (nonexistent) window factory a turn before asserting the count.
-    await page.waitForTimeout(150)
-    const windowsAfter = await page.evaluate(
-      () => (window as any).__TAURI_INTERNALS__.metadata.windows.length
-    )
-    expect(windowsAfter).toBe(1)
-    expect(await page.locator('.editor-with-tabs').count()).toBe(1)
+    const after = await storeState(page)
+    expect(after.tab?.id).toBe(before.tab?.id)
+    expect(after.tab?.markdown).toBe(before.tab?.markdown)
   })
+
 })

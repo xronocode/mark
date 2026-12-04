@@ -54,8 +54,10 @@
 //   parse_open_file_args - Normalize supported compatibility file-open argument shapes.
 //   OpenedDocument - Address and ownership ticket for a delivered document.
 //   restore_saved_document - Open a native validated session entry and await its actual owner.
+//   open_external_batch_entry - Await a CLI batch entry without changing selection.
 //   select_restored_document - Select an acknowledged document in its actual owning editor.
 //   focus_opened_editor - Raise the addressed live editor.
+//   mt_cmd_new_editor_window - Create an independent Welcome editor window.
 // END_MODULE_MAP
 //
 // CHANGE_SUMMARY:
@@ -175,7 +177,7 @@ pub async fn mt_request_keybindings(
     let editor = app.state::<crate::m001_editor_windows::EditorWindows>()
         .target(window.label()).ok_or("MT_EDITOR_UNAVAILABLE")?;
     let had_opens = pending.had_initial_opens(&editor);
-    let add_blank_tab = !had_opens;
+    let add_blank_tab = !had_opens && !pending.explicit_new_editor;
     // M-025.2: same `!had_opens` expression — when the app was cold-
     // launched via Finder / CLI with a path, hide the sidebar; otherwise
     // honor the user's persisted pref.
@@ -397,6 +399,18 @@ pub async fn mt_close_project_root(
     safe_eprintln!(
         "[m_fs_ops][close_project_root][BLOCK_UNREGISTERED path={pathname} watchers={removed}]"
     );
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn mt_cmd_new_editor_window(app: tauri::AppHandle) -> Result<(), String> {
+    if app.state::<crate::m001_save_close::AppQuit>().is_active() {
+        return Err("MT_EDITOR_QUIT_BUSY".into());
+    }
+    let target = crate::m001_editor_windows::create_editor_window(app.clone(), None, true).await?;
+    if let Some(window) = app.get_webview_window(target.label()) {
+        let _ = window.set_focus();
+    }
     Ok(())
 }
 
@@ -717,8 +731,9 @@ fn emit_open_new_tab_with_options(
         Err(error) => return Err(error.code.clone()),
     };
     let path = canonical.to_str().ok_or("MT_DOCUMENT_INVALID_PATH")?;
-    let admission = match external {
-        Some((_, request)) => editors.reserve_document_open(&editor, canonical.clone(), Some(request.clone())),
+    let retry = external.filter(|_| !defer_selection).map(|(_, request)| request.clone());
+    let admission = match retry {
+        Some(request) => editors.reserve_document_open(&editor, canonical.clone(), Some(request)),
         None => editors.reserve_open(&editor, canonical.clone()),
     }?;
     let ticket = match admission {
@@ -883,6 +898,25 @@ pub(crate) async fn restore_saved_document(
 
     let opened = emit_open_new_tab_with_options(app, target.label(), path, OpenOptions {
         restored, restore_owner: Some(target), defer_selection: true, ..Default::default()
+    }).ok()?;
+    app.state::<EditorWindows>().await_document_adoption(&opened.owner, &opened.path, opened.ticket)
+        .await.then_some(opened)
+}
+
+pub(crate) async fn open_external_batch_entry(
+    app: &tauri::AppHandle,
+    target: &crate::m001_editor_windows::EditorTarget,
+    request: &crate::LaunchOpen,
+) -> Option<OpenedDocument> {
+    use crate::m001_editor_windows::EditorWindows;
+
+    let opened = emit_open_new_tab_with_options(app, target.label(), &request.path, OpenOptions {
+        preview: request.preview,
+        watch: request.watch,
+        diff: request.diff,
+        external: Some((target, request)),
+        defer_selection: true,
+        ..Default::default()
     }).ok()?;
     app.state::<EditorWindows>().await_document_adoption(&opened.owner, &opened.path, opened.ticket)
         .await.then_some(opened)

@@ -88,9 +88,9 @@ impl EditorTarget {
         &self.label
     }
 
-    pub(crate) fn emit_private<S: serde::Serialize + Clone>(
+    pub(crate) fn emit_private<R: tauri::Runtime, S: serde::Serialize + Clone>(
         &self,
-        app: &AppHandle,
+        app: &AppHandle<R>,
         event: &str,
         payload: S,
     ) -> tauri::Result<bool> {
@@ -886,7 +886,10 @@ pub(crate) fn track_window(window: &WebviewWindow, target: EditorTarget) {
     window.on_window_event(move |event| {
         let windows = app.state::<EditorWindows>();
         match event {
-            WindowEvent::Focused(true) => windows.record_focus(&target),
+            WindowEvent::Focused(true) => {
+                windows.record_focus(&target);
+                let _ = target.emit_private(&app, "mt::editor-menu-state-requested", ());
+            }
             WindowEvent::Destroyed => {
                 if windows.target(target.label()).as_ref() == Some(&target) {
                     app.state::<crate::m058_window_effects::WindowEffectsState>()
@@ -998,6 +1001,7 @@ pub(crate) fn apply_editor_chrome(window: &WebviewWindow) {
 pub(crate) async fn create_editor_window(
     app: AppHandle,
     restored_session: Option<u128>,
+    show_immediately: bool,
 ) -> Result<EditorTarget, String> {
     let mut template = app
         .config()
@@ -1013,7 +1017,6 @@ pub(crate) async fn create_editor_window(
         .ok_or("editor reservation conflicts with a live session")?;
     template.label = target.label().to_owned();
     template.visible = false;
-    let show_immediately = restored_session.is_none();
     template.focus = show_immediately;
     let (complete, result) = tokio::sync::oneshot::channel();
     let build_app = app.clone();

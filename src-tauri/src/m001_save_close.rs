@@ -42,6 +42,7 @@
 //   AppQuit::defer_external_open - Cancel reversible Quit and retain accepted external input for later delivery.
 //   run_application_quit - Collect approved dispositions, durably commit the session and exit.
 //   mt_respond_editor_quit - Accept the private request from one current participant.
+//   AppQuit::defer_window_launch - Retain an explicit CLI window batch while cancelling Quit.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
 //   - C-EDITOR-MULTIWINDOW T-003: parent Save As to the requesting editor and bind the chosen path to its request.
@@ -586,7 +587,7 @@ struct QuitAttempt {
     token: String,
     cancelled: tokio::sync::watch::Sender<bool>,
     expected: Option<(EditorTarget, tokio::sync::oneshot::Sender<QuitResponse>)>,
-    deferred: Vec<crate::LaunchOpen>,
+    deferred: Vec<crate::DeferredLaunch>,
     approved: Vec<EditorTarget>,
     sealed: bool,
 }
@@ -646,7 +647,17 @@ impl AppQuit {
         let mut active = self.lock();
         let Some(attempt) = active.as_mut() else { return Some(request); };
         if !attempt.sealed {
-            attempt.deferred.push(request);
+            attempt.deferred.push(crate::DeferredLaunch::File(request));
+            attempt.cancelled.send_replace(true);
+        }
+        None
+    }
+
+    pub(crate) fn defer_window_launch(&self, files: Vec<crate::LaunchOpen>) -> Option<Vec<crate::LaunchOpen>> {
+        let mut active = self.lock();
+        let Some(attempt) = active.as_mut() else { return Some(files); };
+        if !attempt.sealed {
+            attempt.deferred.push(crate::DeferredLaunch::NewWindow(files));
             attempt.cancelled.send_replace(true);
         }
         None
@@ -673,7 +684,7 @@ impl AppQuit {
         windows: &EditorWindows,
         token: &str,
         notify: impl FnOnce(),
-    ) -> Vec<crate::LaunchOpen> {
+    ) -> Vec<crate::DeferredLaunch> {
         let mut active = self.lock();
         let Some(attempt) = active.as_ref().filter(|attempt| attempt.token == token && !attempt.sealed) else {
             return Vec::new();
@@ -1001,7 +1012,7 @@ mod tests {
         assert!(quit.defer_external_open(deferred.clone()).is_none());
         assert!(*cancelled.borrow());
         assert!(quit.commit(&token, || panic!("cancelled Quit must never persist")).is_err());
-        assert_eq!(quit.abort(&windows, &token, || {}), [deferred]);
+        assert_eq!(quit.abort(&windows, &token, || {}), [crate::DeferredLaunch::File(deferred)]);
         assert!(windows.reserve_open(&first, path).is_ok());
         assert!(quit.begin().is_some());
     }

@@ -44,7 +44,8 @@
 //   standard_menu - Returns the renderer-facing application-menu taxonomy.
 //   mt_menu_taxonomy - Exposes the application-menu taxonomy through Tauri IPC.
 //   build_native_menu - Builds the installed native application menu.
-//   dispatch_focused_editor_view - Emits the Open documents or tab visibility command only to the focused editor webview.
+//   dispatch_application_menu - Route application actions and addressed editor menu commands.
+//   dispatch_focused_editor_command - Emit a menu command only to the captured or last-focused editor.
 //   mt_menu_set_open_documents_label - Updates the native Open documents label to match the renderer locale.
 //   mt_window_popup_app_menu - Opens the application menu at renderer coordinates and binds targeted View actions to that window.
 //   mt_window_popup_context_menu - Opens a dynamic native context menu and returns the selected public id.
@@ -52,6 +53,7 @@
 //   mt_update_line_ending_menu - Synchronizes native LF/CRLF checked state for the active document.
 //   set_app_menu_check - Testable core of mt_menu_set_checked: recursive allow-listed checkmark sync.
 //   mt_menu_set_checked - Renderer-facing command re-syncing one View CheckMenuItem's checked state.
+//   mt_menu_set_new_window_label - Update the native New Window item after locale changes.
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
@@ -551,6 +553,13 @@ pub fn standard_menu() -> Vec<MenuItem> {
                     label: "New Tab".to_string(),
                     command: Some("newTab".to_string()),
                     accelerator: Some("CmdOrCtrl+N".to_string()),
+                    items: None,
+                },
+                MenuItem {
+                    id: "file.new-window".to_string(),
+                    label: "New Window".to_string(),
+                    command: Some("newWindow".to_string()),
+                    accelerator: Some("CmdOrCtrl+Shift+N".to_string()),
                     items: None,
                 },
                 MenuItem {
@@ -1087,10 +1096,15 @@ pub fn build_native_menu<R: tauri::Runtime>(
     use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
 
     // ── File menu ────────────────────────────────────────────────────
-    let file_submenu = SubmenuBuilder::new(handle, "File")
+    let file_submenu = SubmenuBuilder::with_id(handle, "file", "File")
         .item(
             &MenuItemBuilder::with_id("file.new-tab", "New Tab")
                 .accelerator("CmdOrCtrl+N")
+                .build(handle)?,
+        )
+        .item(
+            &MenuItemBuilder::with_id("file.new-window", "New Window")
+                .accelerator("CmdOrCtrl+Shift+N")
                 .build(handle)?,
         )
         .item(
@@ -1655,33 +1669,73 @@ pub fn build_native_menu<R: tauri::Runtime>(
 
 // END_BLOCK build_native_menu
 
-pub(crate) fn dispatch_focused_editor_view(app: &tauri::AppHandle, command: &str) {
-    use tauri::Manager;
-
-    let Some(window) = app
-        .webview_windows()
-        .into_values()
-        .find(|window| window.is_focused().unwrap_or(false))
-    else {
-        return;
-    };
-    dispatch_editor_view(app, window.label(), command);
-}
-
-fn dispatch_editor_view(app: &tauri::AppHandle, label: &str, command: &str) {
+pub(crate) fn dispatch_application_menu(
+    app: &tauri::AppHandle,
+    command: &str,
+    origin: Option<&crate::m001_editor_windows::EditorTarget>,
+) {
     use tauri::Manager;
 
     let editors = app.state::<crate::m001_editor_windows::EditorWindows>();
-    let Some(target) = editors.ready_target(label) else {
+    if origin.is_some_and(|editor| editors.ready_target(editor.label()).as_ref() != Some(editor)) {
         return;
-    };
+    }
+    if command == "file.new-window" {
+        let handle = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(error) = crate::m_v1_compat::mt_cmd_new_editor_window(handle).await {
+                safe_eprintln!("[menu][new_window][BLOCK_CREATE_FAILED reason={error}]");
+            }
+        });
+        return;
+    }
+    if command == "file.quit" {
+        let handle = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(error) = crate::m001_save_close::run_application_quit(handle).await {
+                safe_eprintln!("[menu][quit][BLOCK_QUIT_FAILED reason={error}]");
+            }
+        });
+        return;
+    }
+    if command == "file.preferences" {
+        let handle = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(error) = crate::m_v1_compat::mt_open_setting_window(handle).await {
+                safe_eprintln!("[menu][settings][BLOCK_OPEN_FAILED reason={error}]");
+            }
+        });
+        return;
+    }
+
+    if origin.is_none() {
+        if let Some(settings) = app.get_webview_window("settings").filter(|window| window.is_focused().unwrap_or(false)) {
+            if command == "file.close-tab" {
+                let _ = settings.close();
+            }
+            return;
+        }
+    }
+    dispatch_focused_editor_command(app, command, origin);
+}
+
+pub(crate) fn dispatch_focused_editor_command<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    command: &str,
+    origin: Option<&crate::m001_editor_windows::EditorTarget>,
+) {
+    use tauri::Manager;
+
+    let editors = app.state::<crate::m001_editor_windows::EditorWindows>();
+    let target = origin.cloned().or_else(|| editors.attention_target());
+    let Some(target) = target else { return; };
     let event = match command {
         "view.open-documents" => "mt::open-documents-menu-invoked",
         "view.toggle-tabbar" => "mt::toggle-tabbar-menu-invoked",
-        _ => return,
+        _ => "mt::editor-menu-invoked",
     };
     if let Err(error) = target.emit_private(app, event, command) {
-        safe_eprintln!("[menu][focused_editor_view][BLOCK_EMIT_FAILED reason={error}]");
+        safe_eprintln!("[menu][focused_editor][BLOCK_EMIT_FAILED reason={error}]");
     }
 }
 
@@ -1704,52 +1758,81 @@ pub async fn mt_menu_set_open_documents_label(
 }
 
 #[tauri::command]
+pub async fn mt_menu_set_new_window_label(app: tauri::AppHandle, label: String) -> Result<(), String> {
+    if label.trim().is_empty() || label.chars().count() > 80 || label.chars().any(char::is_control) {
+        return Err("invalid New Window menu label".into());
+    }
+    let menu = app.menu().ok_or("no app menu")?;
+    let file = menu.get("file").ok_or("missing File menu")?;
+    let submenu = file.as_submenu().ok_or("invalid File menu")?;
+    let item = submenu.get("file.new-window").ok_or("missing New Window menu item")?;
+    item.as_menuitem().ok_or("invalid New Window menu item")?
+        .set_text(label).map_err(|error| error.to_string())
+}
+
+fn is_application_action(command: &str) -> bool {
+    matches!(command, "file.new-window" | "file.preferences" | "file.quit")
+}
+
+fn copy_application_popup_item<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    item: &tauri::menu::MenuItemKind<R>,
+    token: u64,
+    commands: &mut Vec<String>,
+    can_edit: bool,
+) -> tauri::Result<tauri::menu::MenuItemKind<R>> {
+    use tauri::menu::{CheckMenuItemBuilder, MenuItemBuilder, MenuItemKind, Submenu};
+    let command = item.id().as_ref();
+    let enabled = can_edit || is_application_action(command);
+    match item {
+        MenuItemKind::Submenu(original) => {
+            let submenu = Submenu::new(app, original.text()?, original.is_enabled()?)?;
+            for child in original.items()? {
+                submenu.append(&copy_application_popup_item(app, &child, token, commands, can_edit)?)?;
+            }
+            Ok(MenuItemKind::Submenu(submenu))
+        }
+        MenuItemKind::MenuItem(original) => {
+            let id = context_menu_native_id(token, commands.len());
+            let copy = MenuItemBuilder::with_id(id, original.text()?)
+                .enabled(enabled && original.is_enabled()?).build(app)?;
+            commands.push(command.into());
+            Ok(MenuItemKind::MenuItem(copy))
+        }
+        MenuItemKind::Check(original) => {
+            let id = context_menu_native_id(token, commands.len());
+            let copy = CheckMenuItemBuilder::with_id(id, original.text()?)
+                .enabled(enabled && original.is_enabled()?).checked(original.is_checked()?).build(app)?;
+            commands.push(command.into());
+            Ok(MenuItemKind::Check(copy))
+        }
+        _ => Ok(item.clone()),
+    }
+}
+
+#[tauri::command]
 pub async fn mt_window_popup_app_menu(
     app: tauri::AppHandle,
     window: tauri::Window,
     x: f64,
     y: f64,
 ) -> Result<(), String> {
-    use tauri::menu::{CheckMenuItemBuilder, ContextMenu, Menu, MenuItemBuilder, MenuItemKind, Submenu};
-    use tauri::{LogicalPosition, Position};
+    use tauri::menu::{ContextMenu, Menu};
+    use tauri::{LogicalPosition, Manager, Position};
 
     let installed = app.menu().ok_or("no app menu set")?;
-    let run = || -> tauri::Result<_> {
+    let editors = app.state::<crate::m001_editor_windows::EditorWindows>();
+    let origin = editors.ready_target(window.label());
+    let token = NEXT_CONTEXT_MENU_TOKEN.fetch_add(1, Ordering::Relaxed);
+    let mut commands = Vec::new();
+    let mut run = || -> tauri::Result<_> {
         let popup = Menu::new(&app)?;
-        let token = NEXT_CONTEXT_MENU_TOKEN.fetch_add(1, Ordering::Relaxed);
-        let mut commands = Vec::new();
         for item in installed.items()? {
-            let Some(view) = item.as_submenu().filter(|_| item.id().as_ref() == "view") else {
-                popup.append(&item)?;
-                continue;
-            };
-            let submenu = Submenu::new(&app, view.text()?, view.is_enabled()?)?;
-            for entry in view.items()? {
-                match (entry.id().as_ref(), &entry) {
-                    ("view.open-documents", MenuItemKind::MenuItem(original)) => {
-                        let id = context_menu_native_id(token, commands.len());
-                        submenu.append(&MenuItemBuilder::with_id(id, original.text()?)
-                            .enabled(original.is_enabled()? && window.label() != "settings")
-                            .build(&app)?)?;
-                        commands.push("view.open-documents".to_owned());
-                    }
-                    ("view.toggle-tabbar", MenuItemKind::Check(original)) => {
-                        let id = context_menu_native_id(token, commands.len());
-                        submenu.append(&CheckMenuItemBuilder::with_id(id, original.text()?)
-                            .enabled(original.is_enabled()? && window.label() != "settings")
-                            .checked(original.is_checked()?)
-                            .build(&app)?)?;
-                        commands.push("view.toggle-tabbar".to_owned());
-                    }
-                    _ => submenu.append(&entry)?,
-                }
-            }
-            popup.append(&submenu)?;
+            popup.append(&copy_application_popup_item(&app, &item, token, &mut commands, origin.is_some())?)?;
         }
-        Ok((popup, token, commands))
+        Ok(popup)
     };
-    let (menu, token, commands) = run().map_err(|error| format!("popup setup failed: {error}"))?;
-    let origin = window.label().to_owned();
+    let menu = run().map_err(|error| format!("popup setup failed: {error}"))?;
     register_pending_context_menu(token, commands);
     let pos = Position::Logical(LogicalPosition::new(x, y));
     if let Err(error) = menu.popup_at(window, pos) {
@@ -1757,7 +1840,9 @@ pub async fn mt_window_popup_app_menu(
         return Err(format!("popup failed: {error}"));
     }
     if let Some(command) = await_pending_context_menu(token, CONTEXT_MENU_SELECTION_GRACE).await {
-        dispatch_editor_view(&app, &origin, &command);
+        if origin.is_some() || is_application_action(&command) {
+            dispatch_application_menu(&app, &command, origin.as_ref());
+        }
     }
     Ok(())
 }
@@ -1994,11 +2079,19 @@ pub(crate) fn set_app_menu_check<R: tauri::Runtime>(
 #[tauri::command]
 pub async fn mt_menu_set_checked(
     app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
     id: String,
     checked: bool,
 ) -> Result<bool, String> {
+    use tauri::Manager;
+
+    let editors = app.state::<crate::m001_editor_windows::EditorWindows>();
+    if editors.attention_target().as_ref().is_none_or(|editor| editor.label() != window.label()) {
+        return Ok(false);
+    }
     set_app_menu_check(&app, &id, checked)
 }
+
 // END_BLOCK_MT_MENU_SET_CHECKED
 
 #[cfg(test)]

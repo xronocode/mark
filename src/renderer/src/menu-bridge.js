@@ -80,6 +80,13 @@ export const installMenuBridge = () => {
   if (window.__TAURI_INTERNALS__) {
     // A generic listener receives 'Any' events in every webview. This
     // listener's Window target matches only the native command's recipient.
+    void getCurrentWebviewWindow().listen('mt::editor-menu-state-requested', async () => {
+      const { syncViewMenuChecks } = await import('./util/menuChecks')
+      await syncViewMenuChecks()
+    }).catch((error) => console.warn('[menu-bridge] Menu state listener failed:', error))
+    void getCurrentWebviewWindow().listen('mt::editor-menu-invoked', (event) => {
+      void dispatch(event, event.payload)
+    }).catch((error) => console.warn('[menu-bridge] Addressed menu listener failed:', error))
     void getCurrentWebviewWindow().listen('mt::open-documents-menu-invoked', (event) => {
       void dispatch(event, event.payload)
     }).catch((error) => console.warn('[menu-bridge] Open documents listener failed:', error))
