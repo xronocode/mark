@@ -63,6 +63,7 @@ const __editorStub: Record<string, any> = {
   APPLY_BOOTSTRAP_EDITOR: vi.fn(),
   NEW_TAB_WITH_CONTENT: vi.fn(),
   NEW_UNTITLED_TAB: vi.fn(),
+  FORCE_CLOSE_TAB: vi.fn(),
   CLOSE_TABS: vi.fn(),
   END_BOOT_PHASE: vi.fn(),
   _notifyFileOpenError: vi.fn()
@@ -135,11 +136,11 @@ describe('bootstrap-ipc / setupIpcListeners', () => {
     // and matches the Wave-1 idiom.
   })
 
-  it('registers all 13 listeners and logs the BLOCK_ALL_LISTENERS marker', async () => {
+  it('registers all 14 listeners and logs the BLOCK_ALL_LISTENERS marker', async () => {
     const { setupIpcListeners, handlers } = await freshBootstrap()
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
     await setupIpcListeners()
-    expect(handlers.size).toBe(13)
+    expect(handlers.size).toBe(14)
     const channels = Array.from(handlers.keys()).sort()
     expect(channels).toEqual(
       [
@@ -153,6 +154,7 @@ describe('bootstrap-ipc / setupIpcListeners', () => {
         'mt::bootstrap-editor',
         'mt::open-new-tab',
         'mt::open-file-failed',
+        'mt::activate-owned-document',
         'mt::force-close-tabs-by-id',
         'mt::text::op',
         'mt::ext::context_request'
@@ -390,6 +392,61 @@ describe('bootstrap-ipc / setupIpcListeners', () => {
         options: {},
         selected: false
       })
+    })
+
+    it('admits the native ticket before creating a tab and commits after adoption', async () => {
+      const { setupIpcListeners, handlers, listen } = await freshBootstrap()
+      await setupIpcListeners()
+      const { invoke } = await import('@tauri-apps/api/core')
+      const open = handlers.get('mt::open-new-tab')!
+      const payload = { pathname: '/owned.md', markdown: '# owned', openTicket: 'native-ticket' }
+      const tab = { id: 'local-tab' }
+      const actions: string[] = []
+      __editorStub.NEW_TAB_WITH_CONTENT.mockImplementation(async () => {
+        actions.push('adopt')
+        return tab
+      })
+      invoke.mockImplementation(async (command, args) => {
+        if (command !== 'mt_document_transition') return undefined
+        actions.push(String(args?.action))
+        return true
+      })
+      expect(listen).toHaveBeenCalledWith('mt::open-new-tab', open, {
+        target: { kind: 'WebviewWindow', label: 'main' }
+      })
+      try {
+        await open({ payload })
+        expect(actions).toEqual(['begin', 'adopt', 'commit'])
+        expect(invoke).toHaveBeenCalledWith('mt_document_transition', {
+          ticket: 'native-ticket', action: 'commit'
+        })
+      } finally {
+        invoke.mockReset()
+      }
+    })
+
+    it('ignores refused tickets and closes a tab whose commit was refused', async () => {
+      const { setupIpcListeners, handlers } = await freshBootstrap()
+      await setupIpcListeners()
+      const { invoke } = await import('@tauri-apps/api/core')
+      const open = handlers.get('mt::open-new-tab')!
+      const tab = { id: 'local-tab' }
+      __editorStub.NEW_TAB_WITH_CONTENT.mockResolvedValue(tab)
+      __editorStub.tabs = [tab]
+      invoke.mockImplementation(async (_command, args) =>
+        args?.ticket === 'valid-ticket' && args?.action === 'begin'
+      )
+      try {
+        await open({ payload: { pathname: '/other.md', openTicket: 'foreign-ticket' } })
+        expect(__editorStub.NEW_TAB_WITH_CONTENT).not.toHaveBeenCalled()
+        await open({ payload: { pathname: '/local.md', openTicket: 'valid-ticket' } })
+        expect(__editorStub.FORCE_CLOSE_TAB).toHaveBeenCalledWith(tab, undefined, undefined, {
+          recordHistory: false
+        })
+      } finally {
+        delete __editorStub.tabs
+        invoke.mockReset()
+      }
     })
 
     it('with no markdown content → NEW_UNTITLED_TAB({})', async () => {

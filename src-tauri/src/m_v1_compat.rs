@@ -537,7 +537,7 @@ pub async fn mt_open_file(
     };
 
     let restored = parse_restored_open_format(&args)?;
-    emit_open_new_tab_with_options(&window, &pathname, false, false, false, restored)
+    emit_open_new_tab_with_options(window.app_handle(), window.label(), &pathname, false, false, false, restored)
 
 }
 
@@ -586,7 +586,7 @@ pub async fn mt_cmd_open_file(window: tauri::Window) -> Result<(), String> {
     safe_eprintln!("[v1_compat][open_file][BLOCK_PICKED path={path}]");
     // M-022: picker is an explicit "I want to edit this" gesture →
     // preview_mode=false.
-    emit_open_new_tab(&window, &path, false)
+    emit_open_new_tab(window.app_handle(), window.label(), &path, false)
 }
 
 /// Build the IMarkdownDocumentRaw JSON payload for a given file path.
@@ -605,10 +605,9 @@ pub(crate) fn build_open_new_tab_payload(
     preview_mode: bool,
 ) -> Result<Value, String> {
     use std::io::Read;
-    let resolved = crate::m047_bookmarks::ensure_access(pathname);
-    let initial_metadata = std::fs::metadata(resolved.as_str()).map_err(|_| "MT_OPEN_READ_FAILED")?;
+    let initial_metadata = std::fs::metadata(pathname).map_err(|_| "MT_OPEN_READ_FAILED")?;
     if !initial_metadata.is_file() { return Err("MT_OPEN_NOT_REGULAR".into()); }
-    let file = std::fs::File::open(resolved.as_str()).map_err(|_| "MT_OPEN_READ_FAILED")?;
+    let file = std::fs::File::open(pathname).map_err(|_| "MT_OPEN_READ_FAILED")?;
     let metadata = file.metadata().map_err(|_| "MT_OPEN_READ_FAILED")?;
     if !metadata.is_file() { return Err("MT_OPEN_NOT_REGULAR".into()); }
     let limit = crate::m013b::fs::MAX_READ_BYTES;
@@ -636,55 +635,102 @@ pub(crate) fn build_open_new_tab_payload(
     }))
 }
 
-/// Shared body: read file at `path` and emit mt::open-new-tab with a
-/// IMarkdownDocumentRaw payload. Used by mt_cmd_open_file (picker),
-/// mt_open_file (sidebar click), main.rs setup (CLI args / `open -a`
-/// Apple Events), and (in future) recents wiring.
-///
-/// Generic over the Emitter trait so callers can pass either `tauri::Window`
-/// (the legacy command-handler param type) or `tauri::WebviewWindow`
-/// (the newer window builder return type used by main.rs setup).
-///
-/// `preview_mode` (M-022): pass `true` for Finder/CLI-launched files so
-/// the new tab lands in preview view; pass `false` for sidebar clicks /
-/// picker invocations where the user is actively editing.
-pub(crate) fn emit_open_new_tab<E: tauri::Emitter<tauri::Wry>>(
-    emitter: &E,
+/// Deliver an already authorized native open to a registered editor.
+pub(crate) fn emit_open_new_tab(
+    app: &tauri::AppHandle,
+    label: &str,
     pathname: &str,
     preview_mode: bool,
 ) -> Result<(), String> {
-    emit_open_new_tab_ext(emitter, pathname, preview_mode, false, false)
+    emit_open_new_tab_ext(app, label, pathname, preview_mode, false, false)
 }
 
-pub(crate) fn emit_open_new_tab_ext<E: tauri::Emitter<tauri::Wry>>(
-    emitter: &E,
+pub(crate) fn emit_open_new_tab_ext(
+    app: &tauri::AppHandle,
+    label: &str,
     pathname: &str,
     preview_mode: bool,
     watch_mode: bool,
     diff_mode: bool,
 ) -> Result<(), String> {
-    emit_open_new_tab_with_options(emitter, pathname, preview_mode, watch_mode, diff_mode, None)
+    emit_open_new_tab_with_options(app, label, pathname, preview_mode, watch_mode, diff_mode, None)
 }
 
-fn emit_open_new_tab_with_options<E: tauri::Emitter<tauri::Wry>>(
-    emitter: &E, pathname: &str, preview_mode: bool, watch_mode: bool, diff_mode: bool,
+fn emit_open_new_tab_with_options(
+    app: &tauri::AppHandle,
+    label: &str,
+    pathname: &str,
+    preview_mode: bool,
+    watch_mode: bool,
+    diff_mode: bool,
     restored: Option<Value>,
 ) -> Result<(), String> {
-    let mut markdown_document = build_open_new_tab_payload(pathname, preview_mode).map_err(|code| {
-        // Fire-and-forget sidebar and CLI routes must also report strict read refusal.
-        let _ = emitter.emit("mt::open-file-failed", json!({"code":code}));
-        code
-    })?;
-    if let Some(choice) = restored {
-        markdown_document["options"] = json!({"restoredFormat":choice});
+    use crate::m001_editor_windows::{EditorWindows, OpenAdmission};
+    use std::path::Path;
+
+    let editors = app.state::<EditorWindows>();
+    let editor = editors.ready_target(label).ok_or("MT_EDITOR_UNAVAILABLE")?;
+    let security = app.state::<crate::m013b::SecurityCtx>();
+    let requested = Path::new(pathname);
+    if !requested.is_absolute() {
+        return Err("MT_DOCUMENT_INVALID_PATH".into());
     }
-    if let Some(obj) = markdown_document.as_object_mut() {
-        obj.insert("watchMode".to_string(), json!(watch_mode));
-        obj.insert("diffMode".to_string(), json!(diff_mode));
-    }
-    if let Err(e) = emitter.emit("mt::open-new-tab", &markdown_document) {
-        safe_eprintln!("[v1_compat][open_new_tab][BLOCK_EMIT_FAILED err={e}]");
-        return Err(e.to_string());
+    let access = security.authorize(&editor, requested, "mt::open-file");
+    let mut legacy = None;
+    let canonical = match access.as_ref() {
+        Ok(access) => access.path.clone(),
+        Err(_) if label == "main" => {
+            // The initial editor still receives the legacy launch, Recent
+            // and clipboard routes. Secondary editors require a grant.
+            let bookmark = crate::m047_bookmarks::ensure_access(pathname);
+            let path = crate::m010_security::check_path(Path::new("/"), Path::new(bookmark.as_str()))
+                .map_err(|_| "MT_DOCUMENT_PATH_DENIED")?;
+            legacy = Some(bookmark);
+            path
+        }
+        Err(error) => return Err(error.code.clone()),
+    };
+    let path = canonical.to_str().ok_or("MT_DOCUMENT_INVALID_PATH")?;
+    let ticket = match editors.reserve_open(&editor, canonical.clone())? {
+        OpenAdmission::Deliver(ticket) => ticket,
+        OpenAdmission::Pending(_) => return Ok(()),
+        OpenAdmission::Focus(existing) => {
+            existing.emit_private(app, "mt::activate-owned-document", json!({ "pathname": path }))
+                .map_err(|error| error.to_string())?;
+            if existing != editor {
+                if let Some(window) = app.get_webview_window(existing.label()) {
+                    let _ = window.show();
+                    if window.is_minimized().unwrap_or(false) {
+                        let _ = window.unminimize();
+                    }
+                    let _ = window.set_focus();
+                }
+            }
+            return Ok(());
+        }
+    };
+
+    let result = (|| {
+        let mut document = build_open_new_tab_payload(path, preview_mode)?;
+        security.retain_open_file(&editor, canonical.clone(), access.as_ref().ok(), legacy)
+            .map_err(|error| error.code)?;
+        if let Some(choice) = restored {
+            document["options"] = json!({ "restoredFormat": choice });
+        }
+        document["watchMode"] = json!(watch_mode);
+        document["diffMode"] = json!(diff_mode);
+        document["openTicket"] = json!(ticket.wire());
+        let sent = editor.emit_private(app, "mt::open-new-tab", &document)
+            .map_err(|error| error.to_string())?;
+        if !sent {
+            return Err("MT_EDITOR_UNAVAILABLE".into());
+        }
+        Ok(())
+    })();
+    if let Err(code) = result {
+        editors.cancel_delivery(&editor, ticket);
+        let _ = editor.emit_private(app, "mt::open-file-failed", json!({ "code": code }));
+        return Err(code);
     }
     safe_eprintln!(
         "[v1_compat][open_new_tab][BLOCK_OPENED path={pathname} preview={preview_mode}]"
@@ -1068,7 +1114,7 @@ pub async fn mt_format_link_click(
         target,
         |path| {
             safe_eprintln!("[v1_compat][link][BLOCK_LINK_DOCUMENT_TAB]");
-            emit_open_new_tab(&window, path, false)
+            emit_open_new_tab(window.app_handle(), window.label(), path, false)
         },
         |url| window.app_handle().opener().open_url(url, None::<&str>)
             .map_err(|e| format!("Failed to open URL: {e}")),

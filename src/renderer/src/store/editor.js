@@ -18,6 +18,7 @@ import { resolveTabBarPreference } from '../util/editorTabVisibility'
 import { findCloseSuccessor, moveTabWithinGroup, projectEditorTabs } from '../util/editorTabOrder'
 import { recomputeDocumentSaved, applyDocumentFormat, captureFormatChoice, captureRestoredFormat, captureSessionFormats, captureDocumentFormat, serializedSavedText, captureSavedCheckpoint } from '../util/documentFormat'
 import { ipcDocumentSave } from '../ipc/runtime/documentSave'
+import { ipcInvoke } from '../ipc/contract'
 import { useRecentlyClosedStore } from './recentlyClosed'
 import { usePinnedStore } from './pinned'
 import {
@@ -1407,7 +1408,7 @@ export const useEditorStore = defineStore('editor', {
       })
     },
 
-    FORCE_CLOSE_TAB(file, displayed = this.displayedTabs, removed = new Set([file.id])) {
+    FORCE_CLOSE_TAB(file, displayed = this.displayedTabs, removed = new Set([file.id]), { recordHistory = true } = {}) {
       const { tabs, currentFile } = this
       const index = tabs.findIndex((t) => t.id === file.id)
       if (index > -1) {
@@ -1419,7 +1420,7 @@ export const useEditorStore = defineStore('editor', {
         // stripIndex is the tab's original position. Only saved-file
         // tabs (pathname) are recoverable — untitled drafts stay outside
         // by owner decision.
-        if (file.pathname) {
+        if (file.pathname && recordHistory) {
           const projectStore = useProjectStore()
           const root =
             (projectStore.projectTrees || []).find((r) => file.pathname.startsWith(r.pathname))
@@ -1435,6 +1436,14 @@ export const useEditorStore = defineStore('editor', {
           })
         }
         tabs.splice(index, 1)
+        if (file.nativeOpenTicket) {
+          void ipcInvoke('mt::document::transition', {
+            ticket: file.nativeOpenTicket,
+            action: 'release'
+          }, { timeoutMs: Infinity }).catch(error => {
+            console.warn('[editor][open-ownership][BLOCK_RELEASE_FAILED]', error)
+          })
+        }
         this.updateTabIdToIndex()
         // C-SURFACE-OWNERSHIP: closing a streamed tab kills its active
         // binding synchronously with the splice — no dangling binding
@@ -1897,7 +1906,7 @@ export const useEditorStore = defineStore('editor', {
      * @param {{markdownDocument: IMarkdownDocumentRaw, selected?: boolean}} obj The markdown document
      * and optional whether the tab should become the selected tab (true if not set).
      */
-    async NEW_TAB_WITH_CONTENT({ markdownDocument, options = {}, selected }) {
+    async NEW_TAB_WITH_CONTENT({ markdownDocument, options = {}, selected, nativeOpenTicket }) {
       if (this.documentWindowClosing) return false
       if (!markdownDocument) {
         console.warn('Cannot create a file tab without a markdown document!')
@@ -1951,8 +1960,9 @@ export const useEditorStore = defineStore('editor', {
         // the second open sees the first one's tab and just focuses it.
         const existingTab = tabs.find((t) => window.fileUtils.isSamePathSync(t.pathname, pathname))
         if (existingTab) {
-          this.UPDATE_CURRENT_FILE(existingTab)
-          return
+          if (nativeOpenTicket) existingTab.nativeOpenTicket = nativeOpenTicket
+          if (selected || !nativeOpenTicket) this.UPDATE_CURRENT_FILE(existingTab)
+          return existingTab
         }
 
         if (currentFile) {
@@ -1969,6 +1979,7 @@ export const useEditorStore = defineStore('editor', {
         // Old session metadata can request a policy, never prove current disk bytes.
         const { restoredFormat, encoding, lineEnding, trimTrailingNewline, adjustLineEndingOnSave, isMixedLineEndings: ignoredMixed, ...viewOptions } = options
         const docState = createDocumentState({ ...markdownDocument, ...viewOptions })
+        if (nativeOpenTicket) docState.nativeOpenTicket = nativeOpenTicket
         try {
           if (restoredFormat !== undefined) {
             const choice = captureRestoredFormat(restoredFormat)
@@ -2027,6 +2038,7 @@ export const useEditorStore = defineStore('editor', {
           this._subscribeFileWatch(pathname)
           ipcRecent.add(pathname).catch(() => {})
         }
+        return docState
       } finally {
         this._opensInFlight = Math.max(0, (this._opensInFlight || 0) - 1)
       }

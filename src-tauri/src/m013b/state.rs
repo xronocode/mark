@@ -36,7 +36,7 @@ pub(crate) enum GrantKind {
 struct PathGrant {
     path: PathBuf,
     kind: GrantKind,
-    _bookmark: Option<BookmarkAccess>,
+    _bookmark: Option<Arc<BookmarkAccess>>,
 }
 
 pub(crate) struct GrantedPath {
@@ -131,6 +131,30 @@ impl SecurityCtx {
         }
         let path = m010_security::check_path(Path::new("/"), selected)
             .map_err(|error| IpcError::from_security_path("fs grant", error))?;
+        self.store_grant(owner, path, kind, bookmark.map(Arc::new))
+    }
+
+    pub(crate) fn retain_open_file(
+        &self,
+        owner: &EditorTarget,
+        canonical: PathBuf,
+        existing: Option<&GrantedPath>,
+        reopened: Option<BookmarkAccess>,
+    ) -> Result<(), IpcError> {
+        let lease = existing
+            .and_then(|scope| scope.grant._bookmark.clone())
+            .or_else(|| reopened.filter(BookmarkAccess::is_scoped).map(Arc::new));
+        self.store_grant(owner, canonical, GrantKind::File, lease)
+            .map(drop)
+    }
+
+    fn store_grant(
+        &self,
+        owner: &EditorTarget,
+        path: PathBuf,
+        kind: GrantKind,
+        bookmark: Option<Arc<BookmarkAccess>>,
+    ) -> Result<PathBuf, IpcError> {
         let grant = Arc::new(PathGrant {
             path: path.clone(),
             kind,

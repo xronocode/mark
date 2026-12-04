@@ -59,6 +59,7 @@ import { setLanguage, t } from './i18n'
 import notice from './services/notification'
 import { createBookmarkPersistenceWarningDrain } from './util/bookmarkPersistenceWarning'
 import { ipcFs } from './ipc/runtime'
+import { ipcInvoke } from './ipc/contract'
 import { initTextOpsListener } from './components/extensionGallery/textOps'
 
 let installed = false
@@ -146,7 +147,10 @@ const setupIpcListenersImpl = async () => {
   const prefs = usePreferencesStore()
   const projectStore = useProjectStore()
   const editorStore = useEditorStore()
-  const drainBookmarkWarning = getCurrentWindow().label === 'main'
+  const label = getCurrentWindow().label
+  const isEditor = label === 'main' || label.startsWith('editor-')
+  const editorDestination = { target: { kind: 'WebviewWindow', label } }
+  const drainBookmarkWarning = label === 'main'
     ? createBookmarkPersistenceWarningDrain({
       invoke, notify: (options) => notice.notify(options), translate: t
     })
@@ -173,7 +177,7 @@ const setupIpcListenersImpl = async () => {
   // Register every listener in parallel. Promise.all guarantees we have
   // ALL handlers wired before BLOCK_LISTENERS_READY fires; the V-M-025
   // ordering invariant requires this to precede BLOCK_DRAIN_INVOKED.
-  await Promise.all([
+  const registrations = [
     // mt::user-preference — fires on every cross-window pref change
     // (broadcast from backend mt_set_user_preference). When Settings
     // window changes theme, editor window receives this and updates.
@@ -206,7 +210,7 @@ const setupIpcListenersImpl = async () => {
       if (payload && typeof payload === 'object' && payload.type) {
         projectStore.ENQUEUE_TREE_EVENT(payload)
       }
-    }, { target: { kind: 'WebviewWindow', label: getCurrentWindow().label } }),
+    }, editorDestination),
 
     // Per-tab batch-save events. Single-tab save flow folds these into
     // the invoke return (FILE_SAVE etc.), but mt_save_and_close_tabs
@@ -243,124 +247,153 @@ const setupIpcListenersImpl = async () => {
     listen('mt::bootstrap-editor', (event) => {
       if (event?.payload) editorStore.APPLY_BOOTSTRAP_EDITOR(event.payload)
     }),
-    listen('mt::open-file-failed', (event) => {
-      editorStore._notifyFileOpenError(event?.payload?.code)
-    }),
-    listen('mt::open-new-tab', async (event) => {
-      // V-M-025 trace: every tab arrival (drain OR direct-emit) emits
-      // this marker so invariant (3)/(6) — "every queued path appears
-      // in exactly one NEW_TAB_RECEIVED" — is grep-checkable.
-      const _p = event?.payload
-      const _basename =
-        _p && typeof _p === 'object' && typeof _p.pathname === 'string'
-          ? String(_p.pathname).split('/').pop() || _p.pathname
-          : '<no-path>'
-      const _previewModeFlag =
-        _p && typeof _p === 'object' && typeof _p.previewMode === 'boolean'
-          ? _p.previewMode
-          : false
-      // eslint-disable-next-line no-console
-      console.log(
-        `[boot][pending_opens][BLOCK_NEW_TAB_RECEIVED elapsed_ms=${_elapsedMs()} path=${_basename} previewMode=${_previewModeFlag}]`
-      )
-      // FIX-002: attribute the sidebar-click open latency — when a click
-      // mark exists, this diff covers the click → backend read → event
-      // arrival leg (tab creation itself is synchronous below).
-      if (typeof window !== 'undefined' && typeof window.__openFileClickAt === 'number') {
-        const sinceClick = Math.round(performance.now() - window.__openFileClickAt)
+    ...(isEditor ? [
+      listen('mt::open-file-failed', (event) => {
+        editorStore._notifyFileOpenError(event?.payload?.code)
+      }, editorDestination),
+      listen('mt::activate-owned-document', (event) => {
+        const pathname = event?.payload?.pathname
+        if (typeof pathname !== 'string') return
+        const tab = editorStore.tabs.find(file => window.fileUtils.isSamePathSync(file.pathname, pathname))
+        if (tab) editorStore.UPDATE_CURRENT_FILE(tab)
+      }, editorDestination),
+      listen('mt::open-new-tab', async (event) => {
+        // V-M-025 trace: every tab arrival (drain OR direct-emit) emits
+        // this marker so invariant (3)/(6) — "every queued path appears
+        // in exactly one NEW_TAB_RECEIVED" — is grep-checkable.
+        const _p = event?.payload
+        const _basename =
+          _p && typeof _p === 'object' && typeof _p.pathname === 'string'
+            ? String(_p.pathname).split('/').pop() || _p.pathname
+            : '<no-path>'
+        const _previewModeFlag =
+          _p && typeof _p === 'object' && typeof _p.previewMode === 'boolean'
+            ? _p.previewMode
+            : false
         // eslint-disable-next-line no-console
         console.log(
-          `[boot][pending_opens][BLOCK_OPEN_FILE_ARRIVAL since_click_ms=${sinceClick} path=${_basename}]`
+          `[boot][pending_opens][BLOCK_NEW_TAB_RECEIVED elapsed_ms=${_elapsedMs()} path=${_basename} previewMode=${_previewModeFlag}]`
         )
-        // Hand the arrival time to the tab-creation and first-paint
-        // markers (editor store / editor.vue) — same renderer clock.
-        window.__openFileArrivalAt = performance.now()
-        window.__openFileClickAt = undefined
-      }
-
-      // v1 sent (markdownDocument, options, selected); via Tauri the
-      // payload is a single object — pick fields tolerantly.
-      const p = event?.payload
-      if (!p || typeof p !== 'object') {
-        // F-01: malformed payload (string / null / missing) — log marker
-        // for verification and bail without touching tabs.
-        // eslint-disable-next-line no-console
-        console.debug('[editor][preview][BLOCK_PAYLOAD_INVALID reason=missing-field]')
-        return
-      }
-      const markdownDocument =
-        p.markdown !== undefined || p.pathname ? p : p.markdownDocument
-      const options = p.options || {}
-      const selected = typeof p.selected === 'boolean' ? p.selected : true
-      if (markdownDocument) {
-        // C-FILE-POSITION-MEMORY: the action is async (position-restore
-        // leg); the arrival must await it so the recently-closed consume
-        // and the watchMode/diffMode/previewMode flags below resolve
-        // against the created tab id instead of racing an empty store.
-        await editorStore.NEW_TAB_WITH_CONTENT({ markdownDocument, options, selected })
-      } else {
-        editorStore.NEW_UNTITLED_TAB({})
-      }
-      // C-FIX-009-RECENTLY-CLOSED: every open path funnels through this
-      // arrival, so an independently opened file consumes its closed-tab
-      // history entry here (popover rows, ⇧⌘T, Reopen all, Recent files,
-      // dialog, drag-drop and clipboard all land on mt::open-new-tab).
-      // Harness contexts exercise this listener without an active pinia
-      // (no UI history to update) — skip rather than fail the arrival.
-      if (p.pathname) {
-        try {
-          const { useRecentlyClosedStore } = await import('./store/recentlyClosed')
-          useRecentlyClosedStore().CONSUME(p.pathname)
-        } catch { /* no active pinia — nothing to consume */ }
-      }
-      const tabs = Array.isArray(editorStore.tabs) ? editorStore.tabs : []
-      const targetTab = selected
-        ? editorStore.currentFile
-        : tabs[tabs.length - 1]
-      const targetTabId = targetTab?.id
-      // M-022: preview-mode flag is set by Agent A's backend hook on
-      // Finder/CLI-launched files. Apply AFTER tab creation so the new
-      // tab id resolves through editorStore.currentFile (or the last
-      // pushed tab when selected=false). We gate on the user pref so the
-      // setting takes effect immediately without a relaunch.
-      if (p.watchMode) {
-        const tab = editorStore.tabs.find((item) => item.id === targetTabId)
-        if (tab) tab.watchMode = true
-      }
-      if (p.diffMode) {
-        const tab = editorStore.tabs.find((item) => item.id === targetTabId)
-        if (tab) tab.diffMode = true
-      }
-      if (p.previewMode) {
-        const { usePreferencesStore: _usePref } = await import('./store/preferences')
-        const _prefs = _usePref()
-        if (typeof p.previewMode !== 'boolean') {
+        // FIX-002: attribute the sidebar-click open latency — when a click
+        // mark exists, this diff covers the click → backend read → event
+        // arrival leg (tab creation itself is synchronous below).
+        if (typeof window !== 'undefined' && typeof window.__openFileClickAt === 'number') {
+          const sinceClick = Math.round(performance.now() - window.__openFileClickAt)
           // eslint-disable-next-line no-console
-          console.debug('[editor][preview][BLOCK_PAYLOAD_INVALID reason=wrong-type]')
+          console.log(
+            `[boot][pending_opens][BLOCK_OPEN_FILE_ARRIVAL since_click_ms=${sinceClick} path=${_basename}]`
+          )
+          // Hand the arrival time to the tab-creation and first-paint
+          // markers (editor store / editor.vue) — same renderer clock.
+          window.__openFileArrivalAt = performance.now()
+          window.__openFileClickAt = undefined
+        }
+
+        // v1 sent (markdownDocument, options, selected); via Tauri the
+        // payload is a single object — pick fields tolerantly.
+        const p = event?.payload
+        if (!p || typeof p !== 'object') {
+          // F-01: malformed payload (string / null / missing) — log marker
+          // for verification and bail without touching tabs.
+          // eslint-disable-next-line no-console
+          console.debug('[editor][preview][BLOCK_PAYLOAD_INVALID reason=missing-field]')
           return
         }
-        if (!_prefs.previewModeOnFinderOpen) return
-        const newTabId = targetTabId
-        if (newTabId) {
-          // eslint-disable-next-line no-console
-          console.log(`[editor][preview][BLOCK_PREVIEW_MODE tab=${newTabId} path=${_basename}]`)
-          editorStore.APPLY_PREVIEW_MODE(newTabId, true)
-        }
-      }
-      // Auto-detect .before sidecar: if file has a {path}.before neighbor
-      // and diffMode wasn't explicitly set, auto-enable diff view.
-      if (!p.diffMode && p.pathname) {
-        ipcFs.stat(p.pathname + '.before').then((st) => {
-          if (!st || !st.isFile) return
-          const tab = editorStore.tabs.find((item) => item.id === targetTabId)
-          if (tab && tab.pathname === p.pathname && !tab.diffMode) {
-            // eslint-disable-next-line no-console
-            console.log(`[editor][diff][BLOCK_AUTO_DIFF_TRIGGERED path=${_basename}]`)
-            tab.diffMode = true
+        const markdownDocument =
+          p.markdown !== undefined || p.pathname ? p : p.markdownDocument
+        const options = p.options || {}
+        const selected = typeof p.selected === 'boolean' ? p.selected : true
+        const ticket = typeof p.openTicket === 'string' ? p.openTicket : null
+        const acknowledge = (action) => ipcInvoke('mt::document::transition', { ticket, action }, {
+          timeoutMs: Infinity
+        })
+        if (ticket && (!markdownDocument || !await acknowledge('begin'))) return
+
+        let adopted
+        try {
+          if (markdownDocument) {
+            // Wait for position restoration before confirming the local tab.
+            adopted = await editorStore.NEW_TAB_WITH_CONTENT({
+              markdownDocument, options, selected, ...(ticket ? { nativeOpenTicket: ticket } : {})
+            })
+          } else {
+            editorStore.NEW_UNTITLED_TAB({})
           }
-        }).catch((err) => console.debug(`[editor][diff][BLOCK_BEFORE_STAT_FAILED path=${_basename}]`, err))
-      }
-    }),
+        } catch (error) {
+          if (ticket) await acknowledge('decline')
+          throw error
+        }
+        if (ticket) {
+          if (!adopted) {
+            await acknowledge('decline')
+            return
+          }
+          if (!await acknowledge('commit')) {
+            if (editorStore.tabs.some(tab => tab.id === adopted.id)) {
+              editorStore.FORCE_CLOSE_TAB(adopted, undefined, undefined, { recordHistory: false })
+            }
+            return
+          }
+        }
+        // C-FIX-009-RECENTLY-CLOSED: every open path funnels through this
+        // arrival, so an independently opened file consumes its closed-tab
+        // history entry here (popover rows, ⇧⌘T, Reopen all, Recent files,
+        // dialog, drag-drop and clipboard all land on mt::open-new-tab).
+        // Harness contexts exercise this listener without an active pinia
+        // (no UI history to update) — skip rather than fail the arrival.
+        if (p.pathname) {
+          try {
+            const { useRecentlyClosedStore } = await import('./store/recentlyClosed')
+            useRecentlyClosedStore().CONSUME(p.pathname)
+          } catch { /* no active pinia — nothing to consume */ }
+        }
+        const tabs = Array.isArray(editorStore.tabs) ? editorStore.tabs : []
+        const targetTab = adopted ?? (selected ? editorStore.currentFile : tabs[tabs.length - 1])
+        const targetTabId = targetTab?.id
+        // M-022: preview-mode flag is set by Agent A's backend hook on
+        // Finder/CLI-launched files. Apply AFTER tab creation so the new
+        // tab id resolves through editorStore.currentFile (or the last
+        // pushed tab when selected=false). We gate on the user pref so the
+        // setting takes effect immediately without a relaunch.
+        if (p.watchMode) {
+          const tab = editorStore.tabs.find((item) => item.id === targetTabId)
+          if (tab) tab.watchMode = true
+        }
+        if (p.diffMode) {
+          const tab = editorStore.tabs.find((item) => item.id === targetTabId)
+          if (tab) tab.diffMode = true
+        }
+        if (p.previewMode) {
+          const { usePreferencesStore: _usePref } = await import('./store/preferences')
+          const _prefs = _usePref()
+          if (typeof p.previewMode !== 'boolean') {
+            // eslint-disable-next-line no-console
+            console.debug('[editor][preview][BLOCK_PAYLOAD_INVALID reason=wrong-type]')
+            return
+          }
+          if (!_prefs.previewModeOnFinderOpen) return
+          const newTabId = targetTabId
+          if (newTabId) {
+            // eslint-disable-next-line no-console
+            console.log(`[editor][preview][BLOCK_PREVIEW_MODE tab=${newTabId} path=${_basename}]`)
+            editorStore.APPLY_PREVIEW_MODE(newTabId, true)
+          }
+        }
+        // Auto-detect .before sidecar: if file has a {path}.before neighbor
+        // and diffMode wasn't explicitly set, auto-enable diff view.
+        if (!p.diffMode && p.pathname) {
+          ipcFs.stat(p.pathname + '.before').then((st) => {
+            if (!st || !st.isFile) return
+            const tab = editorStore.tabs.find((item) => item.id === targetTabId)
+            if (tab && tab.pathname === p.pathname && !tab.diffMode) {
+              // eslint-disable-next-line no-console
+              console.log(`[editor][diff][BLOCK_AUTO_DIFF_TRIGGERED path=${_basename}]`)
+              tab.diffMode = true
+            }
+          }).catch((err) => console.debug(`[editor][diff][BLOCK_BEFORE_STAT_FAILED path=${_basename}]`, err))
+        }
+      }, editorDestination),
+    ] : []),
 
     // Live cross-window listener kept after audit-M-1. Other channels
     // (file-save{,-as}, move/rename-file, set-line-ending, window-zoom,
@@ -387,7 +420,8 @@ const setupIpcListenersImpl = async () => {
 
     // M-045 extension text operations (text.insert / text.transform).
     initTextOpsListener(),
-  ])
+  ]
+  await Promise.all(registrations)
   installed = true
   // Retained legacy marker for backwards-compat with smoke-script grep.
   console.log('[boot][ipc][BLOCK_PREFS_LISTENER_REGISTERED]')
@@ -396,21 +430,13 @@ const setupIpcListenersImpl = async () => {
   // V-M-025 invariant (1): LISTENERS_READY immediately precedes
   // DRAIN_INVOKED. Count includes the two extension text-operation listeners.
   console.log(
-    `[boot][pending_opens][BLOCK_LISTENERS_READY elapsed_ms=${_elapsedMs()} count=${drainBookmarkWarning ? 13 : 12}]`
+    `[boot][pending_opens][BLOCK_LISTENERS_READY elapsed_ms=${_elapsedMs()} count=${registrations.length + 1}]`
   )
 
-  // F-FILE-OPEN-PENDING (alpha.5) + M-025 perf-pending-opens-parallel
-  // (alpha.6): drain pending file-open paths queued by RunEvent::Opened
-  // (Apple Event from Finder/Open With) and CLI args. Per Tauri 2 docs
-  // RunEvent::Opened fires BEFORE Ready/Window so the renderer's
-  // mt::open-new-tab listener isn't yet active when the event lands —
-  // backend stashes paths in PendingOpens AppState. Now (after every
-  // listener is registered, in parallel with Vue mount), invoke the
-  // drain: backend emits mt::open-new-tab for each path with
-  // preview_mode=true (M-022) and flips its `drained: bool` flag so
-  // subsequent RunEvent::Opened bursts go through the direct-emit path
-  // (see main.rs RunEvent handler). Race-free; no timing assumptions.
-  //
+  if (!isEditor) return
+
+  // The native queue drains after its destination has registered listeners.
+  // setupIpcListeners runs in parallel with Vue mount.
   // V-M-025 invariant (2): exactly one of {DRAIN_RESPONSE_RECEIVED,
   // DRAIN_FAILED} follows DRAIN_INVOKED. Invariant (5) parallelism:
   // BLOCK_DRAIN_INVOKED.elapsed_ms < BLOCK_APP_MOUNTED.elapsed_ms — this

@@ -5,9 +5,9 @@
     "file": "src/renderer/src/ipc/contract/types.ts",
     "generated_from": "CommandMap interface"
   },
-  "generated_at": "2026-11-10T09:36:34.048Z",
+  "generated_at": "2026-12-04T20:08:09.563Z",
   "counts": {
-    "commands": 53,
+    "commands": 59,
     "error_codes": 4
   },
   "error_codes": [
@@ -19,6 +19,14 @@
   "channels": [
     {
       "name": "mt::document::choose_save_target",
+      "direction": "renderer->main",
+      "transport": "invoke",
+      "layer": "M-013-A",
+      "has_args": true,
+      "has_result": true
+    },
+    {
+      "name": "mt::document::transition",
       "direction": "renderer->main",
       "transport": "invoke",
       "layer": "M-013-A",
@@ -234,7 +242,7 @@
       "has_result": true
     },
     {
-      "name": "mt::prefs::set",
+      "name": "mt::prefs::mutate_pin",
       "direction": "renderer->main",
       "transport": "invoke",
       "layer": "M-013-A",
@@ -242,7 +250,7 @@
       "has_result": true
     },
     {
-      "name": "mt::prefs::mutate_pin",
+      "name": "mt::prefs::set",
       "direction": "renderer->main",
       "transport": "invoke",
       "layer": "M-013-A",
@@ -290,7 +298,7 @@
       "has_result": true
     },
     {
-      "name": "mt::recent::remove",
+      "name": "mt::recent::list_dated",
       "direction": "renderer->main",
       "transport": "invoke",
       "layer": "M-013-A",
@@ -298,7 +306,7 @@
       "has_result": true
     },
     {
-      "name": "mt::recent::list_dated",
+      "name": "mt::recent::remove",
       "direction": "renderer->main",
       "transport": "invoke",
       "layer": "M-013-A",

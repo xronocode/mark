@@ -54,6 +54,7 @@ const TAURI_V2_FIXTURE: &str =
 // through SavedTabState rather than M-013-A CommandMap.
 const REGISTERED_COMMANDS: &[&str] = &[
     "mt_document_choose_save_target",
+    "mt_document_transition",
     "mt_document_write_snapshot",
     "mt_fonts_list",
     "mt_fs_copy",
