@@ -18,6 +18,8 @@
 // END_MODULE_MAP
 
 // START_CHANGE_SUMMARY
+//   - 2026-12-04 CI: construct the HTTP-date retry fixture on an exact
+//     second so its minimum-delay assertion does not depend on clock phase.
 //   - 2026-11-26 integration-acks fix pins: failing-first —
 //     ext_apply_same_key_across_extensions_keeps_distinct_acks (two
 //     fixtures post parallel same-client-key batches; the delayed ack
@@ -3453,10 +3455,13 @@ async fn invoke_http_date_retry_after_is_honored() {
     let mut manifest = test_manifest("date-retry-invoke-fixture");
     manifest.discovery.base_url = format!("http://{}", listener.local_addr().unwrap());
     manifest.invoke.timeout_secs = 5;
-    // The extension answers with an IMF-fixdate pause of ~1 s (inside the
-    // ceiling): the retry must honor the parsed date, not fall back to the
-    // short default pause (the audited «does not parse the date» gap).
-    let requested = std::time::SystemTime::now() + std::time::Duration::from_secs(1);
+    // HTTP-date has whole-second precision. The second boundary two ticks
+    // ahead leaves between one and two seconds, within the retry ceiling.
+    let current_second = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let requested = std::time::UNIX_EPOCH + std::time::Duration::from_secs(current_second + 2);
     let server = serve_scripted(listener, vec![
         ("429 Too Many Requests", format!("retry-after: {}\r\n", imf_fixdate(requested)), "slow down"),
         ("200 OK", String::new(), r#"{"fixture":"ok"}"#),
@@ -3472,6 +3477,7 @@ async fn invoke_http_date_retry_after_is_honored() {
         elapsed >= std::time::Duration::from_millis(900),
         "the IMF-fixdate Retry-After was parsed and honored (not the 500 ms default): {elapsed:?}"
     );
+    assert!(std::time::SystemTime::now() >= requested, "the retry reached the HTTP-date deadline");
 }
 
 #[tokio::test]

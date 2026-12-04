@@ -11,18 +11,22 @@
 //
 // START_MODULE_MAP
 //   POPUP_CHANNEL - IPC channel for native context menus.
+//   editor-tab pin drag tests - exercise the gesture's installed event routes with the real capture and pinned stores.
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - 2026-12-04 C-SIDEBAR-FILES-RECENTS: cover cancellation, drop routing, and superseded announcements for native pointer and touch gestures.
 //   LAST_CHANGE: v1.1.0 - 2026-12-03 C-SIDEBAR-FILES-RECENTS: verify capture, eligibility and stable context-menu IDs.
 // END_CHANGE_SUMMARY
 
+import { ref } from 'vue'
 import { setupTestPinia } from '../pinia'
 import { useEditorStore } from '@/store/editor'
 import { usePinnedStore } from '@/store/pinned'
 import { showContextMenu as showTabMenu } from '@/contextMenu/tabs'
 import { showContextMenu as showTreeMenu } from '@/contextMenu/sideBar'
 import { captureTabPin, pinFile } from '@/contextMenu/tabs/actions'
+import { createEditorPinDrag, editorPinDrag } from '@/contextMenu/tabs/pinDrag'
 
 const POPUP_CHANNEL = 'mt::window-popup-context-menu'
 vi.mock('@/i18n', () => ({ t: (key) => key }))
@@ -153,5 +157,153 @@ describe('context menu pin intent', () => {
 
     await pinFile(capture, true)
     expect(pinned.APPLY_PIN_INTENT.mock.calls[0][1]()).toBe(false)
+  })
+})
+
+describe('editor-tab pin drag', () => {
+  let drag
+  let editor
+  let pinned
+  let registrations
+  let sidebarVisible
+  let cancelSort
+  let hitTest
+  let target
+  let oldHitTest
+  let oldPointerEnabled
+  const pointer = { isTrusted: true, button: 0, clientX: 42, clientY: 35 }
+
+  const dispatch = (name, event = pointer) => registrations.mock.calls
+    .findLast(([type, , options]) => type === name && options?.signal && !options.signal.aborted)?.[1](event)
+
+  beforeEach(() => {
+    setupTestPinia()
+    editor = useEditorStore()
+    pinned = usePinnedStore()
+    editor.tabs = [{ id: 'drag-source', pathname: '/tmp/a.md' }]
+    vi.spyOn(pinned, 'APPLY_PIN_INTENT').mockResolvedValue('changed')
+    registrations = vi.spyOn(window, 'addEventListener')
+    sidebarVisible = ref(true)
+    cancelSort = vi.fn()
+    target = document.createElement('div')
+    target.dataset.editorPinTarget = 'panel'
+    target.append(document.createElement('span'))
+    hitTest = vi.fn(() => target.firstElementChild)
+    oldHitTest = Object.getOwnPropertyDescriptor(document, 'elementFromPoint')
+    oldPointerEnabled = Object.getOwnPropertyDescriptor(navigator, 'pointerEnabled')
+    Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: hitTest })
+    Object.defineProperty(navigator, 'pointerEnabled', { configurable: true, value: true })
+    drag = createEditorPinDrag(() => sidebarVisible.value)
+  })
+
+  afterEach(() => {
+    drag.end()
+    registrations.mockRestore()
+    if (oldHitTest) Object.defineProperty(document, 'elementFromPoint', oldHitTest)
+    else delete document.elementFromPoint
+    if (oldPointerEnabled) Object.defineProperty(navigator, 'pointerEnabled', oldPointerEnabled)
+    else delete navigator.pointerEnabled
+  })
+
+  it.each([
+    ['changed', 'sideBar.pinned.dropAdded'],
+    ['unchanged', 'sideBar.pinned.dropAlreadyPinned'],
+    ['failed', 'sideBar.pinned.writeFailedTitle']
+  ])('routes a %s drop to one pin and announces its result after cancelling the sort', async (result, announcement) => {
+    pinned.APPLY_PIN_INTENT.mockResolvedValue(result)
+    drag.start(editor.tabs[0], cancelSort)
+    dispatch('pointermove', { ...pointer, isTrusted: false })
+    dispatch('pointerup', { ...pointer, isTrusted: false })
+    dispatch('pointerup', { ...pointer, button: 2 })
+    expect(hitTest).not.toHaveBeenCalled()
+    expect(pinned.APPLY_PIN_INTENT).not.toHaveBeenCalled()
+
+    dispatch('pointermove')
+    expect(editorPinDrag.target).toBe('panel')
+    expect(hitTest).toHaveBeenLastCalledWith(42, 35)
+    const release = registrations.mock.calls.find(([type]) => type === 'pointerup')
+    dispatch('pointerup')
+    release[1](pointer)
+    await Promise.resolve()
+
+    expect(cancelSort).toHaveBeenCalledTimes(1)
+    expect(pinned.APPLY_PIN_INTENT).toHaveBeenCalledExactlyOnceWith({ kind: 'set', path: '/tmp/a.md', pinned: true }, expect.any(Function))
+    expect(cancelSort.mock.invocationCallOrder[0]).toBeLessThan(pinned.APPLY_PIN_INTENT.mock.invocationCallOrder[0])
+    expect(release[2].signal.aborted).toBe(true)
+    expect(editorPinDrag).toMatchObject({ eligible: false, target: null, announcement })
+  })
+
+  it('leaves an ordinary tab sort to Dragula when released outside either pin target', () => {
+    target.dataset.editorPinTarget = 'other'
+    drag.start(editor.tabs[0], cancelSort)
+    dispatch('pointermove')
+    expect(editorPinDrag.target).toBeNull()
+    dispatch('pointerup')
+    expect(cancelSort).not.toHaveBeenCalled()
+    expect(pinned.APPLY_PIN_INTENT).not.toHaveBeenCalled()
+    expect(editorPinDrag.eligible).toBe(false)
+    drag.cancel()
+    expect(cancelSort).not.toHaveBeenCalled()
+  })
+
+  it('rejects an obsolete tab and cancels when a live source becomes unavailable', () => {
+    drag.start({ ...editor.tabs[0] }, cancelSort)
+    expect(registrations.mock.calls.some(([type]) => type === 'pointerup')).toBe(false)
+    drag.start(editor.tabs[0], cancelSort)
+    dispatch('pointermove')
+    pinned.SET_PATH_AVAILABILITY('/tmp/a.md', 'missing')
+    expect(cancelSort).toHaveBeenCalledOnce()
+    expect(editorPinDrag).toMatchObject({ eligible: false, target: null })
+    expect(pinned.APPLY_PIN_INTENT).not.toHaveBeenCalled()
+  })
+
+  it('tracks a sidebar shown during the gesture and clears the preview if it hides again', () => {
+    sidebarVisible.value = false
+    drag.start(editor.tabs[0], cancelSort)
+    dispatch('pointermove')
+    expect(editorPinDrag.target).toBeNull()
+    expect(hitTest).not.toHaveBeenCalled()
+    sidebarVisible.value = true
+    target.dataset.editorPinTarget = 'header'
+    dispatch('pointermove')
+    expect(editorPinDrag.target).toBe('header')
+    sidebarVisible.value = false
+    expect(editorPinDrag).toMatchObject({ eligible: false, target: null })
+    dispatch('pointerup')
+    expect(cancelSort).not.toHaveBeenCalled()
+    expect(pinned.APPLY_PIN_INTENT).not.toHaveBeenCalled()
+  })
+
+  it('handles an Escape gesture without swallowing ordinary keys or pinning a removed tab', () => {
+    const keyEvent = { preventDefault: vi.fn(), stopPropagation: vi.fn() }
+    drag.start(editor.tabs[0], cancelSort)
+    dispatch('keydown', { ...keyEvent, key: 'Tab' })
+    expect(keyEvent.preventDefault).not.toHaveBeenCalled()
+    dispatch('keydown', { ...keyEvent, key: 'Escape' })
+    expect(keyEvent.preventDefault).toHaveBeenCalledOnce()
+    expect(keyEvent.stopPropagation).toHaveBeenCalledOnce()
+    drag.start(editor.tabs[0], cancelSort)
+    editor.tabs = []
+    expect(cancelSort).toHaveBeenCalledTimes(2)
+    expect(pinned.APPLY_PIN_INTENT).not.toHaveBeenCalled()
+  })
+
+  it('pins a single-touch release and cancels later multi-touch gestures without announcing the old drop', async () => {
+    Object.defineProperty(navigator, 'pointerEnabled', { configurable: true, value: false })
+    const touch = { isTrusted: true, touches: [{ clientX: 5, clientY: 7 }], changedTouches: [{ clientX: 5, clientY: 7 }] }
+    drag.start(editor.tabs[0], cancelSort)
+    dispatch('touchstart', touch)
+    dispatch('touchmove', touch)
+    expect(editorPinDrag.target).toBe('panel')
+    expect(hitTest).toHaveBeenLastCalledWith(5, 7)
+    dispatch('touchend', touch)
+    drag.start(editor.tabs[0], cancelSort)
+    dispatch('touchstart', { ...touch, touches: [{}, {}] })
+    drag.start(editor.tabs[0], cancelSort)
+    dispatch('touchmove', { ...touch, touches: [{}, {}] })
+    expect(cancelSort).toHaveBeenCalledTimes(3)
+    expect(pinned.APPLY_PIN_INTENT).toHaveBeenCalledOnce()
+    await Promise.resolve()
+    expect(editorPinDrag.announcement).toBe('')
   })
 })
