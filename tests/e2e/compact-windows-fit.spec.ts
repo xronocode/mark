@@ -533,6 +533,51 @@ test.describe('Open documents at the editor minimum', () => {
     await expect(popup).toBeHidden()
   })
 
+  test('moves focus from the overflow button to the editor when View hides the strip', async ({ page }) => {
+    await installCompactPrefs(page)
+    await atSize(page, 600, 400)
+    await bootEditor(page, { tabBarVisibility: true, sideBarVisibility: false })
+    await page.evaluate(() => {
+      const fixture = (window as any).__mockInvoke
+      const stat = fixture.mt_fs_stat()
+      const read = fixture.mt_fs_read
+      fixture.mt_fs_stat = ({ path }: { path: string }) => path.endsWith('.before')
+        ? { isFile: false, isDirectory: false }
+        : stat
+      fixture.mt_fs_read = (args: { path: string }) => {
+        const number = args.path.match(/document-(\d+)\.md$/)?.[1]
+        return number ? `# Document ${number}` : read(args)
+      }
+    })
+    for (const n of [1, 2, 3, 4, 5]) {
+      await openFileTab(page, `/tmp/documents/document-${n}.md`, `# Document ${n}`)
+    }
+    await page.addStyleTag({ content: '.editor-tabs .tabs-container li { width: 128px; box-sizing: border-box }' })
+
+    const strip = page.locator('.editor-tabs')
+    const overflow = strip.getByRole('button', { name: 'Open documents' })
+    const editor = page.locator('.editor-component')
+    const toggleFromView = () => page.evaluate(() => {
+      ;(window as any).__emitFakeEvent('mt::toggle-tabbar-menu-invoked', 'view.toggle-tabbar')
+    })
+    await expect(editor.locator('h1')).toBeVisible()
+    await overflow.focus()
+    await expect(overflow).toBeFocused()
+    await toggleFromView()
+
+    await expect(strip).toBeHidden()
+    await expect(editor).toBeFocused()
+    await expect(editor.locator('h1')).toContainText('Document 5')
+
+    await toggleFromView()
+    await expect(overflow).toBeVisible()
+    const outside = page.getByRole('button', { name: 'Document info' })
+    await outside.focus()
+    await toggleFromView()
+    await expect(strip).toBeHidden()
+    await expect(outside).toBeFocused()
+  })
+
   test('the empty Pinned pane offers the current saved file and transfers focus after pinning', async ({ page }) => {
     await installCompactPrefs(page)
     await bootEditor(page, { tabBarVisibility: false, sideBarVisibility: true })
