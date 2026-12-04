@@ -593,6 +593,8 @@ const removeRecentFile = async (entry) => {
     historyGeneration++
     recentFiles.value = recentFiles.value.filter((file) => file.path !== entry.path)
     if (receipt) showToast({ kind: 'file', name: entry.name, receipt })
+    // The native history event can arrive before the removal response.
+    void refreshFiles()
   } catch (error) {
     console.warn('[Recent][removeRecentFile][BLOCK_RECENT_REMOVED] persisted=false', error)
     notifyHistoryWriteFailure()
