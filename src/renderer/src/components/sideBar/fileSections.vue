@@ -181,6 +181,8 @@
       </div>
       <div
         v-if="pinMenu"
+        :key="pinMenu.id"
+        :data-menu-id="pinMenu.id"
         id="sidebar-pin-menu"
         ref="pinMenuElement"
         class="section-pin-menu"
@@ -193,7 +195,7 @@
           type="button"
           role="menuitem"
           :disabled="!pinMenu.before"
-          @click="usePinMenu('before')"
+          @click="usePinMenu('before', $event)"
         >
           <chrome-icon name="arrow-up" :size="14" aria-hidden="true" />
           {{ t('sideBar.panes.moveUp') }}
@@ -202,12 +204,12 @@
           type="button"
           role="menuitem"
           :disabled="!pinMenu.after"
-          @click="usePinMenu('after')"
+          @click="usePinMenu('after', $event)"
         >
           <chrome-icon name="arrow-down" :size="14" aria-hidden="true" />
           {{ t('sideBar.panes.moveDown') }}
         </button>
-        <button type="button" role="menuitem" @click="usePinMenu('unpin')">
+        <button type="button" role="menuitem" @click="usePinMenu('unpin', $event)">
           <chrome-icon name="close" :size="14" aria-hidden="true" />
           {{ t('sideBar.tree.unpin') }}
         </button>
@@ -237,11 +239,13 @@
 //   visiblePaths / pathsToStat / pumpStats - bound verification of visible rows and missing open documents.
 //   restoreRowFocus - focus a surviving row or heading after a focused row disappears.
 //   pinnedRows / usePinMenu / onDrop - display stored order and dispatch path-keyed pin intent.
+//   nextPinMenuId - bind each rendered menu and its handlers to one opening.
 //   currentPinTarget / capturePinCurrent / pinCurrentFile - capture the eligible current document and pin it from the empty pane.
 //   handlePinCurrentKeydown - capture the same current document for keyboard activation.
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-SIDEBAR-FILES-RECENTS T-030: expire pinned menus with their captured rows and bind actions to one opening.
 //   - C-SIDEBAR-FILES-RECENTS T-030: invalidate unfinished availability checks when their paths stop being eligible.
 //   - C-SIDEBAR-FILES-RECENTS T-030: run bounded initial availability checks for preloaded pins.
 //   - C-SIDEBAR-FILES-RECENTS: recheck missing open documents after watcher invalidation.
@@ -291,6 +295,7 @@ const recentMutationPending = ref(false)
 const foldedDays = ref(new Set())
 const pinMenuElement = ref(null)
 const pinMenu = ref(null)
+let nextPinMenuId = 0
 const dragFrom = ref(null)
 let pointerInRecent = false
 let pressed = null
@@ -770,10 +775,11 @@ watch(pathsToStat, scheduleStats)
 // END_BLOCK_MISSING_DETECTION
 
 // START_BLOCK_PINNED_LIST
-watch(() => pinnedStore.pinnedFiles.slice(), () => {
+watch(() => pinnedStore.pinnedFiles.slice(), (paths) => {
   if (props.activePane !== 'pinned') return
   const focus = captureRowFocus(pinnedPanel.value)
-  if (pinMenu.value && !pinnedStore.pinnedFiles.includes(pinMenu.value.path)) {
+  const menu = pinMenu.value
+  if (menu && [menu.path, menu.before, menu.after].some((path) => path && !paths.includes(path))) {
     const focusWasInMenu = pinMenuElement.value?.contains(document.activeElement)
     dismissPinMenu(focusWasInMenu)
     const target = focusWasInMenu ? captureRowFocus(pinnedPanel.value) : focus
@@ -788,7 +794,9 @@ async function togglePinMenu(path, trigger) {
   const index = pinnedStore.pinnedFiles.indexOf(path)
   if (index < 0) return
   const rect = trigger.getBoundingClientRect()
+  const id = ++nextPinMenuId
   pinMenu.value = {
+    id,
     path,
     trigger,
     before: pinnedStore.pinnedFiles[index - 1],
@@ -797,7 +805,7 @@ async function togglePinMenu(path, trigger) {
   }
   await nextTick()
   const menu = pinMenuElement.value
-  if (!menu) return
+  if (pinMenu.value?.id !== id || !menu) return
   const height = menu.offsetHeight
   menu.style.top = `${Math.max(4, rect.bottom + height < window.innerHeight ? rect.bottom : rect.top - height)}px`
   menu.querySelector('button:not(:disabled)')?.focus({ preventScroll: true })
@@ -809,11 +817,14 @@ function dismissPinMenu(restoreFocus = false) {
   if (restoreFocus) menu?.trigger.focus({ preventScroll: true })
 }
 
-function usePinMenu(action) {
-  const { path, [action]: destination } = pinMenu.value
+function usePinMenu(action, event) {
+  const menu = pinMenu.value
+  if (!menu || event.currentTarget.closest('.section-pin-menu')?.dataset.menuId !== String(menu.id)) return
+  const { path, [action]: destination } = menu
   dismissPinMenu(true)
+  if (!pinnedStore.isPinned(path)) return
   if (action === 'unpin') return pinnedStore.UNPIN_FILE(path)
-  if (destination) return pinnedStore.MOVE_PINNED_BY_PATH({ path, destination, position: action })
+  if (pinnedStore.isPinned(destination)) return pinnedStore.MOVE_PINNED_BY_PATH({ path, destination, position: action })
 }
 
 function handlePinMenuKeys(event) {

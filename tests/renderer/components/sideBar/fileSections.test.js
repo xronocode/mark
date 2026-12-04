@@ -920,6 +920,84 @@ describe('components/sideBar/fileSections.vue', () => {
     expect(invoke.mock.calls.filter(([command]) => command === 'mt_prefs_mutate_pin')).toHaveLength(0)
   })
 
+  it.each([0, 1])('dismisses pinned actions when captured neighbor %i is unpinned', async (actionIndex) => {
+    await mountSections('pinned')
+    const source = '/tmp/pin-b.md'
+    const vanished = actionIndex === 0 ? '/tmp/pin-a.md' : '/tmp/pin-gone.md'
+    const trigger = row(source, 'pinned').get('.section-row-actions')
+    const panel = pane('pinned')
+    await trigger.trigger('click')
+    const action = panel.get('[role="menu"]').findAll('button')[actionIndex]
+    await action.trigger('pointerdown')
+    action.element.focus()
+
+    pinnedList = pinnedList.filter((path) => path !== vanished)
+    await usePinnedStore().LOAD_PINNED_FILES()
+    await flushPromises()
+
+    expect(panel.find('[role="menu"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(trigger.element)
+
+    pinnedList.push(vanished)
+    await usePinnedStore().LOAD_PINNED_FILES()
+    await flushPromises()
+    await action.trigger('click')
+
+    expect(panel.find('[role="menu"]').exists()).toBe(false)
+    expect(invoke.mock.calls.filter(([command]) => command === 'mt_prefs_mutate_pin')).toHaveLength(0)
+  })
+
+  it.each([
+    ['source', '/tmp/pin-b.md'],
+    ['destination', '/tmp/pin-gone.md']
+  ])('ignores a move as soon as its %s disappears from committed order', async (_, vanished) => {
+    await mountSections('pinned')
+    await row('/tmp/pin-b.md', 'pinned').get('.section-row-actions').trigger('click')
+    const moveDown = pane('pinned').get('[role="menu"]').findAll('button')[1]
+    const pins = usePinnedStore()
+    pins.pinnedFiles = pins.pinnedFiles.filter((path) => path !== vanished)
+    moveDown.element.click()
+    await flushPromises()
+
+    expect(pane('pinned').find('[role="menu"]').exists()).toBe(false)
+    expect(invoke.mock.calls.filter(([command]) => command === 'mt_prefs_mutate_pin')).toHaveLength(0)
+  })
+
+  it('does not route a late action from a replaced pinned menu to the new row', async () => {
+    await mountSections('pinned')
+    const panel = pane('pinned')
+    const first = row('/tmp/pin-a.md', 'pinned').get('.section-row-actions')
+    const second = row('/tmp/pin-b.md', 'pinned').get('.section-row-actions')
+    await first.trigger('click')
+    const staleUnpin = panel.get('[role="menu"]').findAll('button')[2]
+    await second.trigger('click')
+    expect(second.attributes('aria-expanded')).toBe('true')
+
+    await staleUnpin.trigger('click')
+    await flushPromises()
+
+    expect(second.attributes('aria-expanded')).toBe('true')
+    expect(names('pinned')).toEqual(['pin-a.md', 'pin-b.md', 'pin-gone.md'])
+    expect(invoke.mock.calls.filter(([command]) => command === 'mt_prefs_mutate_pin')).toHaveLength(0)
+  })
+
+  it('keeps the captured destination when another pin is inserted next to the source', async () => {
+    await mountSections('pinned')
+    const source = '/tmp/pin-a.md'
+    const destination = '/tmp/pin-b.md'
+    await row(source, 'pinned').get('.section-row-actions').trigger('click')
+    pinnedList.splice(1, 0, '/tmp/new-neighbor.md')
+    await usePinnedStore().LOAD_PINNED_FILES()
+    await flushPromises()
+
+    await pane('pinned').get('[role="menu"]').findAll('button')[1].trigger('click')
+    await flushPromises()
+    expect(invoke).toHaveBeenCalledWith('mt_prefs_mutate_pin', {
+      intent: { kind: 'move', path: source, destination, position: 'after' }
+    })
+    expect(names('pinned')).toEqual(['new-neighbor.md', 'pin-b.md', 'pin-a.md', 'pin-gone.md'])
+  })
+
   it('skips disabled pinned actions on the keyboard and restores the trigger on Escape', async () => {
     await mountSections('pinned')
     const trigger = row('/tmp/pin-a.md', 'pinned').get('.section-row-actions')
