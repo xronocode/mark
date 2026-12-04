@@ -404,6 +404,68 @@ test.describe('Recent and Pinned panes', () => {
     await expect(welcome.getByRole('button', { name: /gone\.md/ })).toHaveCount(0)
   })
 
+  test('Welcome reconciles recent history after an acknowledged removal overlaps two reads', async ({ page }) => {
+    const removed = '/tmp/recent/removed.md'
+    const retained = '/tmp/recent/retained.md'
+    const promoted = '/tmp/recent/promoted.md'
+    await installTreeMocks(page, { ...baseState(), recentList: [removed, retained] })
+    await page.goto('/?type=editor&wid=0&udp=/tmp/mark-e2e&debug=0')
+    await page.waitForFunction(() =>
+      Array.from((window as any).__shimListeners?.values() ?? [])
+        .some((entry: any) => entry.event === 'mt::bootstrap-editor'))
+    await page.evaluate(() => {
+      ;(window as any).__emitFakeEvent('mt::bootstrap-editor', { addBlankTab: true, sideBarVisibility: false })
+    })
+
+    const welcome = page.locator('.welcome-screen')
+    const removedRow = welcome.locator('.recent-item').filter({ hasText: 'removed.md' })
+    await expect(removedRow).toBeVisible()
+    await page.evaluate(({ removedPath, retainedPath, promotedPath }) => {
+      const fixture = window as any
+      const priorStat = fixture.__mockInvoke.mt_fs_stat
+      fixture.__pendingHistoryStats = {}
+      fixture.__mockInvoke.mt_fs_stat = (args: { path: string }) => {
+        if ([retainedPath, promotedPath].includes(args.path) && !fixture.__pendingHistoryStats[args.path]) {
+          return new Promise((resolve) => {
+            fixture.__pendingHistoryStats[args.path] = () => resolve(priorStat(args))
+          })
+        }
+        return priorStat(args)
+      }
+      fixture.__mockInvoke.mt_recent_remove_with_receipt = ({ path }: { path: string }) => {
+        if (path !== removedPath) throw new Error('Unexpected history removal')
+        fixture.__treeState.recentList = [retainedPath]
+        return new Promise((resolve) => {
+          fixture.__ackHistoryRemoval = () => resolve({ path, index: 0, promotedAt: null, epoch: 0 })
+        })
+      }
+      fixture.__emitFakeEvent('mt::recent::changed', null)
+    }, { removedPath: removed, retainedPath: retained, promotedPath: promoted })
+
+    await page.waitForFunction((path) =>
+      typeof (window as any).__pendingHistoryStats[path] === 'function', retained)
+    await removedRow.hover()
+    await removedRow.locator('.row-remove').click()
+    await page.waitForFunction(() => typeof (window as any).__ackHistoryRemoval === 'function')
+    await page.evaluate((path) => {
+      const fixture = window as any
+      fixture.__treeState.recentList.unshift(path)
+      fixture.__emitFakeEvent('mt::recent::changed', null)
+    }, promoted)
+    await page.waitForFunction((path) =>
+      typeof (window as any).__pendingHistoryStats[path] === 'function', promoted)
+    await page.evaluate(() => (window as any).__ackHistoryRemoval())
+    await expect(removedRow).toHaveCount(0)
+
+    await page.evaluate(() => {
+      for (const release of Object.values((window as any).__pendingHistoryStats)) {
+        ;(release as () => void)()
+      }
+    })
+    await expect(welcome.locator('.recent-item .row-name')).toHaveText(['promoted.md', 'retained.md'])
+    await expect(removedRow).toHaveCount(0)
+  })
+
   test('reopening a Recent group discards its outstanding file check', async ({ page }) => {
     const path = '/tmp/other/plan.md'
     await bootTree(page, { ...baseState(), recentList: [path] })
