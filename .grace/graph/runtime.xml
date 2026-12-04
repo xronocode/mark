@@ -2007,7 +2007,7 @@
       <LegacySource>docs/knowledge-graph.xml: M-008; docs/development-plan.xml: M-008</LegacySource>
     </M-008>
     <M-009>
-      <SummaryDelta>C-EDITOR-TAB-STRIP-DEFAULT T-020: native Open documents and Toggle Tab Bar dispatch to the focused editor webview through targeted events. A focused Settings window receives neither command.</SummaryDelta>
+      <SummaryDelta>C-EDITOR-TAB-STRIP-DEFAULT T-020: native Open documents and Toggle Tab Bar dispatch through targeted events. The menu bar uses the focused editor webview. The title-bar popup captures its invoking window and binds these selections to its own native menu invocation. Settings receives neither command.</SummaryDelta>
       <SummaryDelta>C-METADATA-SAVE-SAFETY T-002: existing EOL/encoding/final-newline command routes use a composition-first store action; format palettes refuse before delay/focus/dispatch. Native command IDs are unchanged.</SummaryDelta>
       <Name>mt-menu</Name>
       <DisplayName>mt-menu</DisplayName>
