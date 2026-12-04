@@ -366,6 +366,24 @@ describe('bootstrap-ipc / setupIpcListeners', () => {
     })
   })
 
+  it('selects the current native ticket even if the displayed path is an alias', async () => {
+    const { setupIpcListeners, handlers } = await freshBootstrap()
+    const aliased = { pathname: '/alias/file.md', nativeOpenTicket: 'owned-ticket' }
+    const samePath = { pathname: '/workspace/file.md', nativeOpenTicket: 'stale-ticket' }
+    __editorStub.tabs = [samePath, aliased]
+    __editorStub.UPDATE_CURRENT_FILE = vi.fn()
+    try {
+      await setupIpcListeners()
+      handlers.get('mt::activate-owned-document')!({
+        payload: { pathname: '/workspace/file.md', openTicket: 'owned-ticket' }
+      })
+      expect(__editorStub.UPDATE_CURRENT_FILE).toHaveBeenCalledExactlyOnceWith(aliased)
+    } finally {
+      delete __editorStub.tabs
+      delete __editorStub.UPDATE_CURRENT_FILE
+    }
+  })
+
   describe('mt::open-new-tab', () => {
     it('with markdown content → NEW_TAB_WITH_CONTENT (full payload)', async () => {
       const { setupIpcListeners, handlers } = await freshBootstrap()

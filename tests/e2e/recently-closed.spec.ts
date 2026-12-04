@@ -43,6 +43,29 @@ async function installClosedShim(page: Page, documents: Record<string, string> =
         isSymbolicLink: false
       }),
       mt_walk_project: () => null,
+      mt_reopen_closed_files: async ({ entries }: { entries: Array<{ pathname: string, wasActive: boolean }> }) => {
+        const reopened = entries.map((entry) => !entry.pathname.includes('refused'))
+        const successes = entries.map((entry, index) => ({ ...entry, index })).filter(({ index }) => reopened[index])
+        for (const entry of successes) {
+          ;(window as any).__emitFakeEvent('mt::open-new-tab', {
+            pathname: entry.pathname,
+            filename: entry.pathname.split('/').pop(),
+            markdown: documents[entry.pathname] ?? '# reopened',
+            selected: false
+          })
+          for (let attempt = 0; attempt < 100; attempt++) {
+            const app = (document.getElementById('app') as any)?.__vue_app__
+            const tabs = app?.config.globalProperties.$pinia.state.value.editor?.tabs ?? []
+            if (tabs.some((tab: { pathname: string }) => tab.pathname === entry.pathname)) break
+            await new Promise(resolve => setTimeout(resolve, 5))
+          }
+        }
+        const selected = successes.filter(entry => entry.wasActive).at(-1) ?? successes.at(-1)
+        if (selected) {
+          ;(window as any).__emitFakeEvent('mt::activate-owned-document', { pathname: selected.pathname })
+        }
+        return { reopened, selectedIndex: selected?.index ?? null }
+      },
       mt_open_file: (args: any) => {
         const p = Array.isArray(args?.args) ? args.args[0] : args?.pathname
         ;(window as any).__emitFakeEvent('mt::open-new-tab', {
@@ -168,6 +191,24 @@ test.describe('recently closed tabs (FIX-009 current-run recovery)', () => {
     await expect.poll(async () => (await tabNames(page)).names.length, { timeout: 10_000 }).toBe(1)
     expect((await tabNames(page)).names[0]).toContain('alpha.md')
     await expect.poll(async () => historyCount(page)).toBe(0)
+  })
+
+  test('Reopen all retains refused entries and selects the last acknowledged tab', async ({ page }) => {
+    await boot(page)
+    await openDoc(page, `${ROOT}/alpha.md`)
+    await openDoc(page, `${ROOT}/beta.md`)
+    await openDoc(page, `${ROOT}/refused.md`)
+    await expect.poll(async () => (await tabNames(page)).names.length).toBe(3)
+    await page.locator('.tabs-container li', { hasText: 'refused' }).locator('.close-icon').click()
+    await page.locator('.tabs-container li', { hasText: 'beta' }).locator('.close-icon').click()
+    await expect.poll(async () => historyCount(page)).toBe(2)
+
+    await page.locator('.recently-closed-toggle').click()
+    await page.locator('.recently-closed-popover .rc-reopen-all').click()
+
+    await expect.poll(async () => (await tabNames(page)).active).toContain('beta.md')
+    await expect.poll(async () => historyCount(page)).toBe(1)
+    await expect(page.locator('.tabs-container li', { hasText: 'refused.md' })).toHaveCount(0)
   })
 
   test('an independent reopen consumes the entry (arrival funnel)', async ({ page }) => {

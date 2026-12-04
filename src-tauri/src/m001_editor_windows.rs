@@ -30,6 +30,8 @@
 //   OpenTicket::wire - Encode the opaque token carried by the IPC event.
 //   EditorWindows::reserve_open - Reserve a document or return its existing editor.
 //   EditorWindows::reserve_document_open - Associate an external request with the pending document claim.
+//   EditorWindows::document_ticket - Resolve the current ticket for a known editor and path.
+//   EditorWindows::await_document_adoption - Observe acknowledged ownership or the disappearance of its exact claim.
 //   EditorWindows::begin_adoption - Admit exactly one renderer handler for a ticket.
 //   EditorWindows::commit_adoption - Confirm ownership after the renderer adopts the tab.
 //   EditorWindows::cancel_delivery - Release an undelivered reservation.
@@ -123,6 +125,7 @@ struct DocumentClaim {
     adoption: Adoption,
     replaces: Option<OpenTicket>,
     external_open: Option<crate::LaunchOpen>,
+    adopted: tokio::sync::watch::Sender<bool>,
 }
 
 struct SaveSelection {
@@ -185,6 +188,7 @@ impl PathMutation<'_> {
             adoption: Adoption::Attaching,
             replaces: previous,
             external_open: None,
+            adopted: tokio::sync::watch::channel(false).0,
         });
         Ok(Some(ticket))
     }
@@ -388,6 +392,7 @@ impl EditorWindows {
                 adoption: Adoption::Reserved,
                 replaces: None,
                 external_open,
+                adopted: tokio::sync::watch::channel(false).0,
             },
         );
         Ok(OpenAdmission::Deliver(ticket))
@@ -444,7 +449,33 @@ impl EditorWindows {
         claim.replaces = None;
         claim.external_open = None;
         claim.adoption = Adoption::Adopted;
+        claim.adopted.send_replace(true);
         true
+    }
+
+    pub(crate) fn document_ticket(&self, editor: &EditorTarget, pathname: &Path) -> Option<OpenTicket> {
+        self.lock().documents.get(pathname).filter(|claim| claim.editor == *editor).map(|claim| claim.ticket)
+    }
+
+    pub(crate) async fn await_document_adoption(
+        &self,
+        editor: &EditorTarget,
+        pathname: &Path,
+        ticket: OpenTicket,
+    ) -> bool {
+        let mut adopted = {
+            let state = self.lock();
+            let Some(claim) = state.documents.get(pathname).filter(|claim| claim.editor == *editor && claim.ticket == ticket) else {
+                return false;
+            };
+            claim.adopted.subscribe()
+        };
+        let completed = tokio::time::timeout(
+            std::time::Duration::from_secs(5), adopted.wait_for(|adopted| *adopted),
+        ).await.is_ok_and(|result| result.is_ok());
+        completed && self.lock().documents.get(pathname).is_some_and(|claim| {
+            claim.ticket == ticket && claim.adoption == Adoption::Adopted
+        })
     }
 
     fn remove_claim(&self, editor: &EditorTarget, ticket: OpenTicket, stage: Adoption) -> bool {
@@ -1153,6 +1184,38 @@ mod workspace_leases {
 #[cfg(test)]
 mod open_ownership {
     use super::*;
+
+    #[test]
+    fn observed_adoption_resolves_only_for_the_exact_live_claim() {
+        tauri::async_runtime::block_on(async {
+            let editors = EditorWindows::default();
+            let a = editors.register_primary().unwrap();
+            let b = editors.reserve_editor(None).unwrap();
+            let folder = tempfile::tempdir().unwrap();
+            let path = folder.path().join("observed.md");
+            let OpenAdmission::Deliver(ticket) = editors.reserve_open(&a, path.clone()).unwrap() else {
+                panic!("expected an open ticket");
+            };
+            assert!(!editors.await_document_adoption(&b, &path, ticket).await);
+            assert!(editors.begin_adoption(&a, &ticket.wire()));
+            let (adopted, committed) = tokio::join!(
+                editors.await_document_adoption(&a, &path, ticket),
+                async { editors.commit_adoption(&a, &ticket.wire()) }
+            );
+            assert!(committed && adopted);
+            assert!(editors.release_document(&a, &ticket.wire()));
+
+            let OpenAdmission::Deliver(ticket) = editors.reserve_open(&b, path.clone()).unwrap() else {
+                panic!("expected a replacement ticket");
+            };
+            assert!(editors.begin_adoption(&b, &ticket.wire()));
+            let (adopted, declined) = tokio::join!(
+                editors.await_document_adoption(&b, &path, ticket),
+                async { editors.decline_adoption(&b, &ticket.wire()) }
+            );
+            assert!(declined && !adopted);
+        });
+    }
 
     #[test]
     fn an_open_only_becomes_owned_after_matching_adoption() {

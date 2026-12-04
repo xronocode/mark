@@ -252,9 +252,11 @@ const setupIpcListenersImpl = async () => {
         editorStore._notifyFileOpenError(event?.payload?.code)
       }, editorDestination),
       listen('mt::activate-owned-document', (event) => {
-        const pathname = event?.payload?.pathname
+        const { pathname, openTicket } = event?.payload || {}
         if (typeof pathname !== 'string') return
-        const tab = editorStore.tabs.find(file => window.fileUtils.isSamePathSync(file.pathname, pathname))
+        const tab = editorStore.tabs.find(file => typeof openTicket === 'string'
+          ? file.nativeOpenTicket === openTicket
+          : window.fileUtils.isSamePathSync(file.pathname, pathname))
         if (tab) editorStore.UPDATE_CURRENT_FILE(tab)
       }, editorDestination),
       listen('mt::open-new-tab', async (event) => {
