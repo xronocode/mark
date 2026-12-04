@@ -54,7 +54,9 @@ const __prefsStub: Record<string, any> = {
 }
 const __projectStub: Record<string, any> = {
   _processTreeEvent: vi.fn(),
-  ENQUEUE_TREE_EVENT: vi.fn()
+  ENQUEUE_TREE_EVENT: vi.fn(),
+  OPEN_RECENT_FOLDER: vi.fn(),
+  projectTrees: []
 }
 const __editorStub: Record<string, any> = {
   APPLY_TAB_SAVED: vi.fn(),
@@ -66,6 +68,9 @@ const __editorStub: Record<string, any> = {
   FORCE_CLOSE_TAB: vi.fn(),
   CLOSE_TABS: vi.fn(),
   END_BOOT_PHASE: vi.fn(),
+  UPDATE_CURRENT_FILE: vi.fn(),
+  PREPARE_APP_QUIT: vi.fn(),
+  CANCEL_APP_QUIT: vi.fn(),
   _notifyFileOpenError: vi.fn()
 }
 
@@ -193,6 +198,10 @@ describe('bootstrap-ipc / setupIpcListeners', () => {
       const { setupIpcListeners, handlers } = await freshBootstrap()
       await setupIpcListeners()
       expect(handlers.has('mt::bookmark-persistence-warning')).toBe(false)
+      expect(handlers.has('mt::prepare-app-quit')).toBe(false)
+      expect(handlers.has('mt::cancel-app-quit')).toBe(false)
+      expect(handlers.has('mt::restore-editor-folders')).toBe(false)
+      expect(handlers.has('mt::open-new-tab')).toBe(false)
       expect(invoke.mock.calls.some((call: unknown[]) => call[0] === 'mt_take_bookmark_persistence_warning')).toBe(false)
     } finally {
       getCurrentWindow.mockReturnValue(mainWindow)
@@ -205,6 +214,87 @@ describe('bootstrap-ipc / setupIpcListeners', () => {
     handlers.get('mt::open-file-failed')!({payload:{code:'MT_ENC_LOSSY'}})
     expect(__editorStub._notifyFileOpenError).toHaveBeenCalledWith('MT_ENC_LOSSY')
     expect(__editorStub.NEW_TAB_WITH_CONTENT).not.toHaveBeenCalled()
+  })
+
+  it('activates only the document that owns the native open ticket', async () => {
+    const { setupIpcListeners, handlers } = await freshBootstrap()
+    const tab = { id: 'local', pathname: '/owned.md', nativeOpenTicket: 'owned-ticket' }
+    __editorStub.tabs = [tab]
+    try {
+      await setupIpcListeners()
+      const activate = handlers.get('mt::activate-owned-document')!
+      activate({ payload: { openTicket: 'owned-ticket' } })
+      activate({ payload: { pathname: tab.pathname, openTicket: 'stale-ticket' } })
+      expect(__editorStub.UPDATE_CURRENT_FILE).not.toHaveBeenCalled()
+
+      activate({ payload: { pathname: tab.pathname, openTicket: 'owned-ticket' } })
+      expect(__editorStub.UPDATE_CURRENT_FILE).toHaveBeenCalledExactlyOnceWith(tab)
+    } finally {
+      delete __editorStub.tabs
+    }
+  })
+
+  it('resolves a legacy document activation by its surviving path', async () => {
+    const { setupIpcListeners, handlers } = await freshBootstrap()
+    const tab = { id: 'local', pathname: '/owned.md' }
+    __editorStub.tabs = [tab]
+    try {
+      await setupIpcListeners()
+      handlers.get('mt::activate-owned-document')!({ payload: { pathname: tab.pathname } })
+      expect(__editorStub.UPDATE_CURRENT_FILE).toHaveBeenCalledExactlyOnceWith(tab)
+    } finally {
+      delete __editorStub.tabs
+    }
+  })
+
+  it('binds Quit preparation and rollback to the secondary editor', async () => {
+    const { getCurrentWindow } = await import('@tauri-apps/api/window')
+    const mainWindow = getCurrentWindow()
+    getCurrentWindow.mockReturnValue({ ...mainWindow, label: 'editor-secondary' })
+    try {
+      const { setupIpcListeners, handlers, listen } = await freshBootstrap()
+      await setupIpcListeners()
+      const destination = { target: { kind: 'WebviewWindow', label: 'editor-secondary' } }
+      const prepare = handlers.get('mt::prepare-app-quit')!
+      const cancel = handlers.get('mt::cancel-app-quit')!
+      expect(listen).toHaveBeenCalledWith('mt::prepare-app-quit', prepare, destination)
+      expect(listen).toHaveBeenCalledWith('mt::cancel-app-quit', cancel, destination)
+      prepare({ payload: { request: 'quit-ticket' } })
+      cancel({ payload: { request: 'quit-ticket' } })
+      expect(__editorStub.PREPARE_APP_QUIT).toHaveBeenCalledExactlyOnceWith('quit-ticket')
+      expect(__editorStub.CANCEL_APP_QUIT).toHaveBeenCalledExactlyOnceWith('quit-ticket')
+    } finally {
+      getCurrentWindow.mockReturnValue(mainWindow)
+    }
+  })
+
+  it('acknowledges only successfully attached workspace roots and ignores malformed restore requests', async () => {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const { setupIpcListeners, handlers } = await freshBootstrap()
+    const restored = '/workspace/restored'
+    const denied = '/workspace/denied'
+    const missing = '/workspace/missing'
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    __projectStub.projectTrees = []
+    __projectStub.OPEN_RECENT_FOLDER.mockImplementation(async path => {
+      if (path === denied) throw new Error('native permission denied')
+      if (path === restored) __projectStub.projectTrees.push({ pathname: path })
+    })
+    try {
+      await setupIpcListeners()
+      const restore = handlers.get('mt::restore-editor-folders')!
+      await restore({ payload: { folders: [restored] } })
+      await restore({ payload: { token: 'bad', folders: restored } })
+      expect(__projectStub.OPEN_RECENT_FOLDER).not.toHaveBeenCalled()
+      await restore({ payload: { token: 'restore-ticket', folders: [7, denied, restored, missing] } })
+      expect(__projectStub.OPEN_RECENT_FOLDER.mock.calls).toEqual([[denied], [restored], [missing]])
+      expect(invoke.mock.calls.filter(([command]) => command === 'mt_confirm_editor_restore_folders'))
+        .toEqual([['mt_confirm_editor_restore_folders', { token: 'restore-ticket', count: 1 }]])
+      expect(warning).toHaveBeenCalledWith('[boot][session][BLOCK_RESTORE_FOLDER_FAILED]', expect.any(Error))
+    } finally {
+      warning.mockRestore()
+      __projectStub.projectTrees = []
+    }
   })
 
   it('is idempotent — second call warns and does NOT re-register', async () => {
@@ -466,6 +556,40 @@ describe('bootstrap-ipc / setupIpcListeners', () => {
         })
       } finally {
         delete __editorStub.tabs
+        invoke.mockReset()
+      }
+    })
+
+    it('ignores an open ticket without a document payload', async () => {
+      const { setupIpcListeners, handlers } = await freshBootstrap()
+      await setupIpcListeners()
+      const { invoke } = await import('@tauri-apps/api/core')
+      await handlers.get('mt::open-new-tab')!({ payload: { openTicket: 'malformed-ticket' } })
+      expect(__editorStub.NEW_TAB_WITH_CONTENT).not.toHaveBeenCalled()
+      expect(__editorStub.NEW_UNTITLED_TAB).not.toHaveBeenCalled()
+      expect(invoke.mock.calls.some(([command]) => command === 'mt_document_transition')).toBe(false)
+    })
+
+    it.each(['no local tab', 'local rejection'])('declines an admitted open on %s', async reason => {
+      const { setupIpcListeners, handlers } = await freshBootstrap()
+      await setupIpcListeners()
+      const { invoke } = await import('@tauri-apps/api/core')
+      const open = handlers.get('mt::open-new-tab')!
+      const payload = { pathname: '/owned.md', markdown: '# owned', openTicket: 'open-ticket' }
+      const failure = new Error('renderer refused the document')
+      if (reason === 'local rejection') __editorStub.NEW_TAB_WITH_CONTENT.mockRejectedValueOnce(failure)
+      else __editorStub.NEW_TAB_WITH_CONTENT.mockResolvedValueOnce(undefined)
+      invoke.mockImplementation(async command => command === 'mt_document_transition')
+      try {
+        if (reason === 'local rejection') await expect(open({ payload })).rejects.toThrow(failure)
+        else await open({ payload })
+        const transitions = invoke.mock.calls.filter(([command]) => command === 'mt_document_transition')
+        expect(transitions).toEqual([
+          ['mt_document_transition', { ticket: 'open-ticket', action: 'begin' }],
+          ['mt_document_transition', { ticket: 'open-ticket', action: 'decline' }]
+        ])
+        expect(__editorStub.FORCE_CLOSE_TAB).not.toHaveBeenCalled()
+      } finally {
         invoke.mockReset()
       }
     })
