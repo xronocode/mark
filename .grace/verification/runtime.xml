@@ -481,6 +481,7 @@
       <Command>cargo test --manifest-path src-tauri/Cargo.toml --bin mark m013b</Command>
       </Commands>
       <Scenarios>
+        <Scenario>C-EDITOR-MULTIWINDOW T-003: a shared grant does not authorize mutation of a document adopted by another editor. The native reservation refuses the competing write and preserves the original bytes. The owning editor can write the same path.</Scenario>
         <scenario-metadata-t001-vm002>T-001: common byte writer retains sandbox/symlink/size and text/binary facade behavior. In-place writer is not atomic; encoding rejection occurs before this function is called.</scenario-metadata-t001-vm002>
         <Scenario>scenario-1: read/write UTF-8 roundtrip preserves bytes.</Scenario>
         <Scenario>scenario-2: 10 MB file reads within memory budget (no OOM).</Scenario>

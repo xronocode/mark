@@ -637,6 +637,7 @@
           <SummaryDelta>C-DEV-ENV-ISOLATION: debug builds bind the dev namespace default and the MARK_PROFILE_IDENTIFIER escape through mt_paths::resolve_boot_identifier at the unchanged C-STABILIZE-PROFILE-ISOLATION boot binding point; release binding stays byte-identical.</SummaryDelta>
 </M-001>
     <M-002>
+      <SummaryDelta>C-EDITOR-MULTIWINDOW T-003: direct text and binary writes, directory creation, unlink and copy destinations reserve their authorized canonical paths in the editor registry through the filesystem syscall. Other editors cannot mutate an owned document through a shared workspace grant.</SummaryDelta>
       <SummaryDelta>C-METADATA-SAVE-SAFETY T-001: fs_write_bytes_inner shares validated write_all/sync_all mechanics with the text/binary facades. Codec validation belongs before this mutating boundary; in-place I/O remains non-atomic.</SummaryDelta>
       <Name>mt-fs-commands</Name>
       <DisplayName>mt-fs-commands</DisplayName>
