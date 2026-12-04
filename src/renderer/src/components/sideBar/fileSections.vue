@@ -267,6 +267,7 @@ import { captureTabPin, getPinUnavailableReason, pinFile } from '@/contextMenu/t
 import { editorPinDrag } from '@/contextMenu/tabs/pinDrag'
 import { useIpcListener } from '../../ipc/contract'
 import { ipcFs, ipcRecent, WATCH_EVENT_CHANNEL } from '../../ipc/runtime'
+import { isMissingPathError } from '../../ipc/runtime/fs'
 import { ChromeIcon } from '../icons/chromeIcons.js'
 
 const MAX_RECENT_ROWS = 10
@@ -696,12 +697,7 @@ async function statPath(path) {
     const stat = await ipcFs.stat(path)
     return stat?.isFile === false ? 'missing' : 'present'
   } catch (error) {
-    const code = error?.cause?.code ?? error?.code
-    if (typeof code === 'string' && code.startsWith('MT_FS_')) {
-      return code === 'MT_FS_NOT_FOUND' ? 'missing' : 'unavailable'
-    }
-    const message = error?.cause?.message ?? error?.message
-    return /MT_FS_NOT_FOUND|No such file/i.test(message) ? 'missing' : 'unavailable'
+    return isMissingPathError(error) ? 'missing' : 'unavailable'
   }
 }
 

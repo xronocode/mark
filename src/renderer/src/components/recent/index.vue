@@ -213,7 +213,8 @@
 //            delegates to util/clipboardOpen (no routing here).
 //   DEPENDS: store/editor (incl. coldStartSession), store/project,
 //            store/recentlyClosed, services/notification, ipc/runtime
-//            (ipcRecent, ipcFs, ipcPrefs), util/pathDisplay, util/relativeTime,
+//            (ipcRecent, ipcFs, ipcPrefs), ipc/runtime/fs (isMissingPathError),
+//            util/pathDisplay, util/relativeTime,
 //            util/agentPrompt, util/clipboardPath (isEditableTarget),
 //            util/clipboardOpen (dynamic, on ⌘V), util (isOsx,
 //            isWindows), i18n, bus ('mt::native-drag' from
@@ -232,7 +233,6 @@
 //   restoreSession - FIX-009: restores the FROZEN offer payload (RESTORE_SESSION { from }); an empty result raises the localized notice.
 //   showRecentlyClosed / recentlyClosedCount / recentlyClosedEntries - FIX-009 current-run recovery block gates and data (store/recentlyClosed).
 //   reopenNewestClosed / reopenClosedEntry / reopenAllClosed - FIX-009 recovery actions delegating to the store.
-//   isMissingPathError - stat rejection → "path is gone" (IpcError cause.code, message fallback)
 //   onNativeDrag - welcome drop-zone highlight driven by the native drag-drop bridge
 //   onPasteKeyDown - C-52 plain ⌘V/Ctrl+V → util/clipboardOpen resolver (ignored in text inputs; editor paste untouched)
 // END_MODULE_MAP
@@ -312,6 +312,7 @@ import { useProjectStore } from '@/store/project'
 import { useRecentlyClosedStore } from '@/store/recentlyClosed'
 import notice from '@/services/notification'
 import { ipcRecent, ipcFs, ipcPrefs } from '@/ipc/runtime'
+import { isMissingPathError } from '@/ipc/runtime/fs'
 import { isOsx, isWindows } from '@/util'
 import { isEditableTarget } from '@/util/editableTarget'
 import { shortenMiddle, pathBasename, pathDirname } from '@/util/pathDisplay'
@@ -330,12 +331,6 @@ const MAX_RECENT_FILES_SHOWN = 5
 const MAX_RECENT_FOLDERS_SHOWN = 3
 const TOAST_MS = 5000
 const WHATS_NEW_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
-// Sent by the backend when a stat'd path no longer exists (m013b
-// error.rs MT_FS_NOT_FOUND / io NotFound message). Anything else
-// (degraded IPC, permissions) keeps the row without a timestamp.
-const MISSING_CODE = 'MT_FS_NOT_FOUND'
-const MISSING_RE = /MT_FS_NOT_FOUND|No such file/i
-
 const editorStore = useEditorStore()
 const projectStore = useProjectStore()
 const recentlyClosedStore = useRecentlyClosedStore()
@@ -379,17 +374,6 @@ const makeRow = (path, stat) => ({
 // END_BLOCK_MAKE_ROW
 
 // START_BLOCK_HYDRATE_LISTS
-// ipcInvoke maps a Tauri rejection to an IpcError whose `cause` is the
-// backend's structured error ({ code, message }) and whose message is
-// "[object Object]" — so the code is the signal (same convention as
-// store/project.js); the message match stays as a fallback for plain
-// string rejections.
-const isMissingPathError = (e) => {
-  if (e?.cause?.code === MISSING_CODE || e?.code === MISSING_CODE) return true
-  const msg = String(e?.cause?.message || e?.message || e || '')
-  return MISSING_RE.test(msg)
-}
-
 // stat every candidate in parallel; rows whose stat reports the path
 // is gone drop off silently, other stat failures keep the row without a
 // timestamp (degraded environments must not wipe the recent list).

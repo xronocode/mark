@@ -6,7 +6,7 @@
  */
 
 import { invoke as tauriInvoke } from '@tauri-apps/api/core'
-import { ipcFs } from '@/ipc/runtime/fs'
+import { ipcFs, isMissingPathError } from '@/ipc/runtime/fs'
 
 // Mock vue
 vi.mock('vue', () => ({ onUnmounted: vi.fn() }))
@@ -62,6 +62,16 @@ describe('ipcFs', () => {
 
       expect(tauriInvoke).toHaveBeenCalledWith('mt_fs_stat', { path: '/test.md' })
       expect(result).toEqual(mockStat)
+    })
+
+    it.each([
+      [{ code: 'MT_FS_PATH_DENIED', message: 'path traversal: /tmp/No such file/doc.md' }, false],
+      [{ code: 'MT_FS_NOT_FOUND', message: 'File no longer exists' }, true],
+      ['MT_FS_NOT_FOUND: No such file or directory', true],
+      [new Error('Permission denied'), false]
+    ])('classifies the stat rejection after IPC normalization (%s)', async (error, missing) => {
+      vi.mocked(tauriInvoke).mockRejectedValueOnce(error)
+      await expect(ipcFs.stat('/tmp/doc.md').catch(isMissingPathError)).resolves.toBe(missing)
     })
   })
 
