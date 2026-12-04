@@ -178,6 +178,46 @@ describe('C-PREFS-WRITE-TRUTH T-003: preference write truth (SET_SINGLE_PREFEREN
     expect(store.tabBarVisibility).toBe(false)
   })
 
+  it('discards a pending pre-commit read, keeps the commit through a failed refresh, and retries the read', async () => {
+    const store = await hydrate()
+    let resolveStaleRead
+    invokeMock.mockClear()
+    invokeMock.mockImplementationOnce(() => new Promise((resolve) => { resolveStaleRead = resolve }))
+      .mockResolvedValueOnce(null)
+      .mockRejectedValueOnce(new Error('refresh interrupted'))
+      .mockResolvedValueOnce(false)
+    const pending = store.REFRESH_TAB_BAR_VISIBILITY()
+
+    await store.SET_TAB_BAR_VISIBILITY(false)
+    expect(store.tabBarVisibility).toBe(false)
+    resolveStaleRead(true)
+    await pending
+    expect(store.tabBarVisibility).toBe(false)
+    await store.REFRESH_TAB_BAR_VISIBILITY()
+    expect(store.tabBarVisibility).toBe(false)
+    expect(invokeMock.mock.calls).toEqual([
+      ['mt_prefs_get', { key: 'tabBarVisibility' }],
+      ['mt_prefs_set', { key: 'tabBarVisibility', value: false }],
+      ['mt_prefs_get', { key: 'tabBarVisibility' }],
+      ['mt_prefs_get', { key: 'tabBarVisibility' }]
+    ])
+  })
+
+  it('reports a partial reset when the committed tab visibility cannot be saved', async () => {
+    currentProfile = { tabBarVisibility: false }
+    const store = await hydrate()
+    invokeMock.mockClear()
+    invokeMock.mockImplementation(async (command, args) => {
+      if (command === 'mt_prefs_set' && args.key === 'tabBarVisibility') throw new Error('visibility reset refused')
+      return null
+    })
+    expect(await store.RESET_PREFERENCES_TO_DEFAULTS()).toBe(false)
+    expect(store.tabBarVisibility).toBe(false)
+    expect(invokeMock.mock.calls.filter(([, args]) => args?.key === 'tabBarVisibility')).toEqual([
+      ['mt_prefs_set', { key: 'tabBarVisibility', value: true }]
+    ])
+  })
+
   it('keeps the current sidebar visibility until a write commits', async () => {
     const store = await hydrate()
     expect(store.showRecentTab).toBe(true)
