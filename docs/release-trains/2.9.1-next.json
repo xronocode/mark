@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1.0.0",
   "trainId": "2.9.1-next",
-  "state": "Frozen",
+  "state": "Ready",
   "computedVersion": "2.9.1",
   "previousRelease": {
     "tag": "v2.9.0",
@@ -27,7 +27,13 @@
           "checksEvidence": "https://github.com/xronocode/mark/pull/402/checks"
         },
         "acceptance": {
-          "status": "pending"
+          "status": "accepted",
+          "owner": "xronocode",
+          "date": "2026-12-04",
+          "testedArtifact": "Mark 2.9.1 QA run 47035369432 attempt 1, source 99ca79c2ac465ca0fafe2d71147dee7d12b8dd56, matching the frozen payload tree. macOS arm64 installer SHA-256 ac34ff3621cf497f7b0ca9c2adbd39fd4fb94c34535f22adf6ac6d416766fd81; Windows x64 installer SHA-256 3d9b45c944e38c119e3bc9bd1f8f3217ca1bac608704f0600a65fc612e9d6a92. This identifies the QA candidate for the owner's decision. The build used by the tester was not identified.",
+          "scenarios": [
+            "Each title starts at the top of its icon and item text uses less vertical space. Owner accepted based on the tester's overall report. No scenario-specific hands-on result was supplied."
+          ]
         },
         "testingProtocol": {
           "automatic": [
@@ -70,7 +76,13 @@
           "checksEvidence": "https://github.com/xronocode/mark/actions/runs/46875147372"
         },
         "acceptance": {
-          "status": "pending"
+          "status": "accepted",
+          "owner": "xronocode",
+          "date": "2026-12-04",
+          "testedArtifact": "Mark 2.9.1 QA run 47035369432 attempt 1, source 99ca79c2ac465ca0fafe2d71147dee7d12b8dd56, matching the frozen payload tree. macOS arm64 installer SHA-256 ac34ff3621cf497f7b0ca9c2adbd39fd4fb94c34535f22adf6ac6d416766fd81; Windows x64 installer SHA-256 3d9b45c944e38c119e3bc9bd1f8f3217ca1bac608704f0600a65fc612e9d6a92. This identifies the QA candidate for the owner's decision. The build used by the tester was not identified.",
+          "scenarios": [
+            "Backspace, Delete and Cut leave the expected text and caret when a selection spans multiple blocks. Owner accepted based on the tester's overall report. No scenario-specific hands-on result was supplied."
+          ]
         },
         "testingProtocol": {
           "automatic": [
@@ -113,7 +125,13 @@
           "checksEvidence": "https://github.com/xronocode/mark/actions/runs/46883112509"
         },
         "acceptance": {
-          "status": "pending"
+          "status": "accepted",
+          "owner": "xronocode",
+          "date": "2026-12-04",
+          "testedArtifact": "Mark 2.9.1 QA run 47035369432 attempt 1, source 99ca79c2ac465ca0fafe2d71147dee7d12b8dd56, matching the frozen payload tree. macOS arm64 installer SHA-256 ac34ff3621cf497f7b0ca9c2adbd39fd4fb94c34535f22adf6ac6d416766fd81; Windows x64 installer SHA-256 3d9b45c944e38c119e3bc9bd1f8f3217ca1bac608704f0600a65fc612e9d6a92. This identifies the QA candidate for the owner's decision. The build used by the tester was not identified.",
+          "scenarios": [
+            "Switching to long documents with callouts preserves the document and its scroll position. Owner accepted based on the tester's overall report. No scenario-specific hands-on result was supplied."
+          ]
         },
         "testingProtocol": {
           "automatic": [
@@ -156,7 +174,13 @@
           "checksEvidence": "https://github.com/xronocode/mark/actions/runs/46891718130"
         },
         "acceptance": {
-          "status": "pending"
+          "status": "accepted",
+          "owner": "xronocode",
+          "date": "2026-12-04",
+          "testedArtifact": "Mark 2.9.1 QA run 47035369432 attempt 1, source 99ca79c2ac465ca0fafe2d71147dee7d12b8dd56, matching the frozen payload tree. macOS arm64 installer SHA-256 ac34ff3621cf497f7b0ca9c2adbd39fd4fb94c34535f22adf6ac6d416766fd81; Windows x64 installer SHA-256 3d9b45c944e38c119e3bc9bd1f8f3217ca1bac608704f0600a65fc612e9d6a92. This identifies the QA candidate for the owner's decision. The build used by the tester was not identified.",
+          "scenarios": [
+            "Selecting an outline heading scrolls to it and highlights its row. Owner accepted based on the tester's overall report. No scenario-specific hands-on result was supplied."
+          ]
         },
         "testingProtocol": {
           "automatic": [
@@ -354,6 +378,12 @@
       "date": "2026-12-04",
       "actor": "release preparation operator",
       "evidence": "Freeze payload d60875d53b555ea44043674e86712e279bfe4237 after all three required checks passed. Classify all ten commits since the previous release."
+    },
+    {
+      "state": "Ready",
+      "date": "2026-12-04",
+      "actor": "release preparation operator",
+      "evidence": "The owner accepted the four listed scenarios based on the tester's overall report. The tester's build and individual hands-on results were not identified. Required checks passed on the frozen payload and the QA source has the same Git tree."
     }
   ]
 }
