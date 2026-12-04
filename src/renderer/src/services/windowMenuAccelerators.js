@@ -8,7 +8,7 @@
 //            table unregistered: one window-level capture keydown
 //            dispatcher maps the audited chord table to the SAME static
 //            command registry ids the native menu dispatches.
-//   SCOPE: The frozen chord table (22 entries), event→accelerator
+//   SCOPE: The audited chord table, event→accelerator
 //          normalization on physical event.code, IMe-composition and
 //          auto-repeat guards, the Ctrl+A input-surface carve-out,
 //          dispatch through menu-bridge's findCommandInRegistry wrapper,
@@ -36,6 +36,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   C-EDITOR-MULTIWINDOW T-006: route Ctrl+Shift+N when the native menu is hidden.
 //   LAST_CHANGE: v1.0.0 - 2026-11-01 C-WINDOWS-MENU-ACCELERATORS: initial
 //   rescue table + dispatcher (22 chords, guards, Ctrl+A carve-out,
 //   e2e seam; polygon root cause: hidden menu bar = dead accelerators).
@@ -49,6 +50,7 @@ import { findCommandInRegistry } from '../menu-bridge'
 export const WINDOW_MENU_ACCELERATORS = Object.freeze(
   Object.entries({
     'Ctrl+N': 'file.new-tab',
+    'Ctrl+Shift+N': 'file.new-window',
     'Ctrl+O': 'file.open-file',
     'Ctrl+Shift+O': 'file.add-folder',
     'Ctrl+Alt+V': 'file.open-from-clipboard',
