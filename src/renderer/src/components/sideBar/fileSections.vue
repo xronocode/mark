@@ -697,10 +697,11 @@ async function statPath(path) {
     return stat?.isFile === false ? 'missing' : 'present'
   } catch (error) {
     const code = error?.cause?.code ?? error?.code
+    if (typeof code === 'string' && code.startsWith('MT_FS_')) {
+      return code === 'MT_FS_NOT_FOUND' ? 'missing' : 'unavailable'
+    }
     const message = error?.cause?.message ?? error?.message
-    return code === 'MT_FS_NOT_FOUND' || /MT_FS_NOT_FOUND|No such file/i.test(message)
-      ? 'missing'
-      : 'unavailable'
+    return /MT_FS_NOT_FOUND|No such file/i.test(message) ? 'missing' : 'unavailable'
   }
 }
 

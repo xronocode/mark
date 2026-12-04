@@ -408,6 +408,53 @@ describe('components/sideBar/fileSections.vue', () => {
     expect(window.electron.ipcRenderer.send).toHaveBeenCalledWith('mt::open-file', '/tmp/f2.md', {})
   })
 
+  it('uses the structured stat code when an inaccessible path contains missing-file words', async () => {
+    const deniedPath = '/tmp/No such file/notes.md'
+    const missingPath = '/tmp/gone.md'
+    recentList = [dated(deniedPath), dated(missingPath)]
+    invoke.mockImplementation((command, args) => {
+      if (command !== 'mt_fs_stat') return invokeFixture(command, args)
+      if (args.path === deniedPath) {
+        throw { code: 'MT_FS_PATH_DENIED', message: `path traversal: ${deniedPath} resolves outside sandbox /workspace` }
+      }
+      throw { code: 'MT_FS_NOT_FOUND', message: 'File was removed' }
+    })
+    await mountSections()
+
+    const denied = row(deniedPath).get('.section-open')
+    expect(denied.attributes('aria-disabled')).toBeUndefined()
+    expect(denied.attributes('aria-description')).toContain('File availability')
+    expect(row(missingPath).get('.section-open').attributes('aria-disabled')).toBe('true')
+    await denied.trigger('click')
+    await flushPromises()
+    expect(window.electron.ipcRenderer.send).toHaveBeenCalledWith('mt::open-file', deniedPath, {})
+  })
+
+  it.each([
+    ['MT_FS_NOT_FOUND: file not found', true],
+    [new Error('No such file or directory'), true],
+    [new Error('Permission denied'), false]
+  ])('classifies an unstructured stat rejection (%s)', async (error, missing) => {
+    const path = '/tmp/document.md'
+    recentList = [dated(path)]
+    invoke.mockImplementation((command, args) => {
+      if (command === 'mt_fs_stat') throw error
+      return invokeFixture(command, args)
+    })
+    await mountSections()
+    const open = row(path).get('.section-open')
+
+    expect(open.attributes('aria-disabled')).toBe(missing ? 'true' : undefined)
+    await open.trigger('click')
+    await flushPromises()
+    if (missing) {
+      expect(window.electron.ipcRenderer.send).not.toHaveBeenCalled()
+    } else {
+      expect(open.attributes('aria-description')).toContain('File availability')
+      expect(window.electron.ipcRenderer.send).toHaveBeenCalledWith('mt::open-file', path, {})
+    }
+  })
+
   it('keeps a pin unavailable when its path is a directory and recovers when the file returns', async () => {
     const path = '/tmp/pin-a.md'
     let isFile = false
