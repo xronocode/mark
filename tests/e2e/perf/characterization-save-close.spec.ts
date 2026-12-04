@@ -402,30 +402,32 @@ test.describe('save / close / session characterization (C-LARGE-DOC-STAGE-0 T-00
     expect(expected.tabs).toEqual([NAMED_PATH])
     expect(expected.active).toBe(NAMED_PATH)
 
-    await page.evaluate(() => {
+    const { batches, perKey, log } = await page.evaluate(async () => {
       const w = window as any
-      w.__prefsBatchWrites = []
-      w.__prefsWrites = []
-      // C-SESSION-WRITE-ATOMICITY: the batch recorder for the session
-      // profile plus a live single-key recorder so the no-per-key-
-      // session-write assertion has a transport to observe.
-      w.__mockInvoke.mt_prefs_set_many = (args: any) => {
-        w.__prefsBatchWrites.push(args)
-        return null
-      }
-      w.__mockInvoke.mt_prefs_set = (args: any) => {
-        w.__prefsWrites.push(args)
-        return null
-      }
-    })
-    await page.evaluate(() => {
-      const w = window as any
-      w.__invokeLog = []
       const store = (document.querySelector('#app') as any).__vue_app__.config.globalProperties.$pinia._s.get('editor')
-      void store._saveSessionState()
+      const saveSessionState = store._saveSessionState
+      const setMany = w.__mockInvoke.mt_prefs_set_many
+      const setOne = w.__mockInvoke.mt_prefs_set
+      const previousLog = w.__invokeLog
+      const batches: any[] = []
+      const perKey: any[] = []
+      // Opening the fixture schedules a debounced session save. Its timer
+      // calls the store property later, while this test invokes the captured
+      // action once to measure only that invocation's transport writes.
+      store._saveSessionState = async () => undefined
+      try {
+        w.__invokeLog = []
+        w.__mockInvoke.mt_prefs_set_many = (args: any) => { batches.push(args); return null }
+        w.__mockInvoke.mt_prefs_set = (args: any) => { perKey.push(args); return null }
+        await saveSessionState.call(store)
+        return { batches, perKey, log: w.__invokeLog as string[] }
+      } finally {
+        store._saveSessionState = saveSessionState
+        w.__mockInvoke.mt_prefs_set_many = setMany
+        w.__mockInvoke.mt_prefs_set = setOne
+        w.__invokeLog = previousLog
+      }
     })
-    await page.waitForFunction(() => ((window as any).__prefsBatchWrites || []).length > 0)
-    const batches = await page.evaluate(() => (window as any).__prefsBatchWrites)
     // Exactly ONE mt_prefs_set_many call carries the whole profile — one
     // transaction, not four per-key writes.
     expect(batches).toHaveLength(1)
@@ -453,11 +455,9 @@ test.describe('save / close / session characterization (C-LARGE-DOC-STAGE-0 T-00
     // The real transport resolves the raw command name; mt_set_user_
     // preference is the backend broadcast command and is NOT the write
     // channel.
-    const log: string[] = await invokeLog(page)
     expect(log).toContain('mt_prefs_set_many')
     expect(log).not.toContain('mt_set_user_preference')
     // No per-key mt_prefs_set write occurred for any lastSession* key.
-    const perKey = await page.evaluate(() => (window as any).__prefsWrites || [])
     for (const key of ['lastSessionTabs', 'lastSessionActive', 'lastSessionFolders', 'lastSessionFormats']) {
       expect(perKey.some((entry: any) => entry.key === key)).toBe(false)
     }
