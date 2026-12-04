@@ -377,6 +377,33 @@ test.describe('Recent and Pinned panes', () => {
     }
   })
 
+  test('Welcome keeps an inaccessible recent file when its path sounds like a missing file', async ({ page }) => {
+    const denied = '/tmp/No such file/notes.md'
+    const missing = '/tmp/other/gone.md'
+    await installTreeMocks(page, { ...baseState(), recentList: [denied, missing] })
+    await page.goto('/?type=editor&wid=0&udp=/tmp/mark-e2e&debug=0')
+    await page.waitForFunction(() =>
+      Array.from((window as any).__shimListeners?.values() ?? [])
+        .some((entry: any) => entry.event === 'mt::bootstrap-editor'))
+    const welcome = page.locator('.welcome-screen')
+
+    await page.evaluate(({ deniedPath, missingPath }) => {
+      const fixture = window as any
+      const priorStat = fixture.__mockInvoke.mt_fs_stat
+      fixture.__mockInvoke.mt_fs_stat = (args: { path: string }) => {
+        if (args.path === deniedPath) {
+          throw { code: 'MT_FS_PATH_DENIED', message: `path traversal: ${deniedPath} resolves outside sandbox /workspace` }
+        }
+        if (args.path === missingPath) throw { code: 'MT_FS_NOT_FOUND', message: 'File was removed' }
+        return priorStat(args)
+      }
+      fixture.__emitFakeEvent('mt::bootstrap-editor', { addBlankTab: true, sideBarVisibility: false })
+    }, { deniedPath: denied, missingPath: missing })
+
+    await expect(welcome.getByRole('button', { name: /notes\.md/ })).toBeVisible()
+    await expect(welcome.getByRole('button', { name: /gone\.md/ })).toHaveCount(0)
+  })
+
   test('reopening a Recent group discards its outstanding file check', async ({ page }) => {
     const path = '/tmp/other/plan.md'
     await bootTree(page, { ...baseState(), recentList: [path] })
