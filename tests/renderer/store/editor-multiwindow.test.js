@@ -70,6 +70,43 @@ describe('Save As document ownership', () => {
     expect(tab.pathname).toBe(source)
     expect(tab.nativeOpenTicket).toBe('previous-ticket')
   })
+
+  it('releases the local save operation when native adoption and its cleanup reject', async () => {
+    const { source, target, tab, deps, save } = saveFixture()
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      deps.transitionDocument.mockRejectedValueOnce(new Error('commit interrupted'))
+      deps.transitionDocument.mockRejectedValueOnce(new Error('cleanup interrupted'))
+      expect((await save()).status).toBe('failed')
+      expect(tab.pathname).toBe(source)
+      expect(tab.nativeOpenTicket).toBe('previous-ticket')
+      expect(tab.isSaved).toBe(false)
+      expect(warning).toHaveBeenCalledWith(
+        '[DocumentOperations][save][BLOCK_ADOPTION_CLEANUP_FAILED]',
+        expect.any(Error)
+      )
+
+      expect((await save()).status).toBe('completed')
+      expect(tab.pathname).toBe(target)
+    } finally {
+      warning.mockRestore()
+    }
+  })
+
+  it('releases a committed destination if its source tab closes during adoption', async () => {
+    const { source, tab, tabs, deps, save } = saveFixture()
+    deps.transitionDocument.mockImplementationOnce(async () => {
+      tabs.pop()
+      return true
+    })
+
+    expect(await save()).toMatchObject({ status: 'blocked', reason: 'stale' })
+    expect(tab.pathname).toBe(source)
+    expect(tab.nativeOpenTicket).toBe('previous-ticket')
+    expect(deps.transitionDocument.mock.calls).toEqual([
+      ['new-ticket', 'commit'], ['new-ticket', 'release']
+    ])
+  })
 })
 
 describe('App Quit preparation', () => {
@@ -118,6 +155,39 @@ describe('App Quit preparation', () => {
     const commit = vi.fn()
     const outcome = await operations.run({ kind: 'quit', isCurrent: () => stillCurrent, commit })
     expect(outcome.status).toBe('cancelled')
+    expect(deps.writeSnapshot).not.toHaveBeenCalled()
+    expect(commit).not.toHaveBeenCalled()
+    expect(tab.isSaved).toBe(false)
+  })
+
+  it('leaves a draft open if Quit is cancelled while preparing the session commit', async () => {
+    const { tab, deps } = saveFixture()
+    let stillCurrent = true
+    deps.confirm = vi.fn(async () => 'discard')
+    deps.prepareCommit = vi.fn(async () => { stillCurrent = false })
+    const commit = vi.fn()
+    const operations = createDocumentOperations(deps)
+
+    const outcome = await operations.run({ kind: 'quit', isCurrent: () => stillCurrent, commit })
+
+    expect(outcome).toMatchObject({ status: 'cancelled', reason: 'cancelled' })
+    expect(deps.prepareCommit).toHaveBeenCalledTimes(1)
+    expect(commit).not.toHaveBeenCalled()
+    expect(deps.writeSnapshot).not.toHaveBeenCalled()
+    expect(tab.isSaved).toBe(false)
+  })
+
+  it('stops a Quit save when its authorization expires before writing the first document', async () => {
+    const { tab, deps } = saveFixture()
+    deps.confirm = vi.fn(async () => 'save')
+    const isCurrent = vi.fn().mockReturnValueOnce(true).mockReturnValue(false)
+    const commit = vi.fn()
+    const operations = createDocumentOperations(deps)
+
+    const outcome = await operations.run({ kind: 'quit', isCurrent, commit })
+
+    expect(outcome).toMatchObject({ status: 'cancelled', reason: 'cancelled' })
+    expect(deps.confirm).toHaveBeenCalledTimes(1)
     expect(deps.writeSnapshot).not.toHaveBeenCalled()
     expect(commit).not.toHaveBeenCalled()
     expect(tab.isSaved).toBe(false)

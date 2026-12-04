@@ -246,6 +246,35 @@ describe('store/recentlyClosed.js (C-FIX-009-RECENTLY-CLOSED)', () => {
     expect(store.isEmpty).toBe(true)
   })
 
+  it('uses the native batch receipt to consume successes and preserve failed entries', async () => {
+    record('/tmp/owner.md', { stripIndex: 0, wasActive: true })
+    record('/tmp/denied.md', { stripIndex: 1 })
+    record('/tmp/plain.md', { stripIndex: 2 })
+    window.electron.reopenClosedFiles = vi.fn(async () => ({
+      reopened: [true, false, true],
+      selectedIndex: 0
+    }))
+
+    await expect(store.REOPEN_ALL()).resolves.toEqual({ reopened: 2, missing: 0, active: '/tmp/owner.md' })
+    expect(window.electron.reopenClosedFiles).toHaveBeenCalledExactlyOnceWith([
+      { pathname: '/tmp/owner.md', wasActive: true },
+      { pathname: '/tmp/denied.md', wasActive: false },
+      { pathname: '/tmp/plain.md', wasActive: false }
+    ])
+    expect(store.entries.map(entry => entry.pathname)).toEqual(['/tmp/denied.md'])
+    expect(bus.emit).not.toHaveBeenCalled()
+    expect(electronInvoke).not.toHaveBeenCalled()
+  })
+
+  it('preserves a recoverable entry when the native reopen invoke rejects', async () => {
+    record('/tmp/retry.md')
+    window.electron.reopenClosedFiles = vi.fn(async () => { throw new Error('open temporarily refused') })
+
+    await expect(store.REOPEN_ONE(store.newest)).resolves.toBe(false)
+    expect(store.newest.pathname).toBe('/tmp/retry.md')
+    expect(electronInvoke).not.toHaveBeenCalled()
+  })
+
   it('REOPEN_ALL drops missing files with one combined notice and continues', async () => {
     // C-SESSION-DURABILITY unfolded: the up-front drop requires a
     // CONFIRMED missing verdict — a coded MT_FS_NOT_FOUND rejection.
@@ -394,5 +423,31 @@ describe('REOPEN_ALL accuracy (review wave 2)', () => {
     expect(bus.emit).not.toHaveBeenCalled()
     // Failed entries stay recoverable.
     expect(store.count).toBe(1)
+  })
+
+  it('keeps the previous active tab selected when a later ordinary tab reopens', async () => {
+    const store = useRecentlyClosedStore()
+    store.RECORD_CLOSE({ pathname: '/tmp/active.md', filename: 'active.md', stripIndex: 0, wasActive: true })
+    store.RECORD_CLOSE({ pathname: '/tmp/later.md', filename: 'later.md', stripIndex: 1 })
+
+    await expect(store.REOPEN_ALL()).resolves.toEqual({ reopened: 2, missing: 0, active: '/tmp/active.md' })
+    expect(bus.emit).toHaveBeenCalledExactlyOnceWith('mt::recently-closed-select', { pathname: '/tmp/active.md' })
+    expect(store.isEmpty).toBe(true)
+  })
+
+  it('reopen all sends no native request when every entry is missing or unverified', async () => {
+    const store = useRecentlyClosedStore()
+    store.RECORD_CLOSE({ pathname: '/tmp/gone.md', filename: 'gone.md', stripIndex: 0 })
+    store.RECORD_CLOSE({ pathname: '/tmp/offline.md', filename: 'offline.md', stripIndex: 1 })
+    window.electron.reopenClosedFiles = vi.fn()
+    stubStat(async pathname => {
+      if (pathname === '/tmp/gone.md') throw codedError('MT_FS_NOT_FOUND')
+      throw codedError('MT_FS_PERM_DENIED')
+    })
+
+    await expect(store.REOPEN_ALL()).resolves.toEqual({ reopened: 0, missing: 1, active: null })
+    expect(window.electron.reopenClosedFiles).not.toHaveBeenCalled()
+    expect(store.entries.map(entry => entry.pathname)).toEqual(['/tmp/offline.md'])
+    expect(bus.emit).not.toHaveBeenCalled()
   })
 })
