@@ -1025,6 +1025,36 @@ describe('components/sideBar/fileSections.vue', () => {
     expect(invoke.mock.calls.filter(([command]) => command === 'mt_prefs_mutate_pin')).toHaveLength(0)
   })
 
+  it('keeps outside focus when an external unpin dismisses pinned actions', async () => {
+    await mountSections('pinned')
+    const trigger = row('/tmp/pin-b.md', 'pinned').get('.section-row-actions')
+    const outside = row('/tmp/pin-gone.md', 'pinned').get('.section-open')
+    await trigger.trigger('click')
+    outside.element.focus()
+
+    pinnedList.shift()
+    await usePinnedStore().LOAD_PINNED_FILES()
+    await flushPromises()
+
+    expect(pane('pinned').find('[role="menu"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(outside.element)
+    expect(names('pinned')).toEqual(['pin-b.md', 'pin-gone.md'])
+    expect(invoke.mock.calls.filter(([command]) => command === 'mt_prefs_mutate_pin')).toHaveLength(0)
+  })
+
+  it('ignores a stale menu trigger when another window has already unpinned its row', async () => {
+    await mountSections('pinned')
+    const trigger = row('/tmp/pin-a.md', 'pinned').get('.section-row-actions')
+    const pins = usePinnedStore()
+    pins.pinnedFiles = pins.pinnedFiles.slice(1)
+    trigger.element.click()
+    await flushPromises()
+
+    expect(pane('pinned').find('[role="menu"]').exists()).toBe(false)
+    expect(names('pinned')).toEqual(['pin-b.md', 'pin-gone.md'])
+    expect(invoke.mock.calls.filter(([command]) => command === 'mt_prefs_mutate_pin')).toHaveLength(0)
+  })
+
   it.each([0, 1])('dismisses pinned actions when captured neighbor %i is unpinned', async (actionIndex) => {
     await mountSections('pinned')
     const source = '/tmp/pin-b.md'
@@ -1084,6 +1114,20 @@ describe('components/sideBar/fileSections.vue', () => {
     expect(second.attributes('aria-expanded')).toBe('true')
     expect(names('pinned')).toEqual(['pin-a.md', 'pin-b.md', 'pin-gone.md'])
     expect(invoke.mock.calls.filter(([command]) => command === 'mt_prefs_mutate_pin')).toHaveLength(0)
+  })
+
+  it('focuses only the latest pinned menu when two triggers run before rendering', async () => {
+    await mountSections('pinned')
+    const first = row('/tmp/pin-a.md', 'pinned').get('.section-row-actions')
+    const second = row('/tmp/pin-b.md', 'pinned').get('.section-row-actions')
+    first.element.click()
+    second.element.click()
+    await flushPromises()
+
+    expect(first.attributes('aria-expanded')).toBe('false')
+    expect(second.attributes('aria-expanded')).toBe('true')
+    const menu = pane('pinned').get('[role="menu"]')
+    expect(document.activeElement).toBe(menu.get('button:not(:disabled)').element)
   })
 
   it('keeps the captured destination when another pin is inserted next to the source', async () => {
@@ -1177,6 +1221,21 @@ describe('components/sideBar/fileSections.vue', () => {
     }
   })
 
+  it('dismisses pinned actions on resize and returns focus to the trigger', async () => {
+    await mountSections('pinned')
+    const panel = pane('pinned')
+    const trigger = row('/tmp/pin-b.md', 'pinned').get('.section-row-actions')
+    await trigger.trigger('click')
+    expect(panel.get('[role="menu"]').element.contains(document.activeElement)).toBe(true)
+
+    window.dispatchEvent(new Event('resize'))
+    await flushPromises()
+
+    expect(panel.find('[role="menu"]').exists()).toBe(false)
+    expect(trigger.attributes('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(trigger.element)
+  })
+
   it('retries a refused pin write against the committed order', async () => {
     await mountSections('pinned')
     failPinWrite = true
@@ -1261,5 +1320,20 @@ describe('components/sideBar/fileSections.vue', () => {
     wrapper = null
     await flushPromises()
     expect(unlisten.mock.calls).toEqual([['mt::recent::changed'], ['mt::watch::event']])
+  })
+
+  it('refreshes Recent on focus if the history listener could not register', async () => {
+    listen.mockRejectedValueOnce(new Error('history event registration failed'))
+    await mountSections()
+    expect(names('recent')).toEqual(['z-newest.md', 'y-second.md'])
+    expect(listeners.has('mt::recent::changed')).toBe(false)
+
+    window.dispatchEvent(new Event('blur'))
+    recentList = [dated('/tmp/changed-while-inactive.md', TODAY)]
+    window.dispatchEvent(new Event('focus'))
+    await flushPromises()
+
+    expect(names('recent')).toEqual(['changed-while-inactive.md'])
+    expect(listeners.has('mt::watch::event')).toBe(true)
   })
 })
