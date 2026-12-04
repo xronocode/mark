@@ -15,14 +15,15 @@ import { installTauriShim } from './fixtures/tauri-shim'
 //   emit - Deliver an event to one prepared renderer page.
 // END_MODULE_MAP
 
-async function prepareEditor(page: Page) {
-  await installTauriShim(page)
+async function prepareEditor(page: Page, label = 'main') {
+  await installTauriShim(page, label)
   await page.addInitScript(() => {
     const w = window as any
     w.__invokeLog = []
     w.__mockInvoke = {
       ...(w.__mockInvoke || {}),
       mt_cmd_new_editor_window: () => null,
+      mt_close_window: () => null,
       mt_prefs_get: ({ key }: { key: string }) =>
         key === 'tabBarVisibility' ? JSON.parse(localStorage.getItem(key) ?? 'null') : null,
       mt_prefs_set: ({ key, value }: { key: string; value: unknown }) => {
@@ -104,4 +105,25 @@ test('a matching native Quit cancellation dismisses the prompt and keeps the dra
   await expect(dialog).toBeVisible()
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).last().click()
   await expect(dialog).toBeHidden()
+})
+
+test('a native window close only reaches the addressed editor', async ({ page, context }) => {
+  const second = await context.newPage()
+  await prepareEditor(page)
+  await prepareEditor(second, 'editor-second')
+  await bootEditor(page)
+  await bootEditor(second)
+  await openFileTab(page, '/tmp/mark-e2e/first.md', '# First editor')
+  const heading = page.locator('.editor-component h1')
+  await heading.click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' draft')
+  await expect(heading).toContainText('First editor draft')
+
+  const deliveries = await Promise.all([page, second].map(editor => editor.evaluate(() =>
+    (window as any).__emitFakeEvent('mt::ask-for-close', { request: 'second-close' }, 'editor-second'))))
+  expect(deliveries).toEqual([0, 1])
+  await expect.poll(() => second.evaluate(() => (window as any).__invokeLog.includes('mt_close_window'))).toBe(true)
+  await expect(page.getByRole('dialog', { name: 'Unsaved changes' })).toHaveCount(0)
+  await expect(heading).toContainText('First editor draft')
 })
