@@ -110,14 +110,16 @@ pub async fn mt_response_file_save(
     pathname: Option<String>,
     markdown: String,
     #[allow(non_snake_case)] defaultPath: Option<String>,
-    app: AppHandle,
+    window: WebviewWindow,
     sec: State<'_, SecurityCtx>,
+    editors: State<'_, EditorWindows>,
 ) -> Result<Option<SavedTabState>, String> {
+    let editor = editors.ready_target(window.label()).ok_or("MT_EDITOR_UNAVAILABLE")?;
     let default_path = defaultPath.unwrap_or_default();
     let pathname = pathname.unwrap_or_default();
 
     let (target_path, was_picked) = if pathname.is_empty() {
-        match pick_save_path(&app, None, &filename, &default_path).await {
+        match pick_save_path(window.app_handle(), &window, &filename, &default_path).await {
             Some(p) => (p, true),
             None => {
                 safe_eprintln!("[m001][save_close][BLOCK_SAVE_AS_CANCELLED id={id}]");
@@ -128,7 +130,7 @@ pub async fn mt_response_file_save(
         (pathname, false)
     };
 
-    save_to_path_outcome(&app, &sec, &id, &target_path, &markdown, was_picked).await
+    save_to_owned_path(&editors, &sec, &editor, &id, &target_path, &markdown, was_picked)
 }
 
 /// Path B-clean W2a: forces a new save-as picker regardless of
@@ -139,11 +141,13 @@ pub async fn mt_response_file_save_as(
     filename: String,
     markdown: String,
     #[allow(non_snake_case)] defaultPath: Option<String>,
-    app: AppHandle,
+    window: WebviewWindow,
     sec: State<'_, SecurityCtx>,
+    editors: State<'_, EditorWindows>,
 ) -> Result<Option<SavedTabState>, String> {
+    let editor = editors.ready_target(window.label()).ok_or("MT_EDITOR_UNAVAILABLE")?;
     let default_path = defaultPath.unwrap_or_default();
-    let target_path = match pick_save_path(&app, None, &filename, &default_path).await {
+    let target_path = match pick_save_path(window.app_handle(), &window, &filename, &default_path).await {
         Some(p) => p,
         None => {
             safe_eprintln!("[m001][save_close][BLOCK_SAVE_AS_CANCELLED id={id}]");
@@ -151,12 +155,12 @@ pub async fn mt_response_file_save_as(
         }
     };
 
-    save_to_path_outcome(&app, &sec, &id, &target_path, &markdown, true).await
+    save_to_owned_path(&editors, &sec, &editor, &id, &target_path, &markdown, true)
 }
 
 async fn pick_save_path(
     app: &AppHandle,
-    parent: Option<&WebviewWindow>,
+    parent: &WebviewWindow,
     default_filename: &str,
     default_dir: &str,
 ) -> Option<String> {
@@ -187,9 +191,7 @@ async fn pick_save_path(
     if !default_dir.is_empty() {
         builder = builder.set_directory(default_dir);
     }
-    if let Some(parent) = parent {
-        builder = builder.set_parent(parent);
-    }
+    builder = builder.set_parent(parent);
     builder.save_file(move |result| {
         let _ = tx.send(result);
     });
@@ -206,16 +208,40 @@ async fn pick_save_path(
 /// save flow no longer needs to listen for those events. Multi-tab
 /// batch save (mt_save_and_close_tabs) still emits them so the
 /// renderer can update tabs as each completes.
-async fn save_to_path_outcome(
-    _app: &AppHandle,
-    sec: &State<'_, SecurityCtx>,
+fn save_to_owned_path(
+    editors: &EditorWindows,
+    security: &SecurityCtx,
+    editor: &EditorTarget,
     id: &str,
     target_path: &str,
     markdown: &str,
     was_picked: bool,
 ) -> Result<Option<SavedTabState>, String> {
-    let _bookmark_scope = crate::m047_bookmarks::ensure_access(target_path);
-    save_to_path_inner(&sec.sandbox(), id, target_path, markdown, was_picked)
+    let bookmark = crate::m047_bookmarks::ensure_access(target_path);
+    let target = resolve_snapshot_path(bookmark.as_str())?;
+    let access = security.authorize(editor, &target, "mt::response-file-save");
+    let legacy_fence;
+    let fence = match access.as_ref() {
+        Ok(access) => access.fence(),
+        Err(_) if was_picked => &target,
+        Err(_) if editor.label() == "main" => {
+            legacy_fence = security.sandbox();
+            &legacy_fence
+        }
+        Err(error) => return Err(error.code.clone()),
+    };
+    let source = (!was_picked).then_some(target.as_path());
+    let _reservation = editors.reserve_save_target(editor, source, &target)?;
+    let canonical = target.to_str().ok_or("MT_DOCUMENT_INVALID_PATH")?;
+    let mut saved = save_to_path_inner(fence, id, canonical, markdown, was_picked)?;
+    if let Some(result) = &mut saved {
+        result.pathname = target_path.into();
+        result.filename = Path::new(target_path).file_name().and_then(|name| name.to_str()).unwrap_or("").into();
+        if was_picked && access.is_err() {
+            let _ = security.grant(editor, &target, GrantKind::File, None);
+        }
+    }
+    Ok(saved)
 }
 
 /// Pure-logic save: writes via fs_write_inner, formats SavedTabState on
@@ -324,7 +350,7 @@ pub async fn mt_document_choose_save_target(
         return Err("MT_EDITOR_UNAVAILABLE".into());
     }
     let chosen = pick_save_path(
-        window.app_handle(), Some(&window), &request.filename,
+        window.app_handle(), &window, &request.filename,
         request.default_path.as_deref().unwrap_or(""),
     ).await;
     let canonical = chosen.as_deref().map(resolve_snapshot_path).transpose();
@@ -717,6 +743,42 @@ mod tests {
             native_open_ticket: None,
         }
     }
+    #[test]
+    fn legacy_save_routes_respect_native_ownership_under_a_shared_grant() {
+        use crate::m001_editor_windows::OpenAdmission;
+
+        let editors = EditorWindows::default();
+        let a = editors.reserve_editor(None).unwrap();
+        let b = editors.reserve_editor(None).unwrap();
+        let security = SecurityCtx::default();
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("shared.md");
+        std::fs::write(&path, "keep").unwrap();
+        for editor in [&a, &b] {
+            security.register_editor(editor);
+            security.grant(editor, dir.path(), GrantKind::Tree, None).unwrap();
+        }
+        let canonical = resolve_snapshot_path(path.to_str().unwrap()).unwrap();
+        let OpenAdmission::Deliver(ticket) = editors.reserve_open(&a, canonical).unwrap() else {
+            panic!("expected a native document ticket");
+        };
+        assert!(editors.begin_adoption(&a, &ticket.wire()));
+        assert!(editors.commit_adoption(&a, &ticket.wire()));
+
+        let requested = path.to_str().unwrap();
+        for was_picked in [false, true] {
+            assert_eq!(
+                save_to_owned_path(&editors, &security, &b, "foreign", requested, "blocked", was_picked).unwrap_err(),
+                "MT_DOCUMENT_PATH_OWNED"
+            );
+        }
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "keep");
+        let saved = save_to_owned_path(&editors, &security, &a, "owner", requested, "edited", false)
+            .unwrap().unwrap();
+        assert_eq!(saved.pathname, requested);
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "edited");
+    }
+
     #[test]
     fn native_save_picker_rejects_foreign_stale_cancelled_and_replayed_requests() {
         let editors = EditorWindows::default();
