@@ -480,7 +480,10 @@ describe('recent/index.vue welcome screen (C-46)', () => {
       files: paths,
       statByPath: Object.fromEntries(paths.map((p) => [p, stat]))
     })
-    __ipcRecentMock.removeWithReceipt.mockResolvedValueOnce({ path: '/p/b.md', index: 1, promotedAt: 1200, epoch: 4 })
+    __ipcRecentMock.removeWithReceipt.mockImplementationOnce(async () => {
+      __editorStoreMock.GET_RECENT_FILES.mockResolvedValue(['/p/a.md', '/p/c.md'])
+      return { path: '/p/b.md', index: 1, promotedAt: 1200, epoch: 4 }
+    })
 
     await wrapper.findAll('.row-remove')[1].trigger('click')
     await flushPromises()
@@ -491,6 +494,10 @@ describe('recent/index.vue welcome screen (C-46)', () => {
     expect(toast.exists()).toBe(true)
     expect(toast.text()).toContain('Removed "b.md" from Recent')
 
+    __ipcRecentMock.restore.mockImplementationOnce(async () => {
+      __editorStoreMock.GET_RECENT_FILES.mockResolvedValue(paths)
+      return true
+    })
     await wrapper.find('.toast-undo').trigger('click')
     await flushPromises()
     expect(__ipcRecentMock.restore).toHaveBeenCalledWith({ path: '/p/b.md', index: 1, promotedAt: 1200, epoch: 4 })
@@ -560,7 +567,10 @@ describe('recent/index.vue welcome screen (C-46)', () => {
 
   it('does not offer Undo when another window has already removed the row', async () => {
     const wrapper = await hydrateWith({ files: ['/p/a.md', '/p/b.md'] })
-    __ipcRecentMock.removeWithReceipt.mockResolvedValueOnce(null)
+    __ipcRecentMock.removeWithReceipt.mockImplementationOnce(async () => {
+      __editorStoreMock.GET_RECENT_FILES.mockResolvedValue(['/p/a.md'])
+      return null
+    })
     await wrapper.findAll('.row-remove')[1].trigger('click')
     await flushPromises()
     expect(wrapper.find('.undo-toast').exists()).toBe(false)
@@ -602,7 +612,10 @@ describe('recent/index.vue welcome screen (C-46)', () => {
 
   it('a refused undo leaves the row removed and reports the failure (guard audit fe f-020)', async () => {
     const wrapper = await hydrateWith({ files: ['/p/a.md', '/p/b.md'] })
-    __ipcRecentMock.removeWithReceipt.mockResolvedValueOnce({ path: '/p/b.md', index: 1, promotedAt: 1200, epoch: 4 })
+    __ipcRecentMock.removeWithReceipt.mockImplementationOnce(async () => {
+      __editorStoreMock.GET_RECENT_FILES.mockResolvedValue(['/p/a.md'])
+      return { path: '/p/b.md', index: 1, promotedAt: 1200, epoch: 4 }
+    })
     await wrapper.findAll('.row-remove')[1].trigger('click')
     await flushPromises()
     __ipcRecentMock.restore.mockRejectedValueOnce(new Error('disk refused'))
@@ -640,6 +653,10 @@ describe('recent/index.vue welcome screen (C-46)', () => {
     await flushPromises()
     expect(window.electron.shell.showItemInFolder).toHaveBeenCalledWith('/p/doc.md')
 
+    __ipcRecentMock.removeWithReceipt.mockImplementationOnce(async (path) => {
+      __editorStoreMock.GET_RECENT_FILES.mockResolvedValue([])
+      return { path, index: 0, promotedAt: null, epoch: 0 }
+    })
     invoke.mockResolvedValueOnce('removeFromList')
     await wrapper.find('.recent-item').trigger('contextmenu', { clientX: 0, clientY: 0 })
     await flushPromises()
