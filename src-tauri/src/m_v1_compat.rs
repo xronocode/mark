@@ -227,11 +227,34 @@ pub async fn mt_request_keybindings(
 /// cannot leak. It panics off the main thread (see m001_save_close
 /// note), hence run_on_main_thread + a channel back to the async
 /// command.
+fn grant_picked_path(
+    app: &tauri::AppHandle,
+    owner: &crate::m001_editor_windows::EditorTarget,
+    path: &std::path::Path,
+    kind: crate::m013b::state::GrantKind,
+) -> Result<(), String> {
+    let security = app.state::<crate::m013b::SecurityCtx>();
+    security.grant(owner, path, kind, None).map_err(|error| error.message)?;
+    let requested = path.to_string_lossy();
+    if let Err(error) = crate::m047_bookmarks::remember(&requested) {
+        crate::m047_bookmarks::report_persistence_failure(&error);
+    } else {
+        let access = crate::m047_bookmarks::ensure_access(&requested);
+        if access.is_scoped() && std::path::Path::new(access.as_str()) == path {
+            security.grant(owner, path, kind, Some(access)).map_err(|error| error.message)?;
+        }
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn mt_pick_folder(
     app: tauri::AppHandle,
     default_path: Option<String>,
+    window: tauri::WebviewWindow,
 ) -> Result<Option<String>, String> {
+    let owner = app.state::<crate::m001_editor_windows::EditorWindows>()
+        .target(window.label()).ok_or("The editor window is unavailable")?;
     safe_eprintln!("[m_fs_ops][open_folder][BLOCK_PICK_SYNC_MAIN begin]");
     let (tx, rx) = std::sync::mpsc::sync_channel::<Option<std::path::PathBuf>>(1);
     let dir = default_path.clone();
@@ -250,12 +273,8 @@ pub async fn mt_pick_folder(
         .map_err(|e| format!("join: {e}"))??;
     let path = match chosen {
         Some(p) => {
-            let s = p.to_string_lossy().to_string();
-            // C-15 T-M3: folder grant moment — bookmark for sandbox re-access.
-            if let Err(error) = crate::m047_bookmarks::remember(&s) {
-                crate::m047_bookmarks::report_persistence_failure(&error);
-            }
-            s
+            grant_picked_path(&app, &owner, &p, crate::m013b::state::GrantKind::Tree)?;
+            p.to_string_lossy().into_owned()
         }
         None => {
             safe_eprintln!("[m_fs_ops][open_folder][BLOCK_USER_CANCELLED]");
@@ -275,7 +294,13 @@ pub async fn mt_pick_folder(
 /// same leak reason as mt_pick_folder (the async sheet-modal future could
 /// wedge the app when it never completed).
 #[tauri::command]
-pub async fn mt_grant_folder_access(app: tauri::AppHandle, dir: String) -> Result<Option<String>, String> {
+pub async fn mt_grant_folder_access(
+    app: tauri::AppHandle,
+    dir: String,
+    window: tauri::WebviewWindow,
+) -> Result<Option<String>, String> {
+    let owner = app.state::<crate::m001_editor_windows::EditorWindows>()
+        .target(window.label()).ok_or("The editor window is unavailable")?;
     let (tx, rx) = std::sync::mpsc::sync_channel::<Option<std::path::PathBuf>>(1);
     let start = dir.clone();
     app.run_on_main_thread(move || {
@@ -292,11 +317,8 @@ pub async fn mt_grant_folder_access(app: tauri::AppHandle, dir: String) -> Resul
         .map_err(|e| format!("join: {e}"))??;
     match chosen {
         Some(p) => {
-            let s = p.to_string_lossy().to_string();
-            if let Err(error) = crate::m047_bookmarks::remember(&s) {
-                crate::m047_bookmarks::report_persistence_failure(&error);
-            }
-            crate::m047_bookmarks::ensure_access(&s);
+            grant_picked_path(&app, &owner, &p, crate::m013b::state::GrantKind::Tree)?;
+            let s = p.to_string_lossy().into_owned();
             safe_eprintln!("[m_fs_ops][grant_folder][BLOCK_GRANTED path={s}]");
             Ok(Some(s))
         }
@@ -319,6 +341,7 @@ pub fn mt_walk_project(path: String, app: tauri::AppHandle) -> Result<(), String
     safe_eprintln!("[m_fs_ops][walk_project][BLOCK_WALK_STARTED path={path}]");
     let walk_path = std::path::PathBuf::from(&path);
     std::thread::spawn(move || {
+        let _bookmark_scope = crate::m047_bookmarks::ensure_access(&path);
         if let Err(e) = walk_and_emit_app(&walk_path, &app) {
             safe_eprintln!("[m_fs_ops][walk_project][BLOCK_WALK_FAILED path={path} err={e}]");
         }
@@ -364,8 +387,11 @@ pub async fn mt_close_project_root(
 /// emit-event-then-listen pattern. Will be removed in W6 (delete shim).
 /// They simply forward to the new command without emitting.
 #[tauri::command]
-pub async fn mt_cmd_open_folder(app: tauri::AppHandle) -> Result<Option<String>, String> {
-    mt_pick_folder(app, None).await
+pub async fn mt_cmd_open_folder(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<Option<String>, String> {
+    mt_pick_folder(app, None, window).await
 }
 
 const MARKDOWN_EXTS: &[&str] = &[
@@ -521,6 +547,9 @@ fn parse_restored_open_format(args: &Value) -> Result<Option<Value>, String> {
 /// as mt_open_file (sidebar click) and the drag-drop bridge.
 #[tauri::command]
 pub async fn mt_cmd_open_file(window: tauri::Window) -> Result<(), String> {
+    let app = window.app_handle();
+    let owner = app.state::<crate::m001_editor_windows::EditorWindows>()
+        .target(window.label()).ok_or("The editor window is unavailable")?;
     let chosen = rfd::AsyncFileDialog::new()
         .set_title("Open Markdown File")
         .add_filter(
@@ -530,7 +559,10 @@ pub async fn mt_cmd_open_file(window: tauri::Window) -> Result<(), String> {
         .pick_file()
         .await;
     let path = match chosen {
-        Some(handle) => handle.path().to_string_lossy().to_string(),
+        Some(handle) => {
+            grant_picked_path(app, &owner, handle.path(), crate::m013b::state::GrantKind::File)?;
+            handle.path().to_string_lossy().into_owned()
+        }
         None => {
             safe_eprintln!("[v1_compat][open_file][BLOCK_USER_CANCELLED]");
             return Ok(());
@@ -559,9 +591,9 @@ pub(crate) fn build_open_new_tab_payload(
 ) -> Result<Value, String> {
     use std::io::Read;
     let resolved = crate::m047_bookmarks::ensure_access(pathname);
-    let initial_metadata = std::fs::metadata(&resolved).map_err(|_| "MT_OPEN_READ_FAILED")?;
+    let initial_metadata = std::fs::metadata(resolved.as_str()).map_err(|_| "MT_OPEN_READ_FAILED")?;
     if !initial_metadata.is_file() { return Err("MT_OPEN_NOT_REGULAR".into()); }
-    let file = std::fs::File::open(resolved).map_err(|_| "MT_OPEN_READ_FAILED")?;
+    let file = std::fs::File::open(resolved.as_str()).map_err(|_| "MT_OPEN_READ_FAILED")?;
     let metadata = file.metadata().map_err(|_| "MT_OPEN_READ_FAILED")?;
     if !metadata.is_file() { return Err("MT_OPEN_NOT_REGULAR".into()); }
     let limit = crate::m013b::fs::MAX_READ_BYTES;
