@@ -368,6 +368,9 @@ const electron = {
       // v1 channels use mt::xxx-yyy::zzz; Tauri commands cannot contain
       // hyphens (Rust identifier rules), so we map '::' AND '-' to '_'.
       const invoke = _tauriInvoke
+      if (channel === 'mt::fs-trash-item') {
+        return invoke('mt_fs_trash_item', { path: args[0] })
+      }
       const tauriCmd = channel.replace(/::/g, '_').replace(/-/g, '_')
       // Tauri 2 invoke requires the body to be a JSON OBJECT (named
       // params). v1 IPC convention sent positional args. Wrap in

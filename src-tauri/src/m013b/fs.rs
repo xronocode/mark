@@ -50,6 +50,7 @@
 //   mt_fs_mkdir - native directory creation command.
 //   fs_unlink_inner - validated file removal.
 //   mt_fs_unlink - native file removal command.
+//   mt_fs_trash_item - report ownership conflicts before returning the desktop Trash availability result.
 //   fs_read_binary_inner - regular-file bounded byte read.
 //   mt_fs_read_binary - native binary read command.
 //   fs_write_binary_inner - binary compatibility facade retaining its error command.
@@ -60,7 +61,8 @@
 //   mt_fs_move - native move command.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
-//   - C-EDITOR-MULTIWINDOW T-003: direct writes and deletion reserve the authorized destination through the filesystem operation.
+//   - C-EDITOR-MULTIWINDOW T-003: direct writes and deletion reserve the authorized destination.
+//     Native move reserves both paths and transfers the open document claim on success.
 //   - 2026-11-21 C-SEC-SAVE-HANDLE: fence-before-open invariant in the shared
 //     validated writer — a second full check_path re-fence after
 //     create_dir_all, denial of any canonical-resolution change introduced
@@ -110,6 +112,11 @@ impl FileAccess {
             }),
             Self::Legacy { path, .. } => Ok(path),
         }
+    }
+
+    fn canonical(&self, command: &str) -> Result<PathBuf, IpcError> {
+        m010_security::check_path(self.fence(), Path::new(self.path(command)?))
+            .map_err(|error| IpcError::from_security_path(command, error))
     }
 
     fn fence(&self) -> &Path {
@@ -164,16 +171,19 @@ fn reserve_file_mutation<'a>(
     access: &FileAccess,
     command: &str,
 ) -> Result<PathMutation<'a>, IpcError> {
-    let canonical = m010_security::check_path(access.fence(), Path::new(access.path(command)?))
-        .map_err(|error| IpcError::from_security_path(command, error))?;
+    let canonical = access.canonical(command)?;
     editors
         .reserve_mutation(owner, &[&canonical])
-        .map_err(|code| IpcError {
-            code: code.into(),
-            message: code.into(),
-            command: command.into(),
-            planned_phase: String::new(),
-        })
+        .map_err(|code| mutation_error(command, code))
+}
+
+fn mutation_error(command: &str, code: &str) -> IpcError {
+    IpcError {
+        code: code.into(),
+        message: code.into(),
+        command: command.into(),
+        planned_phase: String::new(),
+    }
 }
 
 /// Inner pure-logic read: same body as `mt_fs_read` but takes a sandbox
@@ -523,6 +533,34 @@ pub async fn mt_fs_unlink(
     fs_unlink_inner(access.path(command)?, access.fence())
 }
 
+fn check_desktop_trash(
+    editors: &EditorWindows,
+    owner: &EditorTarget,
+    access: &FileAccess,
+) -> Result<(), IpcError> {
+    let command = "mt::fs-trash-item";
+    let _reservation = reserve_file_mutation(editors, owner, access, command)?;
+    Err(IpcError {
+        code: "MT_FS_TRASH_UNSUPPORTED".into(),
+        message: "Moving files to the desktop Trash is unavailable.".into(),
+        command: command.into(),
+        planned_phase: String::new(),
+    })
+}
+
+/// Inspect ownership even on builds without a desktop Trash implementation.
+#[tauri::command]
+pub async fn mt_fs_trash_item(
+    path: String,
+    sec: State<'_, SecurityCtx>,
+    window: WebviewWindow,
+) -> Result<(), IpcError> {
+    let command = "mt::fs-trash-item";
+    let owner = fs_owner(&window, command)?;
+    let access = resolve_fs_path(&sec, &owner, &path, command, false)?;
+    check_desktop_trash(&window.state::<EditorWindows>(), &owner, &access)
+}
+
 // ── Binary I/O + copy/move (B10 image pipeline) ──
 
 /// Inner binary read — raw bytes, no encoding detection.
@@ -666,6 +704,7 @@ pub(crate) fn fs_move_inner(src: &str, dest: &str, sandbox: &Path) -> Result<(),
     fs_move_between(src, dest, sandbox, sandbox)
 }
 
+#[cfg(test)]
 fn fs_move_between(
     src: &str,
     dest: &str,
@@ -679,28 +718,50 @@ fn fs_move_between(
     let val_dest = m010_security::check_path(destination_fence, Path::new(dest))
         .map_err(|e| IpcError::from_security_path(cmd, e))?;
 
-    let meta = fs::metadata(&val_src).map_err(|e| IpcError::from_io(cmd, e))?;
+    move_validated_file(&val_src, &val_dest)
+}
+
+fn move_validated_file(source: &Path, destination: &Path) -> Result<(), IpcError> {
+    let cmd = "mt::fs::move";
+    let meta = fs::metadata(source).map_err(|e| IpcError::from_io(cmd, e))?;
     if !meta.is_file() {
-        return Err(IpcError::not_regular_file(cmd, &val_src));
+        return Err(IpcError::not_regular_file(cmd, source));
     }
 
-    if let Some(parent) = val_dest.parent() {
+    if let Some(parent) = destination.parent() {
         fs::create_dir_all(parent).map_err(|e| IpcError::from_io(cmd, e))?;
     }
 
-    match fs::rename(&val_src, &val_dest) {
+    match fs::rename(source, destination) {
         Ok(()) => {}
         Err(e) if e.raw_os_error() == Some(18/* EXDEV */) => {
-            fs::copy(&val_src, &val_dest).map_err(|e| IpcError::from_io(cmd, e))?;
-            fs::remove_file(&val_src).map_err(|e| IpcError::from_io(cmd, e))?;
+            fs::copy(source, destination).map_err(|e| IpcError::from_io(cmd, e))?;
+            fs::remove_file(source).map_err(|e| IpcError::from_io(cmd, e))?;
         }
         Err(e) => return Err(IpcError::from_io(cmd, e)),
     }
     safe_eprintln!(
         "[FsCmd][move][BLOCK_MOVE_DONE src={} dest={}]",
-        redact(src),
-        redact(dest)
+        redact(&source.to_string_lossy()),
+        redact(&destination.to_string_lossy())
     );
+    Ok(())
+}
+
+fn move_owned_file(
+    editors: &EditorWindows,
+    owner: &EditorTarget,
+    source: &FileAccess,
+    destination: &FileAccess,
+) -> Result<(), IpcError> {
+    let command = "mt::fs::move";
+    let source = source.canonical(command)?;
+    let destination = destination.canonical(command)?;
+    let reservation = editors
+        .reserve_move(owner, &source, &destination)
+        .map_err(|code| mutation_error(command, code))?;
+    move_validated_file(&source, &destination)?;
+    reservation.commit_move();
     Ok(())
 }
 
@@ -717,10 +778,7 @@ pub async fn mt_fs_move(
     let owner = fs_owner(&window, command)?;
     let source = resolve_fs_path(&sec, &owner, &src, command, false)?;
     let destination = resolve_fs_path(&sec, &owner, &dest, command, false)?;
-    fs_move_between(
-        source.path(command)?, destination.path(command)?,
-        source.fence(), destination.fence(),
-    )
+    move_owned_file(&window.state::<EditorWindows>(), &owner, &source, &destination)
 }
 
 /// Path redaction for trace logs. V-M-002 marker spec calls for
@@ -772,10 +830,91 @@ mod tests {
         assert_eq!(result.err().unwrap().code, "MT_DOCUMENT_PATH_OWNED");
         assert_eq!(fs::read_to_string(path).unwrap(), "baseline");
 
+        assert_eq!(
+            check_desktop_trash(&editors, &caller, &access).unwrap_err().code,
+            "MT_DOCUMENT_PATH_OWNED"
+        );
+        let parent = resolve_fs_path(
+            &grants, &caller, root.path().to_str().unwrap(), command, false,
+        ).unwrap();
+        assert_eq!(
+            check_desktop_trash(&editors, &caller, &parent).unwrap_err().code,
+            "MT_DOCUMENT_PATH_OWNED"
+        );
         let owner_access = resolve_fs_path(&grants, &owner, path, command, false).unwrap();
+        assert_eq!(
+            check_desktop_trash(&editors, &owner, &owner_access).unwrap_err().code,
+            "MT_FS_TRASH_UNSUPPORTED"
+        );
         let _owner_write = reserve_file_mutation(&editors, &owner, &owner_access, command).unwrap();
         fs_write_inner(owner_access.path(command).unwrap(), "edited", owner_access.fence()).unwrap();
         assert_eq!(fs::read_to_string(path).unwrap(), "edited");
+    }
+
+    #[test]
+    fn native_move_refuses_owned_targets_and_transfers_claim_only_on_success() {
+        use crate::m001_editor_windows::OpenAdmission;
+        use crate::m013b::state::GrantKind;
+
+        let editors = EditorWindows::default();
+        let owner = editors.reserve_editor(None).unwrap();
+        let other = editors.reserve_editor(None).unwrap();
+        let grants = SecurityCtx::default();
+        let root = tempfile::tempdir().unwrap();
+        let source = root.path().join("source.md");
+        let own_target = root.path().join("already-open.md");
+        let foreign_target = root.path().join("foreign.md");
+        let directory = root.path().join("directory.md");
+        let free_target = root.path().join("renamed.md");
+        fs::write(&source, "original").unwrap();
+        fs::write(&own_target, "own tab").unwrap();
+        fs::write(&foreign_target, "foreign tab").unwrap();
+        fs::create_dir(&directory).unwrap();
+        for editor in [&owner, &other] {
+            grants.register_editor(editor);
+            grants.grant(editor, root.path(), GrantKind::Tree, None).unwrap();
+        }
+        let access = |editor: &EditorTarget, path: &Path| {
+            resolve_fs_path(&grants, editor, path.to_str().unwrap(), "mt::fs::move", false).unwrap()
+        };
+        let adopt = |editor: &EditorTarget, path: &Path| {
+            let path = access(editor, path).canonical("mt::fs::move").unwrap();
+            let OpenAdmission::Deliver(ticket) = editors.reserve_open(editor, path).unwrap() else {
+                panic!("expected a native open ticket");
+            };
+            let ticket = ticket.wire();
+            assert!(editors.begin_adoption(editor, &ticket));
+            assert!(editors.commit_adoption(editor, &ticket));
+            ticket
+        };
+        let ticket = adopt(&owner, &source);
+        adopt(&owner, &own_target);
+        adopt(&other, &foreign_target);
+        let owner_source = access(&owner, &source);
+        let alias = root.path().join("directory.md").join("..").join("source.md");
+        let alias_source = access(&other, &alias);
+        let target = access(&owner, &free_target);
+        let denied = move_owned_file(&editors, &other, &alias_source, &target).unwrap_err();
+        assert_eq!(denied.code, "MT_DOCUMENT_PATH_OWNED");
+
+        for path in [&own_target, &foreign_target] {
+            let denied = move_owned_file(&editors, &owner, &owner_source, &access(&owner, path)).unwrap_err();
+            assert_eq!(denied.code, "MT_DOCUMENT_PATH_OWNED");
+        }
+        let canonical_source = owner_source.canonical("mt::fs::move").unwrap();
+        assert!(move_owned_file(&editors, &owner, &owner_source, &access(&owner, &directory)).is_err());
+        assert_eq!(editors.reserve_open(&other, canonical_source.clone()), Ok(OpenAdmission::Focus(owner.clone())));
+        assert_eq!(fs::read_to_string(&source).unwrap(), "original");
+
+        let canonical_target = target.canonical("mt::fs::move").unwrap();
+        move_owned_file(&editors, &owner, &owner_source, &target).unwrap();
+        assert!(!source.exists());
+        assert_eq!(fs::read_to_string(&free_target).unwrap(), "original");
+        assert_eq!(fs::read_to_string(&own_target).unwrap(), "own tab");
+        assert_eq!(fs::read_to_string(&foreign_target).unwrap(), "foreign tab");
+        assert_eq!(editors.reserve_open(&other, canonical_target), Ok(OpenAdmission::Focus(owner.clone())));
+        assert!(matches!(editors.reserve_open(&other, canonical_source), Ok(OpenAdmission::Deliver(_))));
+        assert!(editors.release_document(&owner, &ticket));
     }
 
     #[test]

@@ -831,6 +831,7 @@ fn main() {
             m013b::fs::mt_fs_readdir,
             m013b::fs::mt_fs_mkdir,
             m013b::fs::mt_fs_unlink,
+            m013b::fs::mt_fs_trash_item,
             m013b::fs::mt_fs_read_binary,
             m013b::fs::mt_fs_write_binary,
             m013b::fs::mt_fs_copy,
