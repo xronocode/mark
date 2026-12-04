@@ -34,6 +34,7 @@
 //   mt_cmd_open_folder - Pick a folder through the native File command.
 //   is_markdown - Classify supported Markdown filenames.
 //   mt_open_file - Open a file from the renderer compatibility payload.
+//   mt_reopen_closed_files - Reopen files in order and select the final owner after native adoption.
 //   mt_cmd_open_file - Pick and open a file through the native File command.
 //   build_open_new_tab_payload - Read a file into the legacy document payload.
 //   emit_open_new_tab - Emit a default-mode document-open event.
@@ -535,7 +536,10 @@ pub async fn mt_open_file(
     };
 
     let restored = parse_restored_open_format(&args)?;
-    emit_open_new_tab_with_options(window.app_handle(), window.label(), &pathname, false, false, false, restored, None)
+    emit_open_new_tab_with_options(window.app_handle(), window.label(), &pathname, OpenOptions {
+        restored,
+        ..Default::default()
+    }).map(drop)
 
 }
 
@@ -640,7 +644,10 @@ pub(crate) fn emit_open_new_tab(
     pathname: &str,
     preview_mode: bool,
 ) -> Result<(), String> {
-    emit_open_new_tab_with_options(app, label, pathname, preview_mode, false, false, None, None)
+    emit_open_new_tab_with_options(app, label, pathname, OpenOptions {
+        preview: preview_mode,
+        ..Default::default()
+    }).map(drop)
 }
 
 pub(crate) fn emit_external_open(
@@ -648,22 +655,38 @@ pub(crate) fn emit_external_open(
     editor: &crate::m001_editor_windows::EditorTarget,
     request: &crate::LaunchOpen,
 ) -> Result<(), String> {
-    emit_open_new_tab_with_options(
-        app, editor.label(), &request.path, request.preview, request.watch, request.diff,
-        None, Some((editor, request)),
-    )
+    emit_open_new_tab_with_options(app, editor.label(), &request.path, OpenOptions {
+        preview: request.preview,
+        watch: request.watch,
+        diff: request.diff,
+        external: Some((editor, request)),
+        ..Default::default()
+    }).map(drop)
+}
+
+#[derive(Default)]
+struct OpenOptions<'a> {
+    preview: bool,
+    watch: bool,
+    diff: bool,
+    restored: Option<Value>,
+    external: Option<(&'a crate::m001_editor_windows::EditorTarget, &'a crate::LaunchOpen)>,
+    defer_selection: bool,
+}
+
+struct OpenedDocument {
+    owner: crate::m001_editor_windows::EditorTarget,
+    path: std::path::PathBuf,
+    ticket: crate::m001_editor_windows::OpenTicket,
 }
 
 fn emit_open_new_tab_with_options(
     app: &tauri::AppHandle,
     label: &str,
     pathname: &str,
-    preview_mode: bool,
-    watch_mode: bool,
-    diff_mode: bool,
-    restored: Option<Value>,
-    external: Option<(&crate::m001_editor_windows::EditorTarget, &crate::LaunchOpen)>,
-) -> Result<(), String> {
+    options: OpenOptions<'_>,
+) -> Result<OpenedDocument, String> {
+    let OpenOptions { preview: preview_mode, watch: watch_mode, diff: diff_mode, restored, external, defer_selection } = options;
     use crate::m001_editor_windows::{EditorWindows, OpenAdmission};
     use std::path::Path;
 
@@ -699,9 +722,16 @@ fn emit_open_new_tab_with_options(
     }?;
     let ticket = match admission {
         OpenAdmission::Deliver(ticket) => ticket,
-        OpenAdmission::Pending(_) => return Ok(()),
+        OpenAdmission::Pending(owner) => {
+            let ticket = editors.document_ticket(&owner, &canonical).ok_or("MT_EDITOR_UNAVAILABLE")?;
+            return Ok(OpenedDocument { owner, path: canonical, ticket });
+        }
         OpenAdmission::Focus(existing) => {
-            let sent = existing.emit_private(app, "mt::activate-owned-document", json!({ "pathname": path }))
+            let ticket = editors.document_ticket(&existing, &canonical).ok_or("MT_EDITOR_UNAVAILABLE")?;
+            if defer_selection {
+                return Ok(OpenedDocument { owner: existing, path: canonical, ticket });
+            }
+            let sent = existing.emit_private(app, "mt::activate-owned-document", json!({ "pathname": path, "openTicket": ticket.wire() }))
                 .map_err(|error| error.to_string())?;
             if !sent {
                 return Err("MT_EDITOR_UNAVAILABLE".into());
@@ -709,7 +739,7 @@ fn emit_open_new_tab_with_options(
             if external.is_some() || existing != editor {
                 focus_opened_editor(app, &existing);
             }
-            return Ok(());
+            return Ok(OpenedDocument { owner: existing, path: canonical, ticket });
         }
     };
 
@@ -728,6 +758,9 @@ fn emit_open_new_tab_with_options(
         document["watchMode"] = json!(watch_mode);
         document["diffMode"] = json!(diff_mode);
         document["openTicket"] = json!(ticket.wire());
+        if defer_selection {
+            document["selected"] = json!(false);
+        }
         let sent = editor.emit_private(app, "mt::open-new-tab", &document)
             .map_err(|error| error.to_string())?;
         if !sent {
@@ -739,18 +772,95 @@ fn emit_open_new_tab_with_options(
         let cancelled = editors.cancel_delivery(&editor, ticket);
         if !cancelled && external.is_some() && code == "MT_EDITOR_UNAVAILABLE" {
             // Destruction already owns recovery for this external request.
-            return Ok(());
+            return Ok(OpenedDocument { owner: editor, path: canonical, ticket });
         }
         let _ = editor.emit_private(app, "mt::open-file-failed", json!({ "code": code }));
         return Err(code);
     }
-    if external.is_some() {
+    if external.is_some() && !defer_selection {
         focus_opened_editor(app, &editor);
     }
     safe_eprintln!(
         "[v1_compat][open_new_tab][BLOCK_OPENED path={pathname} preview={preview_mode}]"
     );
-    Ok(())
+    Ok(OpenedDocument { owner: editor, path: canonical, ticket })
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClosedFile {
+    pathname: String,
+    restored_format: Option<Value>,
+    was_active: bool,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReopenedFiles {
+    reopened: Vec<bool>,
+    selected_index: Option<usize>,
+}
+
+#[tauri::command]
+pub async fn mt_reopen_closed_files(
+    window: tauri::WebviewWindow,
+    entries: Vec<ClosedFile>,
+) -> Result<ReopenedFiles, String> {
+    use crate::m001_editor_windows::EditorWindows;
+
+    let app = window.app_handle();
+    let editors = app.state::<EditorWindows>();
+    let requester = editors.ready_target(window.label()).ok_or("MT_EDITOR_UNAVAILABLE")?;
+    if entries.len() > 25 {
+        return Err("MT_DOCUMENT_REOPEN_LIMIT".into());
+    }
+    let mut reopened = vec![false; entries.len()];
+    let mut successes = Vec::new();
+    for (index, entry) in entries.into_iter().enumerate() {
+        if editors.ready_target(requester.label()).as_ref() != Some(&requester) {
+            break;
+        }
+        let restored = match entry.restored_format {
+            Some(value) => match parse_restored_open_format(&json!([entry.pathname, { "restoredFormat": value }])) {
+                Ok(value) => value,
+                Err(_) => continue,
+            },
+            None => None,
+        };
+        let Ok(opened) = emit_open_new_tab_with_options(app, requester.label(), &entry.pathname, OpenOptions {
+            restored, defer_selection: true, ..Default::default()
+        }) else {
+            continue;
+        };
+        if editors.await_document_adoption(&opened.owner, &opened.path, opened.ticket).await {
+            reopened[index] = true;
+            successes.push((index, entry.was_active, opened));
+        }
+    }
+
+    let mut selected_index = None;
+    let candidates = successes.iter().rev().filter(|(_, was_active, _)| *was_active)
+        .chain(successes.iter().rev().filter(|(_, was_active, _)| !*was_active));
+    for (index, _, selected) in candidates {
+        if editors.ready_target(requester.label()).as_ref() != Some(&requester) {
+            break;
+        }
+        if !editors.await_document_adoption(&selected.owner, &selected.path, selected.ticket).await {
+            continue;
+        }
+        match selected.owner.emit_private(
+            app, "mt::activate-owned-document", json!({ "pathname": selected.path, "openTicket": selected.ticket.wire() }),
+        ) {
+            Ok(true) => {
+                focus_opened_editor(app, &selected.owner);
+                selected_index = Some(*index);
+                break;
+            }
+            Ok(false) => {}
+            Err(error) => safe_eprintln!("[v1_compat][reopen][BLOCK_SELECTION_FAILED err={error}]"),
+        }
+    }
+    Ok(ReopenedFiles { reopened, selected_index })
 }
 
 fn focus_opened_editor(app: &tauri::AppHandle, editor: &crate::m001_editor_windows::EditorTarget) {

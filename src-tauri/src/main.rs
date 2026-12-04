@@ -987,6 +987,7 @@ fn main() {
             m_v1_compat::mt_cmd_open_folder,
             m_v1_compat::mt_cmd_open_file,
             m_v1_compat::mt_open_file,
+            m_v1_compat::mt_reopen_closed_files,
             m_v1_compat::mt_set_user_preference,
             m_v1_compat::mt_set_user_data,
             m_v1_compat::mt_view_layout_changed,

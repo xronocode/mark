@@ -362,6 +362,7 @@ const fileUtils = {
 //     @tauri-apps/plugin-os when wired
 
 const electron = {
+  reopenClosedFiles: (entries) => _tauriInvoke('mt_reopen_closed_files', { entries }),
   // ipcRenderer surface — minimal compat with v1 raw access
   ipcRenderer: {
     invoke: async (channel, ...args) => {
