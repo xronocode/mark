@@ -89,6 +89,7 @@
         <KnowledgeGraphPath>src-tauri/src/main.rs</KnowledgeGraphPath>
         <Tests>src-tauri/src/main.rs (#[cfg(test)] blocks) + test/e2e/tauri-shell.spec.ts</Tests>
         <Source>src-tauri/src/m001_save_close.rs</Source>
+        <Source>src-tauri/src/m001_editor_windows.rs</Source>
       </Sources>
       <Observability>
         <LogPrefix>[TauriShell]</LogPrefix>
@@ -7907,7 +7908,7 @@ C-TABLE-BAR-MENU-OVERLAP (2026-11-09): the table drag-pill
         C-38 T-007 N4 e (user decision 2026-10-16 «Только Mica»: no macOS
         vibrancy, no macOSPrivateApi, no transparent macOS window).
         m058_window_effects applies the Mica material to the frameless
-        Windows window at setup (pure build gate MIN_MICA_BUILD 22000,
+        Windows editor at setup (pure build gate MIN_MICA_BUILD 22000,
         OS build read via the windows-version target dep), answers
         mt_window_effects_state with { mica } (false on every non-Windows
         OS, on Windows 10 and on any set_effects failure), and re-tints
@@ -7956,7 +7957,7 @@ C-TABLE-BAR-MENU-OVERLAP (2026-11-09): the table drag-pill
       <Interface>
         <fn-mica_supported>pure build gate: true from Windows 11 build 22000</fn-mica_supported>
         <fn-mica_effect_for_theme>pure tint mapping: dark → MicaDark, light → MicaLight</fn-mica_effect_for_theme>
-        <fn-apply_mica_at_boot>setup hook: gate + system-following Mica + state record</fn-apply_mica_at_boot>
+        <fn-apply_editor_mica>editor setup hook: gate, system-following Mica and per-window state record</fn-apply_editor_mica>
         <fn-mt_window_effects_state>command: { mica } report, honest on every OS</fn-mt_window_effects_state>
         <fn-mt_window_set_mica_theme>command: re-tint to the app theme; no-op returning mica:false off Windows or inactive</fn-mt_window_set_mica_theme>
       </Interface>

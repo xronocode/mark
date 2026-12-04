@@ -1669,19 +1669,18 @@ pub(crate) fn dispatch_focused_editor_view(app: &tauri::AppHandle, command: &str
 }
 
 fn dispatch_editor_view(app: &tauri::AppHandle, label: &str, command: &str) {
-    use tauri::{Emitter, EventTarget};
+    use tauri::Manager;
 
-    // Settings is the auxiliary webview. Never fall back to the main editor
-    // when the menu belongs to Settings.
-    if label == "settings" {
+    let editors = app.state::<crate::m001_editor_windows::EditorWindows>();
+    let Some(target) = editors.ready_target(label) else {
         return;
-    }
+    };
     let event = match command {
         "view.open-documents" => "mt::open-documents-menu-invoked",
         "view.toggle-tabbar" => "mt::toggle-tabbar-menu-invoked",
         _ => return,
     };
-    if let Err(error) = app.emit_to(EventTarget::webview_window(label), event, command) {
+    if let Err(error) = target.emit_private(app, event, command) {
         safe_eprintln!("[menu][focused_editor_view][BLOCK_EMIT_FAILED reason={error}]");
     }
 }

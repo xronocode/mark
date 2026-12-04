@@ -2,7 +2,7 @@
 // VERSION: 1.0.0
 // START_MODULE_CONTRACT
 //   PURPOSE: M-058 C-38 T-007 N4 e — Windows 11 Mica behind the custom
-//            title bar. Applies the Mica window effect to the main
+//            title bar. Applies the Mica window effect to each editor
 //            window at setup (Windows build >= 22000 only), exposes the
 //            outcome via mt_window_effects_state, and re-tints the
 //            material to the app theme (Paper/Ink, not just the OS)
@@ -26,13 +26,13 @@
 //
 // START_MODULE_MAP
 //   MIN_MICA_BUILD - first Windows 11 build that ships Mica (22000).
-//   WindowEffectsState - managed atomic state: is the effect live.
+//   WindowEffectsState - managed set of editors with confirmed live Mica.
 //   WindowEffectsPayload - command answer shape { mica: bool }.
 //   mica_supported - pure gate: build number → Mica availability.
 //   mica_effect_for_theme - pure mapping: app-theme darkness → MicaDark / MicaLight.
 //   current_build - running OS build number (Windows-only read).
-//   apply_mica_at_boot - setup hook: gate + apply the system-following effect + record state.
-//   window_effects_mica - pure read of the managed state (command body).
+//   apply_editor_mica - gate and apply the system-following effect for one native editor.
+//   WindowEffectsState::remove - End one editor window effect record.
 //   mt_window_effects_state - command: { mica } report (false everywhere Mica is not live).
 //   mt_window_set_mica_theme - command: re-tint to the app theme; no-op returning mica:false when inactive.
 // END_MODULE_MAP
@@ -46,7 +46,8 @@
 // END_CHANGE_SUMMARY
 
 use serde::Serialize;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::collections::HashSet;
+use std::sync::Mutex;
 
 /// Windows 11 (and thus Mica) starts at build 22000. Windows 10 (any
 /// build < 22000) has no Mica and must keep today's opaque chrome.
@@ -56,26 +57,33 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub const MIN_MICA_BUILD: u32 = 22000;
 
 // START_BLOCK_MANAGED_STATE
-/// Managed state (main.rs .manage chain). `mica` flips true only on
-/// Windows after a successful set_effects; every non-Windows boot and
-/// every failure path leaves it false, which is what
-/// mt_window_effects_state reports to the renderer. The current tint is
-/// NOT kept here — the renderer owns the theme and re-sends it on every
-/// change.
+/// A window gets a live entry only after the native operation succeeds.
 #[derive(Debug, Default)]
 pub struct WindowEffectsState {
-    mica: AtomicBool,
+    live: Mutex<HashSet<String>>,
 }
 
 impl WindowEffectsState {
-    pub fn mica(&self) -> bool {
-        self.mica.load(Ordering::SeqCst)
+    fn mica(&self, label: &str) -> bool {
+        self.live
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .contains(label)
     }
-    /// Windows-only call site (apply_mica_at_boot); kept unconditionally
-    /// so the state semantics are unit-testable on every OS lane.
-    #[allow(dead_code)]
-    pub fn set_mica(&self, value: bool) {
-        self.mica.store(value, Ordering::SeqCst);
+
+    #[cfg(any(target_os = "windows", test))]
+    fn mark_live(&self, label: &str) {
+        self.live
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .insert(label.into());
+    }
+
+    pub(crate) fn remove(&self, label: &str) {
+        self.live
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .remove(label);
     }
 }
 // END_BLOCK_MANAGED_STATE
@@ -117,33 +125,32 @@ pub fn current_build() -> u32 {
 }
 
 // START_BLOCK_APPLY_AT_BOOT
-/// Setup hook (main.rs). Windows: gate on the OS build, then apply the
+/// Native editor setup. Windows: gate on the OS build, then apply the
 /// system-following Mica effect (Effect::Mica) so the material is live
 /// before first paint; the renderer immediately re-tints to the app
 /// theme via mt_window_set_mica_theme once it knows Paper vs Ink.
 /// Non-Windows: log the gate outcome and change nothing.
-pub fn apply_mica_at_boot(app: &tauri::AppHandle) {
+pub(crate) fn apply_editor_mica(window: &tauri::WebviewWindow) {
     #[cfg(target_os = "windows")]
     {
         use tauri::Manager;
-        let Some(win) = app.get_webview_window("main") else {
-            safe_eprintln!("[window_effects][apply][BLOCK_MICA_FAILED reason=no-main-window]");
-            return;
-        };
         let build = current_build();
         if !mica_supported(build) {
-            safe_eprintln!("[window_effects][apply][BLOCK_MICA_UNSUPPORTED build={}]", build);
+            safe_eprintln!(
+                "[window_effects][apply][BLOCK_MICA_UNSUPPORTED build={}]",
+                build
+            );
             return;
         }
-        let result = win.set_effects(
+        let result = window.set_effects(
             tauri::window::EffectsBuilder::new()
                 .effect(tauri::window::Effect::Mica)
                 .build(),
         );
         match result {
             Ok(()) => {
-                let state = app.state::<WindowEffectsState>();
-                state.set_mica(true);
+                let state = window.state::<WindowEffectsState>();
+                state.mark_live(window.label());
                 safe_eprintln!("[window_effects][apply][BLOCK_MICA_APPLIED theme=system]");
             }
             Err(e) => {
@@ -154,7 +161,7 @@ pub fn apply_mica_at_boot(app: &tauri::AppHandle) {
     #[cfg(not(target_os = "windows"))]
     {
         // No Mica off Windows (and no Windows build number to report).
-        let _ = app;
+        let _ = window;
         safe_eprintln!(
             "[window_effects][apply][BLOCK_MICA_UNSUPPORTED build=0 os={}]",
             std::env::consts::OS
@@ -163,19 +170,13 @@ pub fn apply_mica_at_boot(app: &tauri::AppHandle) {
 }
 // END_BLOCK_APPLY_AT_BOOT
 
-/// Pure command body for mt_window_effects_state — kept free of Tauri
-/// types so `cargo test` can run it without an app instance (same
-/// pattern as main.rs's drain_inner).
-pub fn window_effects_mica(state: &WindowEffectsState) -> bool {
-    state.mica()
-}
-
 #[tauri::command]
 pub fn mt_window_effects_state(
+    window: tauri::WebviewWindow,
     state: tauri::State<'_, WindowEffectsState>,
 ) -> WindowEffectsPayload {
     WindowEffectsPayload {
-        mica: window_effects_mica(&state),
+        mica: state.mica(window.label()),
     }
 }
 
@@ -190,7 +191,7 @@ pub fn mt_window_set_mica_theme(
     state: tauri::State<'_, WindowEffectsState>,
     dark: bool,
 ) -> Result<WindowEffectsPayload, String> {
-    if !state.mica() {
+    if !state.mica(window.label()) {
         return Ok(WindowEffectsPayload { mica: false });
     }
     window
@@ -230,8 +231,14 @@ mod tests {
     #[test]
     fn mica_gate_is_false_below_windows_11_and_true_from_build_22000() {
         assert!(!mica_supported(21_999), "Windows 10 builds have no Mica");
-        assert!(mica_supported(22_000), "Windows 11 21H2 (build 22000) is the first Mica build");
-        assert!(mica_supported(26_100), "current Windows 11 builds are supported");
+        assert!(
+            mica_supported(22_000),
+            "Windows 11 21H2 (build 22000) is the first Mica build"
+        );
+        assert!(
+            mica_supported(26_100),
+            "current Windows 11 builds are supported"
+        );
         assert!(!mica_supported(0));
         assert_eq!(MIN_MICA_BUILD, 22_000);
     }
@@ -254,22 +261,21 @@ mod tests {
 
     #[test]
     fn default_state_reports_mica_false() {
-        let state = WindowEffectsState::default();
-        assert!(!state.mica());
-        // The exact value mt_window_effects_state reports on every
-        // non-Windows OS and on any Windows failure path — the renderer
-        // keys all transparency CSS on this staying false.
-        assert!(!window_effects_mica(&state));
+        assert!(!WindowEffectsState::default().mica("main"));
     }
 
     #[test]
-    fn state_setter_round_trips_the_effect_flag() {
+    fn editor_mica_records_are_independent_and_end_with_the_window() {
         let state = WindowEffectsState::default();
-        state.set_mica(true);
-        assert!(state.mica());
-        assert!(window_effects_mica(&state));
-        state.set_mica(false);
-        assert!(!window_effects_mica(&state));
+        let secondary = "editor-secondary";
+        state.mark_live("main");
+        assert!(state.mica("main"));
+        assert!(!state.mica(secondary));
+        assert!(!state.mica("settings"));
+        state.mark_live(secondary);
+        state.remove("main");
+        assert!(!state.mica("main"));
+        assert!(state.mica(secondary));
     }
 
     // ── command surface off Windows ─────────────────────────────────

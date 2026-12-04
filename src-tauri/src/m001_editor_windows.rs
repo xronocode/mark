@@ -1,0 +1,444 @@
+// FILE: src-tauri/src/m001_editor_windows.rs
+// START_MODULE_CONTRACT
+//   PURPOSE: M-001 owns native editor registration and lifetime validation.
+//   SCOPE: Map editor labels to a runtime lifetime and a stable session identity.
+//          Auxiliary windows and stale callbacks have no editor authority.
+//   DEPENDS: std synchronization, rand, tauri, tokio.
+//   LINKS: .grace/graph/runtime.xml M-001; V-M-001; C-EDITOR-MULTIWINDOW T-001.
+//   ROLE: RUNTIME
+//   MAP_MODE: EXPORTS
+// END_MODULE_CONTRACT
+// START_MODULE_MAP
+//   EditorWindows - Managed registry of pending and ready editor lifetimes.
+//   EditorTarget - Opaque address for a particular registered editor lifetime.
+//   EditorTarget::label - Native label for an explicitly addressed event.
+//   EditorWindows::register_primary - Reserve the configured initial editor.
+//   EditorWindows::target - Resolve a native label to its registered lifetime.
+//   EditorWindows::mark_ready - Accept readiness from the current lifetime.
+//   EditorWindows::remove - Release only the supplied lifetime.
+//   EditorWindows::ready_target - Resolve a label only after listener readiness.
+//   EditorWindows::attention_target - Select the last focused live editor for app attention.
+//   focus_editor_for_attention - Show and focus the selected editor for an app-wide shortcut.
+//   EditorTarget::emit_private - Emit only to the current, ready editor lifetime.
+//   track_window - Release the registered lifetime on native destruction.
+//   apply_editor_chrome - Apply the shared platform editor title bar setup.
+//   create_editor_window - Build a reserved editor from the configured template.
+// END_MODULE_MAP
+// START_CHANGE_SUMMARY
+//   LAST_CHANGE: Add a lifecycle registry for C-EDITOR-MULTIWINDOW T-001.
+// END_CHANGE_SUMMARY
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard};
+
+use tauri::{
+    AppHandle, Emitter, EventTarget, Manager, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+};
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct EditorTarget {
+    label: String,
+    lifetime: u128,
+}
+
+impl EditorTarget {
+    pub(crate) fn label(&self) -> &str {
+        &self.label
+    }
+
+    pub(crate) fn emit_private<S: serde::Serialize + Clone>(
+        &self,
+        app: &AppHandle,
+        event: &str,
+        payload: S,
+    ) -> tauri::Result<()> {
+        let windows = app.state::<EditorWindows>();
+        if windows.ready_target(self.label()).as_ref() == Some(self) {
+            app.emit_to(EventTarget::webview_window(self.label()), event, payload)?;
+        }
+        Ok(())
+    }
+}
+
+struct EditorRegistration {
+    target: EditorTarget,
+    session_id: u128,
+    focus_order: u64,
+    ready: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct EditorWindows {
+    entries: Mutex<HashMap<String, EditorRegistration>>,
+    focus_sequence: AtomicU64,
+}
+
+impl EditorWindows {
+    fn entries(&self) -> MutexGuard<'_, HashMap<String, EditorRegistration>> {
+        self.entries
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(crate) fn register_primary(&self) -> Option<EditorTarget> {
+        self.register("main", None)
+    }
+
+    fn register(&self, label: &str, restored_session: Option<u128>) -> Option<EditorTarget> {
+        let is_editor = label == "main"
+            || label.strip_prefix("editor-").is_some_and(|id| {
+                id.len() == 32 && id.bytes().all(|byte| byte.is_ascii_hexdigit())
+            });
+        if !is_editor {
+            return None;
+        }
+        let target = EditorTarget {
+            label: label.into(),
+            lifetime: rand::random(),
+        };
+        let session_id = restored_session.unwrap_or_else(rand::random);
+        let mut entries = self.entries();
+        if entries.contains_key(label)
+            || entries.values().any(|entry| entry.session_id == session_id)
+        {
+            return None;
+        }
+        entries.insert(
+            label.into(),
+            EditorRegistration {
+                target: target.clone(),
+                session_id,
+                focus_order: 0,
+                ready: false,
+            },
+        );
+        Some(target)
+    }
+
+    pub(crate) fn target(&self, label: &str) -> Option<EditorTarget> {
+        self.entries().get(label).map(|entry| entry.target.clone())
+    }
+
+    pub(crate) fn ready_target(&self, label: &str) -> Option<EditorTarget> {
+        let entries = self.entries();
+        let entry = entries.get(label)?;
+        entry.ready.then(|| entry.target.clone())
+    }
+
+    pub(crate) fn mark_ready(&self, target: &EditorTarget) -> bool {
+        let mut entries = self.entries();
+        let Some(entry) = entries.get_mut(target.label()) else {
+            return false;
+        };
+        if entry.target != *target {
+            return false;
+        }
+        entry.ready = true;
+        true
+    }
+
+    fn record_focus(&self, target: &EditorTarget) {
+        let mut entries = self.entries();
+        if let Some(entry) = entries
+            .get_mut(target.label())
+            .filter(|entry| entry.target == *target)
+        {
+            entry.focus_order = self.focus_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+        }
+    }
+
+    pub(crate) fn attention_target(&self) -> Option<EditorTarget> {
+        self.entries()
+            .values()
+            .filter(|entry| entry.ready)
+            .max_by_key(|entry| {
+                (
+                    entry.focus_order,
+                    entry.target.label() == "main",
+                    entry.target.label(),
+                )
+            })
+            .map(|entry| entry.target.clone())
+    }
+
+    pub(crate) fn remove(&self, target: &EditorTarget) {
+        let mut entries = self.entries();
+        if entries
+            .get(target.label())
+            .is_some_and(|entry| entry.target == *target)
+        {
+            entries.remove(target.label());
+        }
+    }
+}
+
+pub(crate) fn track_window(window: &WebviewWindow, target: EditorTarget) {
+    let app = window.app_handle().clone();
+    window.on_window_event(move |event| {
+        let windows = app.state::<EditorWindows>();
+        match event {
+            WindowEvent::Focused(true) => windows.record_focus(&target),
+            WindowEvent::Destroyed => {
+                if windows.target(target.label()).as_ref() == Some(&target) {
+                    app.state::<crate::m058_window_effects::WindowEffectsState>()
+                        .remove(target.label());
+                    windows.remove(&target);
+                }
+            }
+            _ => {}
+        }
+    });
+}
+
+pub(crate) fn focus_editor_for_attention<R: tauri::Runtime>(app: &AppHandle<R>) {
+    let windows = app.state::<EditorWindows>();
+    if let Some(window) = windows
+        .attention_target()
+        .and_then(|target| app.get_webview_window(target.label()))
+    {
+        let _ = window.show();
+        if window.is_minimized().unwrap_or(false) {
+            let _ = window.unminimize();
+        }
+        let _ = window.set_focus();
+    }
+}
+
+pub(crate) fn apply_editor_chrome(window: &WebviewWindow) {
+    // "Visible" mode gives us NSFullSizeContentViewWindowMask
+    // (content extends behind titlebar) without crash on macOS 26.
+    // We make the titlebar transparent post-creation so HTML
+    // content shows through — equivalent to "Overlay" but safe
+    // because the WKWebView is already initialized.
+    #[cfg(target_os = "macos")]
+    {
+        use cocoa::base::id;
+        use objc::{msg_send, sel, sel_impl};
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+        match window.window_handle() {
+            Ok(wh) => {
+                if let RawWindowHandle::AppKit(appkit) = wh.as_raw() {
+                    let ns_view: id = appkit.ns_view.as_ptr() as id;
+                    unsafe {
+                        let ns_win: id = msg_send![ns_view, window];
+
+                        let _: () = msg_send![
+                            ns_win,
+                            setTitlebarAppearsTransparent: cocoa::base::YES
+                        ];
+
+                        let sel_draws: objc::runtime::Sel = sel!(drawsBackground);
+                        let content_view: id = msg_send![ns_win, contentView];
+                        let subviews: id = msg_send![content_view, subviews];
+                        let sv_count: usize = msg_send![subviews, count];
+                        let ns_num_cls = objc::runtime::Class::get("NSNumber").expect("NSNumber");
+                        let no_val: id = msg_send![
+                            ns_num_cls,
+                            numberWithBool: cocoa::base::NO
+                        ];
+                        let key: id = msg_send![
+                            objc::runtime::Class::get("NSString")
+                                .expect("NSString"),
+                            stringWithUTF8String:
+                                b"drawsBackground\0".as_ptr()
+                        ];
+                        for i in 0..sv_count {
+                            let sv: id = msg_send![subviews, objectAtIndex: i];
+                            let responds: cocoa::base::BOOL = msg_send![
+                                sv,
+                                respondsToSelector: sel_draws
+                            ];
+                            if responds != cocoa::base::NO {
+                                let _: () = msg_send![
+                                    sv,
+                                    setValue: no_val
+                                    forKey: key
+                                ];
+                            }
+                        }
+                    }
+                    safe_eprintln!(
+                        "[m001][titlebar]\
+                         [BLOCK_TITLEBAR_TRANSPARENT_OVERLAY_OK]"
+                    );
+                }
+            }
+            Err(e) => {
+                safe_eprintln!(
+                    "[m001][titlebar]\
+                     [BLOCK_TITLEBAR_FAILED reason={e}]"
+                );
+            }
+        }
+    }
+    crate::m058_window_effects::apply_editor_mica(window);
+}
+
+// Keep the caller asynchronous. Windows cannot synchronously create a
+// WebView2 window inside a native menu, callback, or IPC handler.
+pub(crate) async fn create_editor_window(
+    app: AppHandle,
+    restored_session: Option<u128>,
+) -> Result<EditorTarget, String> {
+    let mut template = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|window| window.label == "main")
+        .cloned()
+        .ok_or("missing editor window template")?;
+    template.label = format!("editor-{:032x}", rand::random::<u128>());
+    template.visible = false;
+
+    let windows = app.state::<EditorWindows>();
+    let target = windows
+        .register(&template.label, restored_session)
+        .ok_or("editor reservation conflicts with a live session")?;
+    let (complete, result) = tokio::sync::oneshot::channel();
+    let build_app = app.clone();
+    let build_target = target.clone();
+    let scheduled = app.run_on_main_thread(move || {
+        let built = (|| {
+            let window = WebviewWindowBuilder::from_config(&build_app, &template)?.build()?;
+            track_window(&window, build_target.clone());
+            apply_editor_chrome(&window);
+            if let Err(error) = window.show() {
+                let _ = window.destroy();
+                return Err(error);
+            }
+            Ok(window)
+        })();
+        if let Err(unclaimed) = complete.send(built) {
+            if let Ok(window) = unclaimed {
+                let _ = window.destroy();
+            }
+            build_app.state::<EditorWindows>().remove(&build_target);
+        }
+    });
+
+    let outcome = match scheduled {
+        Ok(()) => result
+            .await
+            .map_err(|_| "editor creation was interrupted".to_string())
+            .and_then(|built: tauri::Result<WebviewWindow>| {
+                built.map(|_| ()).map_err(|error| error.to_string())
+            }),
+        Err(error) => Err(error.to_string()),
+    };
+    if let Err(error) = outcome {
+        windows.remove(&target);
+        return Err(error);
+    }
+    Ok(target)
+}
+
+#[cfg(test)]
+mod registry {
+    use super::*;
+
+    const EXTRA: &str = "editor-00000000000000000000000000000002";
+
+    #[test]
+    fn both_capability_variants_admit_the_editor_namespace_and_settings() {
+        for capability in [
+            include_str!("../capabilities/default.json"),
+            include_str!("../capabilities/mas.json"),
+        ] {
+            let config: serde_json::Value = serde_json::from_str(capability).unwrap();
+            assert_eq!(
+                config["windows"],
+                serde_json::json!(["main", "editor-*", "settings"])
+            );
+        }
+    }
+
+    #[test]
+    fn system_window_templates_keep_the_same_editor_minimum_size() {
+        for template in [
+            include_str!("../tauri.conf.json"),
+            include_str!("../tauri.windows.conf.json"),
+        ] {
+            let config: serde_json::Value = serde_json::from_str(template).unwrap();
+            let windows = config["app"]["windows"].as_array().unwrap();
+            assert_eq!(windows.len(), 1);
+            assert_eq!(windows[0]["label"], "main");
+            assert_eq!(windows[0]["minWidth"], 600);
+            assert_eq!(windows[0]["minHeight"], 400);
+        }
+    }
+
+    #[test]
+    fn auxiliary_windows_have_no_editor_registration() {
+        let windows = EditorWindows::default();
+        for auxiliary in ["settings", "settings-dev", "editor-settings", ""] {
+            assert!(windows.register(auxiliary, None).is_none());
+            assert!(windows.target(auxiliary).is_none());
+        }
+    }
+
+    #[test]
+    fn live_editors_have_independent_lifetimes_and_sessions() {
+        let windows = EditorWindows::default();
+        let main = windows.register_primary().unwrap();
+        let extra = windows.register(EXTRA, None).unwrap();
+        assert_ne!(main.lifetime, extra.lifetime);
+        {
+            let entries = windows.entries();
+            assert_ne!(entries["main"].session_id, entries[EXTRA].session_id);
+        }
+        assert!(windows.register_primary().is_none());
+        assert!(windows.ready_target(EXTRA).is_none());
+        assert!(windows.mark_ready(&extra));
+        assert_eq!(windows.ready_target(EXTRA), Some(extra));
+        assert!(windows.ready_target("main").is_none());
+        assert!(windows.entries()[EXTRA].ready);
+        assert!(!windows.entries()["main"].ready);
+    }
+
+    #[test]
+    fn app_attention_can_use_last_focus_without_redirecting_explicit_menu_targets() {
+        let windows = EditorWindows::default();
+        let main = windows.register_primary().unwrap();
+        let extra = windows.register(EXTRA, None).unwrap();
+        windows.mark_ready(&main);
+        windows.record_focus(&extra);
+        assert_eq!(windows.attention_target(), Some(main.clone()));
+        windows.mark_ready(&extra);
+        assert_eq!(windows.attention_target(), Some(extra.clone()));
+
+        assert_eq!(windows.ready_target("main"), Some(main.clone()));
+        assert!(windows.ready_target("settings").is_none());
+        windows.remove(&extra);
+        windows.record_focus(&extra);
+        assert_eq!(windows.attention_target(), Some(main));
+    }
+
+    #[test]
+    fn failed_creations_release_only_their_own_reservation() {
+        let windows = EditorWindows::default();
+        let main = windows.register_primary().unwrap();
+        windows.mark_ready(&main);
+        let failed = windows.register(EXTRA, Some(17)).unwrap();
+        assert!(!windows.entries()[EXTRA].ready);
+        windows.remove(&failed);
+        assert!(windows.target(EXTRA).is_none());
+        assert_eq!(windows.target("main"), Some(main));
+    }
+
+    #[test]
+    fn a_reused_label_and_session_do_not_accept_stale_readiness_or_cleanup() {
+        let windows = EditorWindows::default();
+        let stale = windows.register(EXTRA, Some(17)).unwrap();
+        windows.remove(&stale);
+        let current = windows.register(EXTRA, Some(17)).unwrap();
+        assert_ne!(stale.lifetime, current.lifetime);
+        assert_eq!(windows.entries()[EXTRA].session_id, 17);
+        assert!(!windows.mark_ready(&stale));
+        windows.remove(&stale);
+        assert!(windows.mark_ready(&current));
+        assert_eq!(windows.ready_target(EXTRA), Some(current));
+    }
+}

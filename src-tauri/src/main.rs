@@ -83,7 +83,7 @@
 //     outline, status bar) through the recursive allow-listed walker.
 //   - 2026-10-16 C-38 T-007 N4 e: register m058_window_effects —
 //     Windows 11 Mica behind the custom title bar (managed
-//     WindowEffectsState, apply_mica_at_boot in setup, the
+//     WindowEffectsState, apply_editor_mica in native editor setup, the
 //     mt_window_effects_state / mt_window_set_mica_theme commands).
 //     macOS/Linux boots log BLOCK_MICA_UNSUPPORTED and change nothing.
 //   - 2026-09-28 C-15 T-W4/T-W1: register tauri-plugin-single-instance first
@@ -130,13 +130,11 @@
 // Prevent additional console window on Windows in release.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-#[cfg(target_os = "macos")]
-use raw_window_handle::HasWindowHandle;
-
 #[macro_use]
 mod safe_log;
 
 mod dialog;
+mod m001_editor_windows;
 mod m001_lifecycle;
 mod m001_panic;
 mod m001_pdf;
@@ -246,7 +244,16 @@ fn mt_take_bookmark_persistence_warning(window: tauri::WebviewWindow) -> bool {
 fn mt_drain_pending_opens(
     window: tauri::WebviewWindow,
     state: tauri::State<'_, PendingOpens>,
+    editors: tauri::State<'_, m001_editor_windows::EditorWindows>,
 ) -> Vec<String> {
+    let Some(target) = editors.target(window.label()) else {
+        return Vec::new();
+    };
+    if target.label() != "main" {
+        // Other editors cannot consume the primary launch queue.
+        editors.mark_ready(&target);
+        return Vec::new();
+    }
     let drained: Vec<String> = {
         let mut q = state.queue.lock().unwrap_or_else(|e| e.into_inner());
         std::mem::take(&mut *q)
@@ -279,6 +286,7 @@ fn mt_drain_pending_opens(
     state
         .drained
         .store(true, std::sync::atomic::Ordering::SeqCst);
+    editors.mark_ready(&target);
     safe_eprintln!("[main][pending_opens][BLOCK_DRAIN_COMPLETE drained_flag=true]");
     drained
 }
@@ -557,6 +565,13 @@ fn main() {
         .setup(move |app| {
             use tauri::Manager;
             let handle = app.handle().clone();
+            if let Some(main) = app.get_webview_window("main") {
+                let target = app
+                    .state::<m001_editor_windows::EditorWindows>()
+                    .register_primary()
+                    .ok_or_else(|| std::io::Error::other("duplicate primary editor registration"))?;
+                m001_editor_windows::track_window(&main, target);
+            }
             let bookmark_warning_handle = handle.clone();
             m047_bookmarks::install_warning_notifier(move || {
                 use tauri::Emitter;
@@ -596,76 +611,7 @@ fn main() {
             // does not need to capture an Arc.
             app.manage(m001_save_close::MainCloseSm::default());
             if let Some(main_win) = app.get_webview_window("main") {
-                // "Visible" mode gives us NSFullSizeContentViewWindowMask
-                // (content extends behind titlebar) without crash on macOS 26.
-                // We make the titlebar transparent post-creation so HTML
-                // content shows through — equivalent to "Overlay" but safe
-                // because the WKWebView is already initialized.
-                #[cfg(target_os = "macos")]
-                {
-                    use cocoa::base::id;
-                    use objc::{msg_send, sel, sel_impl};
-                    use raw_window_handle::RawWindowHandle;
-
-                    match main_win.window_handle() {
-                        Ok(wh) => {
-                            if let RawWindowHandle::AppKit(appkit) = wh.as_raw() {
-                                let ns_view: id = appkit.ns_view.as_ptr() as id;
-                                unsafe {
-                                    let ns_win: id = msg_send![ns_view, window];
-
-                                    let _: () = msg_send![
-                                        ns_win,
-                                        setTitlebarAppearsTransparent: cocoa::base::YES
-                                    ];
-
-                                    let sel_draws: objc::runtime::Sel =
-                                        sel!(drawsBackground);
-                                    let content_view: id = msg_send![ns_win, contentView];
-                                    let subviews: id = msg_send![content_view, subviews];
-                                    let sv_count: usize = msg_send![subviews, count];
-                                    let ns_num_cls = objc::runtime::Class::get("NSNumber")
-                                        .expect("NSNumber");
-                                    let no_val: id = msg_send![
-                                        ns_num_cls,
-                                        numberWithBool: cocoa::base::NO
-                                    ];
-                                    let key: id = msg_send![
-                                        objc::runtime::Class::get("NSString")
-                                            .expect("NSString"),
-                                        stringWithUTF8String:
-                                            b"drawsBackground\0".as_ptr()
-                                    ];
-                                    for i in 0..sv_count {
-                                        let sv: id = msg_send![subviews, objectAtIndex: i];
-                                        let responds: cocoa::base::BOOL = msg_send![
-                                            sv,
-                                            respondsToSelector: sel_draws
-                                        ];
-                                        if responds != cocoa::base::NO {
-                                            let _: () = msg_send![
-                                                sv,
-                                                setValue: no_val
-                                                forKey: key
-                                            ];
-                                        }
-                                    }
-                                }
-                                safe_eprintln!(
-                                    "[m001][titlebar]\
-                                     [BLOCK_TITLEBAR_TRANSPARENT_OVERLAY_OK]"
-                                );
-                            }
-                        }
-                        Err(e) => {
-                            safe_eprintln!(
-                                "[m001][titlebar]\
-                                 [BLOCK_TITLEBAR_FAILED reason={e}]"
-                            );
-                        }
-                    }
-                }
-
+                m001_editor_windows::apply_editor_chrome(&main_win);
                 m001_save_close::wire_close_handler(&main_win);
                 safe_eprintln!("[m001][lifecycle][BLOCK_CLOSE_HANDLER_WIRED label=main]");
                 // F-DEV-MODE-WHITE-SCREEN diagnostic: dev-only inject
@@ -780,14 +726,6 @@ fn main() {
                 }
                 m068_rollback::spawn_delegate_poller(handle.clone());
             }
-
-            // C-38 T-007 N4 e: Windows 11 Mica behind the custom title
-            // bar (m058). Applies the system-following effect when the
-            // OS build supports it; the renderer re-tints to the app
-            // theme via mt_window_set_mica_theme and only then turns the
-            // title-bar strip transparent (.mica-active). macOS/Linux:
-            // BLOCK_MICA_UNSUPPORTED log line, no window changes.
-            m058_window_effects::apply_mica_at_boot(&handle);
 
             // M-069: a build with web inspector access (debug, or the
             // opt-in devtools feature) wears the DEV chevron on its icon.
@@ -919,6 +857,7 @@ fn main() {
         .manage(m013b::WatchRegistry::default())
         .manage(m013b::SearchRegistry::default())
         .manage(PendingOpens::default())
+        .manage(m001_editor_windows::EditorWindows::default())
         .manage(m045_ext::ExtRegistry::new())
         // C-38 T-007: Mica outcome state for mt_window_effects_state /
         // mt_window_set_mica_theme (false everywhere Mica is not live).

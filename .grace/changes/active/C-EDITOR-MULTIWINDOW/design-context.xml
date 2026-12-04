@@ -1,0 +1,19 @@
+<GraceChangeDesignContext graceVersion="4.0">
+  <Change>C-EDITOR-MULTIWINDOW</Change>
+  <NormativeStatus>non-normative</NormativeStatus>
+  <Rationale>The existing single-instance callback, menu and shutdown paths use the primary editor label. Two editor webviews would independently write the same legacy session keys and could race the app-exit request. Tauri's Emitter emit method broadcasts even on a window handle. Use an explicit window event target and match the listener's target for private events. Coordinate app-wide persistence and authority once while keeping each editor's document state local.</Rationale>
+  <Alternatives>
+    <Alternative>Use one application with a native editor registry and explicit route ownership. Recommended because both installed windows share preferences, pins, file approval and one application quit transaction.</Alternative>
+    <Alternative>Launch a second application process or introduce a QA-only editor window. Either approach supplies a visible second surface while leaving same-app ownership and the normal installed entry points unverified.</Alternative>
+    <Alternative>Limit persistence to the primary editor. This puts less pressure on session migration, at the cost of surprising restore behavior and leaving one editor outside the durable session model.</Alternative>
+  </Alternatives>
+  <DeferredDecisions>
+    <Decision>Finalize the stored session envelope, old-profile projection, missing renderer deadline and launch envelope after the specification is approved and the working baseline is re-read.</Decision>
+    <Decision>Keep cross-window tab movement, duplicate editable documents and platform-manager forced termination outside this package.</Decision>
+  </DeferredDecisions>
+  <Scenarios>
+    <Scenario>Both editors have dirty buffers. Save the first buffer, then cancel the second prompt. Both editors remain open. Only the confirmed write may transition its document to clean.</Scenario>
+    <Scenario>A backend preference acknowledgement arrives after the receiving editor closes and a new editor starts. The stale recipient cannot change the new editor's focus, tab state or acknowledgement history.</Scenario>
+    <Scenario>Two editors request one saved document at nearly the same time. Select the first committed owner. The other editor retains its tabs, and an alias or Save As collision cannot write that owner's buffer.</Scenario>
+  </Scenarios>
+</GraceChangeDesignContext>

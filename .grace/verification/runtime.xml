@@ -5,6 +5,7 @@
       <Commands>
         <Command>cargo test --manifest-path src-tauri/Cargo.toml --locked --offline --bin mark m_v1_compat::tests</Command>
         <Command>cargo test --manifest-path src-tauri/Cargo.toml --bin mark m001_save_close::tests</Command>
+        <Command>cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m001_editor_windows::registry</Command>
         <Command>npx vitest run tests/renderer/whatsNew/content.test.js tests/renderer/whatsNew/gate.test.js tests/renderer/components/whatsNew.test.js</Command>
         <Command>
           cd src-tauri &amp;&amp; cargo test --manifest-path
@@ -13301,6 +13302,7 @@
       </Commands>
       <Scenarios>
         <Scenario>scenario-1 (C-38 T-007 gate + mapping): mica_supported is false at build 21999, true at 22000 and 26100; mica_effect_for_theme maps dark→MicaDark and light→MicaLight; the default managed state reports mica:false (what mt_window_effects_state answers on every non-Windows OS and any Windows failure path); off Windows mt_window_set_mica_theme is a no-op returning mica:false (cfg-gated macOS/Linux lanes); the Windows lane resolves the running build through the same gate.</Scenario>
+        <Scenario>C-EDITOR-MULTIWINDOW T-001: Mica outcome records belong to the native caller window. Removing one editor cannot clear another editor's confirmed material, and Settings never inherits either editor's state.</Scenario>
         <Scenario>scenario-2 (renderer bridge): installMicaWindowEffect adds the mica-active root class only on a confirmed { mica:true } — false, rejecting and malformed answers leave it off and a re-run strips a stale class; syncMicaTheme invokes mt_window_set_mica_theme only while active, retires the class on a mica:false answer and keeps it through a transient rejection; pages/app.vue boots through the module and re-tints inside the theme watcher.</Scenario>
         <Scenario>scenario-3 (CSS): every transparency rule in assets/styles/index.css is scoped under :root.mica-active (root, body, .editor-container, .editor-placeholder, .side-bar, .title-bar-editor-bg); the below-strip paint keeps --editorBgColor / --sideBarBgColor via the two bottom-anchored gradients sized calc(100% - var(--titleBarHeight)).</Scenario>
         <Scenario>scenario-4 (e2e, chromium + webkit-mica): with the effect reported active the root has mica-active, the title-bar strip computes a fully transparent background while the editor area keeps the opaque editor colour (gradient paint), and a theme flip re-tints with dark:true; with the shim default { mica:false } and with the command throwing there is no class and the strip / container compute exactly today's opaque colours.</Scenario>
