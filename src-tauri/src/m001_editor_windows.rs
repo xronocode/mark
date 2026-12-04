@@ -37,6 +37,10 @@
 //   EditorWindows::reserve_mutation - Refuse other editors' files and overlapping mutations.
 //   EditorWindows::reserve_move - Hold the source and destination and refuse overwriting an owned target.
 //   PathMutation::commit_move - Transfer the source document claim after a successful native move.
+//   EditorWindows::begin_save_picker - Capture the invoking editor and document before showing a save dialog.
+//   EditorWindows::settle_save_picker - Record or cancel only the current dialog request.
+//   EditorWindows::consume_save_target - Consume a matching destination for a single snapshot write.
+//   EditorWindows::reserve_save_target - Reserve the destination without overwriting a different live document.
 //   DocumentTransition - Renderer acknowledgement or release for one native ticket.
 //   mt_document_transition - Accept document lifecycle operations from the ticket's editor.
 // END_MODULE_MAP
@@ -115,11 +119,17 @@ struct DocumentClaim {
     adoption: Adoption,
 }
 
+struct SaveSelection {
+    request: String,
+    path: Option<PathBuf>,
+}
+
 #[derive(Default)]
 struct NativeEditors {
     windows: HashMap<String, EditorRegistration>,
     documents: HashMap<PathBuf, DocumentClaim>,
     mutations: HashMap<u128, Vec<PathBuf>>,
+    save_selections: HashMap<(EditorTarget, String), SaveSelection>,
 }
 
 #[derive(Default)]
@@ -266,6 +276,7 @@ impl EditorWindows {
         {
             entries.remove(target.label());
             state.documents.retain(|_, claim| claim.editor != *target);
+            state.save_selections.retain(|(editor, _), _| editor != target);
         }
     }
 }
@@ -370,12 +381,80 @@ impl EditorWindows {
             .is_ok_and(|ticket| self.remove_claim(editor, OpenTicket(ticket), Adoption::Adopted))
     }
 
+    pub(crate) fn begin_save_picker(
+        &self,
+        editor: &EditorTarget,
+        document: &str,
+        request: &str,
+    ) -> bool {
+        let mut state = self.lock();
+        if !Self::current(&state, editor) {
+            return false;
+        }
+        state.save_selections.insert(
+            (editor.clone(), document.into()),
+            SaveSelection { request: request.into(), path: None },
+        );
+        true
+    }
+
+    pub(crate) fn settle_save_picker(
+        &self,
+        editor: &EditorTarget,
+        document: &str,
+        request: &str,
+        path: Option<PathBuf>,
+    ) -> bool {
+        let mut state = self.lock();
+        let key = (editor.clone(), document.into());
+        let Some(selection) = state.save_selections.get_mut(&key) else {
+            return false;
+        };
+        if selection.request != request || selection.path.is_some() {
+            return false;
+        }
+        if path.is_some() {
+            selection.path = path;
+        } else {
+            state.save_selections.remove(&key);
+        }
+        true
+    }
+
+    pub(crate) fn consume_save_target(
+        &self,
+        editor: &EditorTarget,
+        document: &str,
+        request: &str,
+        path: &Path,
+    ) -> bool {
+        let mut state = self.lock();
+        let key = (editor.clone(), document.into());
+        if !state.save_selections.get(&key).is_some_and(|selection| {
+            selection.request == request && selection.path.as_deref() == Some(path)
+        }) {
+            return false;
+        }
+        state.save_selections.remove(&key);
+        true
+    }
+
     pub(crate) fn reserve_mutation(
         &self,
         editor: &EditorTarget,
         paths: &[&Path],
     ) -> Result<PathMutation<'_>, &'static str> {
-        self.reserve_paths(editor, paths, None)
+        self.reserve_paths(editor, paths, None, None)
+    }
+
+    pub(crate) fn reserve_save_target(
+        &self,
+        editor: &EditorTarget,
+        target: &Path,
+        current_document: bool,
+    ) -> Result<PathMutation<'_>, &'static str> {
+        let protected_destination = (!current_document).then_some(target);
+        self.reserve_paths(editor, &[target], protected_destination, None)
     }
 
     pub(crate) fn reserve_move(
@@ -387,13 +466,15 @@ impl EditorWindows {
         if source != destination && overlaps(source, destination) {
             return Err("MT_DOCUMENT_INVALID_PATH");
         }
-        self.reserve_paths(editor, &[source, destination], Some((source, destination)))
+        let protected_destination = (source != destination).then_some(destination);
+        self.reserve_paths(editor, &[source, destination], protected_destination, Some((source, destination)))
     }
 
     fn reserve_paths(
         &self,
         editor: &EditorTarget,
         paths: &[&Path],
+        protected_destination: Option<&Path>,
         moved_paths: Option<(&Path, &Path)>,
     ) -> Result<PathMutation<'_>, &'static str> {
         let mut state = self.lock();
@@ -404,9 +485,7 @@ impl EditorWindows {
             return Err("MT_DOCUMENT_INVALID_PATH");
         }
         if state.documents.iter().any(|(path, claim)| {
-            let target_is_another_document = moved_paths.is_some_and(|(source, destination)| {
-                source != destination && overlaps(path, destination)
-            });
+            let target_is_another_document = protected_destination.is_some_and(|destination| overlaps(path, destination));
             (claim.editor != *editor || claim.adoption != Adoption::Adopted || target_is_another_document)
                 && paths.iter().any(|candidate| overlaps(path, candidate))
         }) {
