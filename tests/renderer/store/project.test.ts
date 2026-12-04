@@ -515,6 +515,7 @@ describe('store/project', () => {
       const store = await loadStore()
       store.ADD_PROJECT('/root')
       editorStubRef.tabs = [{ pathname: '/root/gone.md' }]
+      ipcFsStatMock.mockRejectedValueOnce({ code: 'MT_FS_NOT_FOUND' })
       await store._handleWatchEvent('/root', {
         kind: 'remove',
         paths: ['/root/gone.md']

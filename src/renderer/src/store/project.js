@@ -79,6 +79,7 @@ import { getFileStateFromData } from './help'
 import { useLayoutStore } from './layout'
 import { useEditorStore } from './editor'
 import { ipcWatch, ipcFs, ipcPrefs } from '../ipc/runtime'
+import { isMissingPathError } from '../ipc/runtime/fs'
 
 // C-51 notes:
 //   - 2026-10-16 C-51 T-001: the watcher (create/modify) now adds every
@@ -413,10 +414,23 @@ export const useProjectStore = defineStore('project', {
       // token BEFORE subscribing so the late .then can prove identity.
       const token = ++watchSubscriptionSeq
       watchTokens.set(canonical, token)
+      const pathEvents = new Map()
       ipcWatch
-        .subscribe(canonical, (event) => this._handleWatchEvent(canonical, event), {
-          listener: { manual: true }
-        })
+        .subscribe(canonical, async (event) => {
+          if (watchTokens.get(canonical) !== token) return
+          if (!['create', 'modify', 'remove'].includes(event?.kind) || !Array.isArray(event.paths)) return
+          const keys = new Set(event.paths.filter(path => typeof path === 'string').map(canonicalizePath))
+          const revision = Symbol()
+          for (const key of keys) pathEvents.set(key, revision)
+          try {
+            await this._handleWatchEvent(canonical, event, (path) =>
+              watchTokens.get(canonical) === token && pathEvents.get(canonicalizePath(path)) === revision)
+          } finally {
+            for (const key of keys) {
+              if (pathEvents.get(key) === revision) pathEvents.delete(key)
+            }
+          }
+        }, { listener: { manual: true } })
         .then((dispose) => {
           // C-SEARCH-LIFECYCLE-DISCARD T-005: identity re-check before
           // storing — a mismatch means the root was closed or
@@ -430,12 +444,12 @@ export const useProjectStore = defineStore('project', {
             }
             return
           }
-          watchTokens.delete(canonical)
           watchDisposers.set(canonical, dispose)
           // eslint-disable-next-line no-console
           console.debug(`[ProjectStore][Watcher][SUBSCRIBED] root=${canonical}`)
         })
         .catch((e) => {
+          if (watchTokens.get(canonical) === token) watchTokens.delete(canonical)
           console.error(`[ProjectStore][Watcher][SUBSCRIBE_FAILED] root=${canonical}`, e)
         })
     },
@@ -448,17 +462,16 @@ export const useProjectStore = defineStore('project', {
      *                                       |"access"|"other"|"any",
      *                paths: string[] }
      *
-     * notify cannot tell file-vs-dir on "remove" (path is gone), so
-     * for removes we dispatch BOTH unlink and unlinkDir — treeCtrl's
-     * helpers no-op when the path isn't present in either set.
+     * A remove can describe the previous file in an atomic replacement.
+     * Check what exists before marking the tree or an open tab as deleted.
      */
-    async _handleWatchEvent(rootPath, event) {
+    async _handleWatchEvent(rootPath, event, isCurrent = () => true) {
       const { kind, paths } = event || {}
       if (!Array.isArray(paths) || paths.length === 0) return
       const editorStore = useEditorStore()
       for (const path of paths) {
         // Defensive scope check (backend already filters by sandbox).
-        if (!isPathContained(path, rootPath)) continue
+        if (typeof path !== 'string' || !isCurrent(path) || !isPathContained(path, rootPath)) continue
         if (isInsideSkippedDir(path)) continue
         // C-MULTI-SOURCE-WORKSPACE: dot-prefixed entries never join the
         // tree model — parity with the Rust walk (m_v1_compat.rs skips
@@ -477,6 +490,7 @@ export const useProjectStore = defineStore('project', {
             if (hiddenEntry) break
             try {
               const stat = await ipcFs.stat(path)
+              if (!isCurrent(path)) break
               if (stat.isDirectory) {
                 this._processTreeEvent('addDir', { pathname: path })
               } else if (stat.isFile) {
@@ -512,8 +526,8 @@ export const useProjectStore = defineStore('project', {
             try {
               stat = await ipcFs.stat(path)
             } catch (e) {
-              // IpcError keeps the backend's structured error as `cause`.
-              if (e?.cause?.code === 'MT_FS_NOT_FOUND') {
+              if (!isCurrent(path)) break
+              if (isMissingPathError(e)) {
                 console.debug(`[ProjectStore][Watcher][BLOCK_RENAME_SOURCE_GONE] path=${path}`)
                 if (!hiddenEntry) {
                   this._processTreeEvent('unlink', { pathname: path })
@@ -526,6 +540,7 @@ export const useProjectStore = defineStore('project', {
               }
               console.debug(`[ProjectStore][Watcher][STAT_FAILED] path=${path}`, e)
             }
+            if (!isCurrent(path)) break
             if (hiddenEntry) {
               // Tree never held it; the open tab (if any) still learns.
               if (this._tabExists(editorStore, path)) {
@@ -555,12 +570,22 @@ export const useProjectStore = defineStore('project', {
             break
           }
           case 'remove': {
-            if (!hiddenEntry) {
+            let stat
+            let missing = false
+            try {
+              stat = await ipcFs.stat(path)
+            } catch (error) {
+              missing = isMissingPathError(error)
+              if (!missing) console.debug(`[ProjectStore][Watcher][STAT_FAILED] path=${path}`, error)
+            }
+            if (!isCurrent(path)) break
+            if (missing && !hiddenEntry) {
               this._processTreeEvent('unlink', { pathname: path })
               this._processTreeEvent('unlinkDir', { pathname: path })
             }
             if (this._tabExists(editorStore, path)) {
-              editorStore.APPLY_FILE_CHANGE('unlink', { pathname: path })
+              if (stat?.isFile) editorStore.APPLY_FILE_CHANGE('change', { pathname: path })
+              else if (missing || stat?.isDirectory) editorStore.APPLY_FILE_CHANGE('unlink', { pathname: path })
             }
             break
           }
