@@ -246,7 +246,7 @@ const setupIpcListenersImpl = async () => {
     // bootstrap-editor stays a thin APPLY_BOOTSTRAP_EDITOR forwarder.
     listen('mt::bootstrap-editor', (event) => {
       if (event?.payload) editorStore.APPLY_BOOTSTRAP_EDITOR(event.payload)
-    }),
+    }, editorDestination),
     ...(isEditor ? [
       listen('mt::open-file-failed', (event) => {
         editorStore._notifyFileOpenError(event?.payload?.code)

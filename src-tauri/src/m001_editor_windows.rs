@@ -19,6 +19,7 @@
 //   EditorWindows::remove - Release only the supplied lifetime.
 //   EditorWindows::ready_target - Resolve a label only after listener readiness.
 //   EditorWindows::attention_target - Select the last focused live editor for app attention.
+//   EditorWindows::launch_target - Select the target for a native launch, including a booting editor.
 //   focus_editor_for_attention - Show and focus the selected editor for an app-wide shortcut.
 //   EditorTarget::emit_private - Emit only to the current, ready editor lifetime.
 //   track_window - Release the registered lifetime on native destruction.
@@ -28,6 +29,7 @@
 //   OpenTicket - Native correlation token for an open request.
 //   OpenTicket::wire - Encode the opaque token carried by the IPC event.
 //   EditorWindows::reserve_open - Reserve a document or return its existing editor.
+//   EditorWindows::reserve_document_open - Associate an external request with the pending document claim.
 //   EditorWindows::begin_adoption - Admit exactly one renderer handler for a ticket.
 //   EditorWindows::commit_adoption - Confirm ownership after the renderer adopts the tab.
 //   EditorWindows::cancel_delivery - Release an undelivered reservation.
@@ -120,6 +122,7 @@ struct DocumentClaim {
     ticket: OpenTicket,
     adoption: Adoption,
     replaces: Option<OpenTicket>,
+    external_open: Option<crate::LaunchOpen>,
 }
 
 struct SaveSelection {
@@ -181,6 +184,7 @@ impl PathMutation<'_> {
             ticket,
             adoption: Adoption::Attaching,
             replaces: previous,
+            external_open: None,
         });
         Ok(Some(ticket))
     }
@@ -293,31 +297,41 @@ impl EditorWindows {
     }
 
     pub(crate) fn attention_target(&self) -> Option<EditorTarget> {
+        self.latest_editor(true, None)
+    }
+
+    pub(crate) fn launch_target(&self, excluded: Option<&EditorTarget>) -> Option<EditorTarget> {
+        self.latest_editor(false, excluded)
+    }
+
+    fn latest_editor(&self, require_ready: bool, excluded: Option<&EditorTarget>) -> Option<EditorTarget> {
         self.lock()
             .windows
             .values()
-            .filter(|entry| entry.ready)
-            .max_by_key(|entry| {
-                (
-                    entry.focus_order,
-                    entry.target.label() == "main",
-                    entry.target.label(),
-                )
-            })
+            .filter(|entry| (!require_ready || entry.ready) && excluded != Some(&entry.target))
+            .max_by_key(|entry| (entry.focus_order, entry.target.label() == "main", entry.target.label()))
             .map(|entry| entry.target.clone())
     }
 
-    pub(crate) fn remove(&self, target: &EditorTarget) {
+    pub(crate) fn remove(&self, target: &EditorTarget) -> Vec<crate::LaunchOpen> {
         let mut state = self.lock();
+        let mut external = Vec::new();
         let entries = &mut state.windows;
         if entries
             .get(target.label())
             .is_some_and(|entry| entry.target == *target)
         {
             entries.remove(target.label());
-            state.documents.retain(|_, claim| claim.editor != *target);
+            state.documents.retain(|_, claim| {
+                if claim.editor != *target {
+                    return true;
+                }
+                external.extend(claim.external_open.take());
+                false
+            });
             state.save_selections.retain(|(editor, _), _| editor != target);
         }
+        external
     }
 }
 
@@ -333,6 +347,15 @@ impl EditorWindows {
         &self,
         target: &EditorTarget,
         canonical: PathBuf,
+    ) -> Result<OpenAdmission, &'static str> {
+        self.reserve_document_open(target, canonical, None)
+    }
+
+    pub(crate) fn reserve_document_open(
+        &self,
+        target: &EditorTarget,
+        canonical: PathBuf,
+        external_open: Option<crate::LaunchOpen>,
     ) -> Result<OpenAdmission, &'static str> {
         let mut state = self.lock();
         if !Self::current(&state, target) {
@@ -364,6 +387,7 @@ impl EditorWindows {
                 ticket,
                 adoption: Adoption::Reserved,
                 replaces: None,
+                external_open,
             },
         );
         Ok(OpenAdmission::Deliver(ticket))
@@ -418,6 +442,7 @@ impl EditorWindows {
         }
         let claim = state.documents.get_mut(&pathname).expect("owned attachment");
         claim.replaces = None;
+        claim.external_open = None;
         claim.adoption = Adoption::Adopted;
         true
     }
@@ -643,13 +668,15 @@ pub(crate) fn track_window(window: &WebviewWindow, target: EditorTarget) {
                 if windows.target(target.label()).as_ref() == Some(&target) {
                     app.state::<crate::m058_window_effects::WindowEffectsState>()
                         .remove(target.label());
-                    windows.remove(&target);
+                    let mut retry = windows.remove(&target);
+                    retry.extend(app.state::<crate::PendingOpens>().remove_target(&target));
                     app.state::<crate::m013b::SearchRegistry>()
                         .cancel_owner(&target);
                     app.state::<crate::m013b::WatchRegistry>()
                         .remove_owner(&target);
                     app.state::<crate::m013b::SecurityCtx>()
                         .remove_editor(&target);
+                    crate::retry_launch_opens(app.clone(), retry, Some(target.clone()));
                 }
             }
             _ => {}
@@ -780,7 +807,7 @@ pub(crate) async fn create_editor_window(
             if let Ok(window) = unclaimed {
                 let _ = window.destroy();
             }
-            build_app.state::<EditorWindows>().remove(&build_target);
+            let _ = build_app.state::<EditorWindows>().remove(&build_target);
         }
     });
 
@@ -794,7 +821,7 @@ pub(crate) async fn create_editor_window(
         Err(error) => Err(error.to_string()),
     };
     if let Err(error) = outcome {
-        windows.remove(&target);
+        let _ = windows.remove(&target);
         return Err(error);
     }
     Ok(target)

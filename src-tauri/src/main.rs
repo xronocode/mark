@@ -182,17 +182,17 @@ mod mt_paths;
 /// The initial-open latch suppresses the blank tab and automatic restore.
 #[derive(Default)]
 pub struct PendingOpens {
-    queue: std::sync::Mutex<LaunchQueue>,
-    pub had_initial_opens: std::sync::atomic::AtomicBool,
+    queues: std::sync::Mutex<LaunchQueues>,
     pub quit_approved: std::sync::atomic::AtomicBool,
 }
 
-#[derive(Debug, PartialEq)]
-struct LaunchOpen {
-    path: String,
-    preview: bool,
-    watch: bool,
-    diff: bool,
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct LaunchOpen {
+    pub(crate) path: String,
+    pub(crate) preview: bool,
+    pub(crate) watch: bool,
+    pub(crate) diff: bool,
+    retried: bool,
 }
 
 #[derive(Default, PartialEq)]
@@ -207,40 +207,76 @@ enum LaunchPhase {
 struct LaunchQueue {
     phase: LaunchPhase,
     requests: Vec<LaunchOpen>,
+    initial_open: bool,
+}
+
+#[derive(Default)]
+struct LaunchQueues {
+    unassigned: Vec<LaunchOpen>,
+    editors: std::collections::HashMap<m001_editor_windows::EditorTarget, LaunchQueue>,
 }
 
 impl PendingOpens {
-    /// Return a request for direct delivery only after the queue is drained.
-    fn submit(&self, request: LaunchOpen, target_live: bool) -> Option<LaunchOpen> {
-        self.had_initial_opens.store(true, std::sync::atomic::Ordering::SeqCst);
-        let mut queue = self.queue.lock().unwrap_or_else(|error| error.into_inner());
+    fn lock(&self) -> std::sync::MutexGuard<'_, LaunchQueues> {
+        self.queues.lock().unwrap_or_else(|error| error.into_inner())
+    }
+
+    /// Return a request for direct delivery only after this editor drains.
+    fn submit(
+        &self,
+        request: LaunchOpen,
+        target: Option<&m001_editor_windows::EditorTarget>,
+    ) -> Option<LaunchOpen> {
+        let mut queues = self.lock();
+        let Some(target) = target else {
+            queues.unassigned.push(request);
+            return None;
+        };
+        let queue = queues.editors.entry(target.clone()).or_default();
         if queue.phase == LaunchPhase::Ready {
-            if target_live {
-                return Some(request);
-            }
-            queue.phase = LaunchPhase::Waiting;
+            return Some(request);
         }
+        queue.initial_open = true;
         queue.requests.push(request);
         None
     }
 
-    /// Only one drain is allowed to deliver the queue.
-    fn begin_drain(&self) -> bool {
-        let mut queue = self.queue.lock().unwrap_or_else(|error| error.into_inner());
+    pub(crate) fn had_initial_opens(&self, target: &m001_editor_windows::EditorTarget) -> bool {
+        let queues = self.lock();
+        queues.editors.get(target).is_some_and(|queue| queue.initial_open)
+            || (target.label() == "main" && !queues.unassigned.is_empty())
+    }
+
+    fn begin_drain(&self, target: &m001_editor_windows::EditorTarget) -> bool {
+        let mut queues = self.lock();
+        let queue = queues.editors.entry(target.clone()).or_default();
         if queue.phase != LaunchPhase::Waiting {
             return false;
         }
         queue.phase = LaunchPhase::Delivering;
+        if target.label() == "main" && !queues.unassigned.is_empty() {
+            let mut initial = std::mem::take(&mut queues.unassigned);
+            let queue = queues.editors.get_mut(target).expect("draining queue");
+            initial.append(&mut queue.requests);
+            queue.initial_open = true;
+            queue.requests = initial;
+        }
         true
     }
 
-    /// Publish readiness and check for late arrivals under the same lock as submit.
-    fn next_batch(&self) -> Vec<LaunchOpen> {
-        let mut queue = self.queue.lock().unwrap_or_else(|error| error.into_inner());
+    fn next_batch(&self, target: &m001_editor_windows::EditorTarget) -> Vec<LaunchOpen> {
+        let mut queues = self.lock();
+        let Some(queue) = queues.editors.get_mut(target) else {
+            return Vec::new();
+        };
         if queue.requests.is_empty() {
             queue.phase = LaunchPhase::Ready;
         }
         std::mem::take(&mut queue.requests)
+    }
+
+    pub(crate) fn remove_target(&self, target: &m001_editor_windows::EditorTarget) -> Vec<LaunchOpen> {
+        self.lock().editors.remove(target).map(|queue| queue.requests).unwrap_or_default()
     }
 }
 
@@ -260,26 +296,17 @@ fn mt_drain_pending_opens(
     let Some(target) = editors.target(window.label()) else {
         return Vec::new();
     };
-    if target.label() != "main" {
-        // Other editors cannot consume the primary launch queue.
-        editors.mark_ready(&target);
-        return Vec::new();
-    }
-    editors.mark_ready(&target);
-    if !state.begin_drain() {
+    if !editors.mark_ready(&target) || !state.begin_drain(&target) {
         return Vec::new();
     }
     let mut drained = Vec::new();
     loop {
-        let batch = state.next_batch();
+        let batch = state.next_batch(&target);
         if batch.is_empty() {
             break;
         }
         for request in batch {
-            if let Err(error) = m047_bookmarks::remember(&request.path) {
-                m047_bookmarks::report_persistence_failure(&error);
-            }
-            deliver_launch_open(window.app_handle(), window.label(), &request, "pending_opens");
+            deliver_launch_open(window.app_handle(), &target, &request, "pending_opens");
             drained.push(request.path);
         }
     }
@@ -288,17 +315,84 @@ fn mt_drain_pending_opens(
     drained
 }
 
-fn deliver_launch_open(app: &tauri::AppHandle, label: &str, request: &LaunchOpen, origin: &str) {
-    let LaunchOpen { path, preview, watch, diff } = request;
+fn deliver_launch_open(
+    app: &tauri::AppHandle,
+    editor: &m001_editor_windows::EditorTarget,
+    request: &LaunchOpen,
+    origin: &str,
+) {
+    let path = &request.path;
     let (success, failure) = if origin == "pending_opens" {
         ("BLOCK_EMITTED", "BLOCK_EMIT_FAILED")
     } else {
         ("BLOCK_DIRECT_EMIT", "BLOCK_DIRECT_EMIT_FAILED")
     };
-    match m_v1_compat::emit_open_new_tab_ext(app, label, path, *preview, *watch, *diff) {
+    match m_v1_compat::emit_external_open(app, editor, request) {
         Ok(()) => safe_eprintln!("[main][{origin}][{success} path={path}]"),
-        Err(error) => safe_eprintln!("[main][{origin}][{failure} path={path} err={error}]"),
+        Err(error) => {
+            safe_eprintln!("[main][{origin}][{failure} path={path} err={error}]");
+            if error == "MT_EDITOR_UNAVAILABLE" {
+                use tauri::Manager;
+                let windows = app.state::<m001_editor_windows::EditorWindows>();
+                let stale = windows.ready_target(editor.label()).as_ref() != Some(editor);
+                let excluded = stale.then(|| editor.clone());
+                retry_launch_opens(app.clone(), vec![request.clone()], excluded);
+            }
+        }
     }
+}
+
+fn cli_open_path(path: &std::path::Path, cwd: Option<&std::path::Path>) -> Option<String> {
+    let absolute = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        let cwd = cwd.filter(|cwd| cwd.is_absolute())?;
+        cwd.join(path)
+    };
+    std::fs::canonicalize(&absolute).unwrap_or(absolute).into_os_string().into_string().ok()
+}
+
+fn submit_external_open(
+    app: &tauri::AppHandle,
+    request: LaunchOpen,
+    origin: &str,
+    excluded: Option<&m001_editor_windows::EditorTarget>,
+) {
+    use tauri::Manager;
+    let windows = app.state::<m001_editor_windows::EditorWindows>();
+    let target = windows.launch_target(excluded);
+    let path = request.path.clone();
+    let pending = app.state::<PendingOpens>();
+    let direct = pending.submit(request, target.as_ref());
+    if let Some(editor) = target.as_ref() {
+        if windows.target(editor.label()).as_ref() != Some(editor) {
+            let mut retry = pending.remove_target(editor);
+            retry.extend(direct);
+            retry_launch_opens(app.clone(), retry, target);
+            return;
+        }
+    }
+    match (direct, target) {
+        (Some(request), Some(target)) => deliver_launch_open(app, &target, &request, origin),
+        _ => safe_eprintln!("[main][{origin}][BLOCK_QUEUED path={path}]"),
+    }
+}
+
+pub(crate) fn retry_launch_opens(
+    app: tauri::AppHandle,
+    mut requests: Vec<LaunchOpen>,
+    excluded: Option<m001_editor_windows::EditorTarget>,
+) {
+    requests.retain(|request| !request.retried);
+    if requests.is_empty() {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        for mut request in requests {
+            request.retried = true;
+            submit_external_open(&app, request, "external_retry", excluded.as_ref());
+        }
+    });
 }
 
 /// F-DEV-MODE-WHITE-SCREEN diagnostic: dev-only renderer error sink.
@@ -459,15 +553,9 @@ fn main() {
     // valid path is converted to absolute form upfront so a path like
     // `./demo.md` doesn't resolve relative to wherever the binary is
     // launched-from (which differs between `cargo run` vs `open -a`).
-    let cli_files: Vec<String> = cli
-        .files
-        .iter()
-        .filter_map(|p| {
-            std::fs::canonicalize(p)
-                .ok()
-                .and_then(|abs| abs.to_str().map(|s| s.to_string()))
-                .or_else(|| p.to_str().map(|s| s.to_string()))
-        })
+    let cwd = std::env::current_dir().ok();
+    let cli_files: Vec<String> = cli.files.iter()
+        .filter_map(|path| cli_open_path(path, cwd.as_deref()))
         .collect();
 
     let mut builder = tauri::Builder::default();
@@ -480,8 +568,7 @@ fn main() {
     #[cfg(not(feature = "app-store"))]
     {
         builder = builder.plugin(tauri_plugin_single_instance::init(
-            |app, args, _cwd| {
-                use tauri::Manager;
+            |app, args, cwd| {
                 safe_eprintln!(
                     "[main][single_instance][BLOCK_FORWARDED argc={}]",
                     args.len()
@@ -492,28 +579,18 @@ fn main() {
                     std::iter::once("mark".to_string()).chain(args.iter().cloned()),
                 )
                 .unwrap_or_default();
-                let state = app.state::<PendingOpens>();
-                let window = app.get_webview_window("main");
+
                 for p in &cli.files {
-                    let abs = std::fs::canonicalize(p)
-                        .ok()
-                        .and_then(|a| a.to_str().map(|s| s.to_string()))
-                        .or_else(|| p.to_str().map(|s| s.to_string()));
-                    let Some(path_str) = abs else { continue };
-                    let request = LaunchOpen {
-                        path: path_str.clone(), preview: cli.preview, watch: cli.watch, diff: cli.diff,
+                    let Some(path) = cli_open_path(p, Some(std::path::Path::new(&cwd))) else {
+                        continue;
                     };
-                    match (state.submit(request, window.is_some()), &window) {
-                        (Some(request), Some(window)) => {
-                            deliver_launch_open(app, window.label(), &request, "single_instance");
-                        }
-                        _ => safe_eprintln!("[main][single_instance][BLOCK_QUEUED path={path_str}]"),
-                    }
+                    let request = LaunchOpen {
+                        path, preview: cli.preview, watch: cli.watch, diff: cli.diff, retried: false,
+                    };
+                    submit_external_open(app, request, "single_instance", None);
                 }
-                if let Some(window) = window {
-                    let _ = window.unminimize();
-                    let _ = window.show();
-                    let _ = window.set_focus();
+                if cli.files.is_empty() {
+                    m001_editor_windows::focus_editor_for_attention(app);
                 }
             },
         ));
@@ -661,11 +738,13 @@ fn main() {
                 }
 
                 let pending = tauri::Manager::state::<PendingOpens>(app);
+                let editors = tauri::Manager::state::<m001_editor_windows::EditorWindows>(app);
+                let target = editors.target(main_win.label());
                 for path in &cli_files {
                     safe_eprintln!("[main][cli][BLOCK_CLI_QUEUED path={path}]");
                     pending.submit(LaunchOpen {
-                        path: path.clone(), preview: cli_preview, watch: cli_watch, diff: cli_diff,
-                    }, false);
+                        path: path.clone(), preview: cli_preview, watch: cli_watch, diff: cli_diff, retried: false,
+                    }, target.as_ref());
                 }
             } else {
                 safe_eprintln!("[m001][lifecycle][BLOCK_CLOSE_HANDLER_SKIPPED reason=no-main-window]");
@@ -1006,21 +1085,14 @@ fn main() {
                     "[main][apple_event][BLOCK_RECEIVED count={}]",
                     urls.len()
                 );
-                let state = tauri::Manager::state::<PendingOpens>(app);
-                let window = tauri::Manager::get_webview_window(app, "main");
                 for url in urls {
                     match url.to_file_path() {
                         Ok(path) => {
                             let path_str = path.to_string_lossy().into_owned();
                             let request = LaunchOpen {
-                                path: path_str.clone(), preview: true, watch: false, diff: false,
+                                path: path_str.clone(), preview: true, watch: false, diff: false, retried: false,
                             };
-                            match (state.submit(request, window.is_some()), &window) {
-                                (Some(request), Some(window)) => {
-                                    deliver_launch_open(app, window.label(), &request, "apple_event");
-                                }
-                                _ => safe_eprintln!("[main][apple_event][BLOCK_QUEUED path={path_str}]"),
-                            }
+                            submit_external_open(app, request, "apple_event", None);
                         }
                         Err(_) => {
                             safe_eprintln!("[main][apple_event][BLOCK_NON_FILE_URL url={url}]");
@@ -1041,95 +1113,100 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::Ordering;
 
     fn request(path: &str) -> LaunchOpen {
-        LaunchOpen { path: path.into(), preview: false, watch: false, diff: false }
+        LaunchOpen { path: path.into(), preview: false, watch: false, diff: false, retried: false }
+    }
+
+    #[test]
+    fn forwarded_relative_paths_use_the_launchers_directory() {
+        use std::path::Path;
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("notes.md");
+        std::fs::write(&file, "content").unwrap();
+        assert_eq!(
+            cli_open_path(Path::new("notes.md"), Some(dir.path())).as_deref(),
+            file.canonicalize().unwrap().to_str()
+        );
+        assert!(cli_open_path(Path::new("notes.md"), None).is_none());
     }
 
     #[test]
     fn pending_opens_deliver_arrivals_during_drain_without_losing_their_options() {
+        let windows = m001_editor_windows::EditorWindows::default();
+        let primary = windows.register_primary().unwrap();
         let state = PendingOpens::default();
-        assert!(!state.had_initial_opens.load(Ordering::SeqCst));
-        assert!(state.submit(request("/tmp/cli.md"), true).is_none());
-        assert!(state.submit(request("/tmp/next.md"), true).is_none());
-        assert!(state.begin_drain());
-        assert_eq!(state.next_batch(), [request("/tmp/cli.md"), request("/tmp/next.md")]);
+        assert!(!state.had_initial_opens(&primary));
+        assert!(state.submit(request("/tmp/cli.md"), Some(&primary)).is_none());
+        assert!(state.submit(request("/tmp/next.md"), Some(&primary)).is_none());
+        assert!(state.begin_drain(&primary));
+        assert_eq!(state.next_batch(&primary), [request("/tmp/cli.md"), request("/tmp/next.md")]);
 
-        // This is the interval between taking the first batch and completing
-        // native delivery, while another open event can enter submit.
         let arrival = LaunchOpen { preview: true, ..request("/tmp/finder.md") };
-        assert!(state.submit(LaunchOpen { preview: true, ..request("/tmp/finder.md") }, true).is_none());
-        assert!(!state.begin_drain());
-        assert_eq!(state.next_batch(), [arrival]);
-        assert!(state.next_batch().is_empty());
+        assert!(state.submit(LaunchOpen { preview: true, ..request("/tmp/finder.md") }, Some(&primary)).is_none());
+        assert!(!state.begin_drain(&primary));
+        assert_eq!(state.next_batch(&primary), [arrival]);
+        assert!(state.next_batch(&primary).is_empty());
 
-        assert_eq!(state.submit(request("/tmp/warm.md"), true), Some(request("/tmp/warm.md")));
-        assert!(!state.begin_drain());
-        assert!(state.had_initial_opens.load(Ordering::SeqCst));
+        assert_eq!(state.submit(request("/tmp/warm.md"), Some(&primary)), Some(request("/tmp/warm.md")));
+        assert!(!state.begin_drain(&primary));
+        assert!(state.had_initial_opens(&primary));
     }
 
     #[test]
-    fn empty_drain_turns_on_direct_delivery_and_missing_target_waits_for_a_new_drain() {
-        let state = PendingOpens::default();
-        assert!(state.begin_drain());
-        assert!(state.next_batch().is_empty());
-        assert!(!state.had_initial_opens.load(Ordering::SeqCst));
-        assert!(state.submit(request("/tmp/next-editor.md"), false).is_none());
-        assert!(state.begin_drain());
-        assert_eq!(state.next_batch(), [request("/tmp/next-editor.md")]);
-        assert!(state.next_batch().is_empty());
-    }
+    fn destroyed_editor_recovers_only_unadopted_external_requests() {
+        use m001_editor_windows::OpenAdmission;
 
-    // ── M-025.2 sidebar-hide on cold-launch single-file open
-    //    (smoke 2026-05-11) ───────────────────────────────────────────────
+        let windows = m001_editor_windows::EditorWindows::default();
+        let primary = windows.register_primary().unwrap();
+        let second = windows.reserve_editor(None).unwrap();
+        let state = PendingOpens::default();
+        let folder = tempfile::tempdir().unwrap();
+        let pending_path = folder.path().join("pending.md");
+        let adopted_path = folder.path().join("adopted.md");
+        let issued = request(pending_path.to_str().unwrap());
+        let adopted = request(adopted_path.to_str().unwrap());
+        let queued = request(folder.path().join("queued.md").to_str().unwrap());
+
+        assert_eq!(windows.launch_target(None), Some(primary.clone()));
+        assert_eq!(windows.launch_target(Some(&primary)), Some(second.clone()));
+        assert!(state.submit(queued.clone(), Some(&primary)).is_none());
+        assert!(matches!(
+            windows.reserve_document_open(&primary, pending_path, Some(issued.clone())),
+            Ok(OpenAdmission::Deliver(_))
+        ));
+        let OpenAdmission::Deliver(ticket) = windows
+            .reserve_document_open(&primary, adopted_path, Some(adopted)).unwrap()
+        else {
+            panic!("expected an external open ticket");
+        };
+        assert!(windows.begin_adoption(&primary, &ticket.wire()));
+        assert!(windows.commit_adoption(&primary, &ticket.wire()));
+
+        assert_eq!(windows.remove(&primary), [issued]);
+        assert_eq!(state.remove_target(&primary), [queued]);
+        assert!(state.remove_target(&second).is_empty());
+        assert_eq!(windows.launch_target(None), Some(second));
+    }
 
     #[test]
-    fn sidebar_visibility_overridden_when_initial_opens() {
-        // Mirrors the production expression in
-        // m_v1_compat::mt_request_keybindings: when had_initial_opens is
-        // true the emitted sideBarVisibility is forced false regardless
-        // of the user's persisted pref. Plain launch (latch false)
-        // preserves the pref. This is the pure-logic counterpart to the
-        // addBlankTab override covered by
-        // `pending_opens_deliver_arrivals_during_drain_without_losing_their_options`.
-
-        // Case A: cold-launch via Finder / CLI — latch true.
+    fn pending_launch_paths_are_isolated_by_editor_and_primary_adopts_cold_input() {
+        let windows = m001_editor_windows::EditorWindows::default();
+        let primary = windows.register_primary().unwrap();
+        let second = windows.reserve_editor(None).unwrap();
         let state = PendingOpens::default();
-        state
-            .had_initial_opens
-            .store(true, Ordering::SeqCst);
-        let had_opens = state.had_initial_opens.load(Ordering::SeqCst);
-        // Same expression the production code uses for the override
-        // decision: `!has_opens` toggles the addBlankTab and feeds the
-        // identical `if had_opens { false } else { pref }` branch for
-        // sidebar visibility.
-        let side_bar_pref_true = true;
-        let emitted = if had_opens { false } else { side_bar_pref_true };
-        assert!(
-            !emitted,
-            "Finder/CLI cold-launch must force sidebar hidden",
-        );
-        // !has_opens (addBlankTab equivalent) is false in this branch.
-        assert!(!(!had_opens));
-
-        // Case B: plain launch — latch false, pref preserved either way.
-        let state = PendingOpens::default();
-        let had_opens = state.had_initial_opens.load(Ordering::SeqCst);
-        assert!(!had_opens);
-        // Pref=true → emit true.
-        let emitted_true = if had_opens { false } else { true };
-        assert!(emitted_true, "plain launch must preserve sidebar=true pref");
-        // Pref=false → emit false.
-        let emitted_false = if had_opens { false } else { false };
-        assert!(!emitted_false, "plain launch must preserve sidebar=false pref");
-        // !has_opens (addBlankTab equivalent) is true in this branch.
-        assert!(!has_opens_value(had_opens));
-    }
-
-    // Tiny helper kept in-mod so the assertion above reads symmetrically
-    // with the production `let add_blank_tab = !had_opens;` line.
-    fn has_opens_value(b: bool) -> bool {
-        b
+        assert!(state.submit(request("/tmp/cold.md"), None).is_none());
+        assert!(state.had_initial_opens(&primary));
+        assert!(!state.had_initial_opens(&second));
+        assert!(state.submit(request("/tmp/second.md"), Some(&second)).is_none());
+        assert!(state.begin_drain(&second));
+        assert_eq!(state.next_batch(&second), [request("/tmp/second.md")]);
+        assert!(state.next_batch(&second).is_empty());
+        assert!(state.begin_drain(&primary));
+        assert_eq!(state.next_batch(&primary), [request("/tmp/cold.md")]);
+        assert!(state.next_batch(&primary).is_empty());
+        assert!(state.had_initial_opens(&primary));
+        assert!(state.had_initial_opens(&second));
     }
 }
