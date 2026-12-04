@@ -2389,6 +2389,7 @@
       <Commands>
         <Command>npx vitest run tests/renderer/commands/fileEncoding.test.js tests/renderer/commands/lineEnding.test.js tests/renderer/commands/trailingNewline.test.js</Command>
         <Command>cargo test --manifest-path src-tauri/Cargo.toml menu</Command>
+        <Command>cargo test --manifest-path src-tauri/Cargo.toml popup_view_selections_stay_with_their_own_invocations</Command>
         <Command>npx vitest run tests/renderer/commands/shortcut-routing-audit.test.js tests/renderer/commands/menu-consistency.test.js</Command>
         <Command>npx vitest run tests/renderer/commands/index.test.js tests/renderer/commands/paragraph-shortcuts.test.js tests/renderer/pages/app-deep.test.js</Command>
       <Command>npx --no-install vitest run tests/renderer/util/split-commands.test.js tests/renderer/commands/index.test.js</Command>

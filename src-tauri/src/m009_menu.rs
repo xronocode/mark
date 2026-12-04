@@ -46,7 +46,7 @@
 //   build_native_menu - Builds the installed native application menu.
 //   dispatch_focused_editor_view - Emits the Open documents or tab visibility command only to the focused editor webview.
 //   mt_menu_set_open_documents_label - Updates the native Open documents label to match the renderer locale.
-//   mt_window_popup_app_menu - Opens the installed application menu at renderer coordinates.
+//   mt_window_popup_app_menu - Opens the application menu at renderer coordinates and binds targeted View actions to that window.
 //   mt_window_popup_context_menu - Opens a dynamic native context menu and returns the selected public id.
 //   capture_context_menu_selection - Diverts dynamic context-menu events from the global app-menu bus.
 //   mt_update_line_ending_menu - Synchronizes native LF/CRLF checked state for the active document.
@@ -55,6 +55,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-TAB-STRIP-DEFAULT T-020: bind popup View actions to the invoking window across native menu focus changes.
 //   - 2026-12-03 C-SIDEBAR-FILES-RECENTS T-040: route View › Open documents
 //     once to the originating editor and synchronize its localized label.
 //   - 2026-11-17 FIX-SIDEBAR-BOLD-CONFLICT: View › Toggle Sidebar moves from
@@ -1655,7 +1656,7 @@ pub fn build_native_menu<R: tauri::Runtime>(
 // END_BLOCK build_native_menu
 
 pub(crate) fn dispatch_focused_editor_view(app: &tauri::AppHandle, command: &str) {
-    use tauri::{Emitter, EventTarget, Manager};
+    use tauri::Manager;
 
     let Some(window) = app
         .webview_windows()
@@ -1664,7 +1665,12 @@ pub(crate) fn dispatch_focused_editor_view(app: &tauri::AppHandle, command: &str
     else {
         return;
     };
-    let label = window.label();
+    dispatch_editor_view(app, window.label(), command);
+}
+
+fn dispatch_editor_view(app: &tauri::AppHandle, label: &str, command: &str) {
+    use tauri::{Emitter, EventTarget};
+
     // Settings is the auxiliary webview. Never fall back to the main editor
     // when the menu belongs to Settings.
     if label == "settings" {
@@ -1705,13 +1711,56 @@ pub async fn mt_window_popup_app_menu(
     x: f64,
     y: f64,
 ) -> Result<(), String> {
-    use tauri::menu::{ContextMenu, Menu};
+    use tauri::menu::{CheckMenuItemBuilder, ContextMenu, Menu, MenuItemBuilder, MenuItemKind, Submenu};
     use tauri::{LogicalPosition, Position};
 
-    let menu: Menu<tauri::Wry> = app.menu().ok_or("no app menu set")?;
+    let installed = app.menu().ok_or("no app menu set")?;
+    let run = || -> tauri::Result<_> {
+        let popup = Menu::new(&app)?;
+        let token = NEXT_CONTEXT_MENU_TOKEN.fetch_add(1, Ordering::Relaxed);
+        let mut commands = Vec::new();
+        for item in installed.items()? {
+            let Some(view) = item.as_submenu().filter(|_| item.id().as_ref() == "view") else {
+                popup.append(&item)?;
+                continue;
+            };
+            let submenu = Submenu::new(&app, view.text()?, view.is_enabled()?)?;
+            for entry in view.items()? {
+                match (entry.id().as_ref(), &entry) {
+                    ("view.open-documents", MenuItemKind::MenuItem(original)) => {
+                        let id = context_menu_native_id(token, commands.len());
+                        submenu.append(&MenuItemBuilder::with_id(id, original.text()?)
+                            .enabled(original.is_enabled()? && window.label() != "settings")
+                            .build(&app)?)?;
+                        commands.push("view.open-documents".to_owned());
+                    }
+                    ("view.toggle-tabbar", MenuItemKind::Check(original)) => {
+                        let id = context_menu_native_id(token, commands.len());
+                        submenu.append(&CheckMenuItemBuilder::with_id(id, original.text()?)
+                            .enabled(original.is_enabled()? && window.label() != "settings")
+                            .checked(original.is_checked()?)
+                            .build(&app)?)?;
+                        commands.push("view.toggle-tabbar".to_owned());
+                    }
+                    _ => submenu.append(&entry)?,
+                }
+            }
+            popup.append(&submenu)?;
+        }
+        Ok((popup, token, commands))
+    };
+    let (menu, token, commands) = run().map_err(|error| format!("popup setup failed: {error}"))?;
+    let origin = window.label().to_owned();
+    register_pending_context_menu(token, commands);
     let pos = Position::Logical(LogicalPosition::new(x, y));
-    menu.popup_at(window, pos)
-        .map_err(|e| format!("popup failed: {e}"))
+    if let Err(error) = menu.popup_at(window, pos) {
+        take_pending_context_menu(token);
+        return Err(format!("popup failed: {error}"));
+    }
+    if let Some(command) = await_pending_context_menu(token, CONTEXT_MENU_SELECTION_GRACE).await {
+        dispatch_editor_view(&app, &origin, &command);
+    }
+    Ok(())
 }
 
 // START_CONTRACT: mt_window_popup_context_menu
@@ -2572,6 +2621,21 @@ mod tests {
         assert_eq!(take_pending_context_menu(token).as_deref(), Some("copyPath"));
         assert!(!capture_context_menu_selection("file.save"));
         assert!(!capture_context_menu_selection(&native_id));
+    }
+
+    #[test]
+    fn popup_view_selections_stay_with_their_own_invocations() {
+        let first = NEXT_CONTEXT_MENU_TOKEN.fetch_add(1, Ordering::Relaxed);
+        let second = NEXT_CONTEXT_MENU_TOKEN.fetch_add(1, Ordering::Relaxed);
+        let view_items = vec!["view.toggle-tabbar".into(), "view.open-documents".into()];
+        register_pending_context_menu(first, view_items.clone());
+        register_pending_context_menu(second, view_items);
+
+        assert!(capture_context_menu_selection(&context_menu_native_id(second, 1)));
+        assert!(!pending_context_menu_has_selection(first));
+        assert!(capture_context_menu_selection(&context_menu_native_id(first, 0)));
+        assert_eq!(take_pending_context_menu(first).as_deref(), Some("view.toggle-tabbar"));
+        assert_eq!(take_pending_context_menu(second).as_deref(), Some("view.open-documents"));
     }
 
     #[tokio::test]
