@@ -447,6 +447,16 @@ describe('store/editor — deep coverage (wave 2)', () => {
       expect(editor.tabs.map(t => t.id)).toEqual(['a', 'b'])
     })
 
+    it('leaves the active tab and order intact when a move-to-end source has closed', () => {
+      editor.tabs = [makeTab({ id: 'a' }), makeTab({ id: 'b' })]
+      editor.updateTabIdToIndex()
+      editor.currentFile = editor.tabs[1]
+      const active = editor.currentFile
+      expect(editor.EXCHANGE_TABS_BY_ID({ fromId: 'closed', toId: '' })).toBe(false)
+      expect(editor.tabs.map(t => t.id)).toEqual(['a', 'b'])
+      expect(editor.currentFile).toBe(active)
+    })
+
     it('does nothing when toId not found', async () => {
       editor.tabs = [makeTab({ id: 'a' }), makeTab({ id: 'b' })]
       editor.updateTabIdToIndex()

@@ -246,6 +246,53 @@ describe('store/layout', () => {
       expect(__preferencesStub.SET_SINGLE_PREFERENCE).toHaveBeenCalledWith({ type: 'tabBarVisibility', value: true })
       expect(window.electron.ipcRenderer.send).not.toHaveBeenCalled()
     })
+
+    it('continues to send other layout changes through the legacy layout channel', async () => {
+      const { useLayoutStore } = await import('@/store/layout')
+      const layout = useLayoutStore()
+      layout.LISTEN_FOR_LAYOUT()
+      const handler = busOnMock.mock.calls[0][1] as (name: string) => void
+      handler('showSideBar')
+      expect(window.electron.ipcRenderer.send).toHaveBeenCalledExactlyOnceWith(
+        'mt::view-layout-changed', 1, { showSideBar: true }
+      )
+      expect(__preferencesStub.SET_SINGLE_PREFERENCE).toHaveBeenCalledExactlyOnceWith({
+        type: 'sideBarVisibility', value: true
+      })
+    })
+
+    it('targets the native View toggle at the current editor and retains the bus route if listening fails', async () => {
+      vi.stubGlobal('__TAURI_INTERNALS__', {})
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        const { listen } = await import('@tauri-apps/api/event')
+        const { getCurrentWindow } = await import('@tauri-apps/api/window')
+        const { useLayoutStore } = await import('@/store/layout')
+        const windowHandle = getCurrentWindow()
+        vi.mocked(getCurrentWindow).mockReturnValueOnce({ ...windowHandle, label: 'editor-2' } as typeof windowHandle)
+        const subscriptions = vi.mocked(listen)
+        subscriptions.mockClear()
+        const layout = useLayoutStore()
+        layout.LISTEN_FOR_LAYOUT()
+        expect(subscriptions).toHaveBeenCalledExactlyOnceWith('mt::toggle-tabbar-menu-invoked', expect.any(Function), {
+          target: { kind: 'WebviewWindow', label: 'editor-2' }
+        })
+        subscriptions.mock.calls[0][1]({ event: 'mt::toggle-tabbar-menu-invoked', id: 1, payload: undefined })
+        await vi.waitFor(() => expect(layout.showTabBar).toBe(true))
+
+        const refusal = new Error('native subscription refused')
+        subscriptions.mockRejectedValueOnce(refusal)
+        layout.LISTEN_FOR_LAYOUT()
+        await vi.waitFor(() => expect(warn).toHaveBeenCalledWith('[layout] tab visibility menu listener failed', refusal))
+        const handler = busOnMock.mock.calls.at(-1)?.[1] as (name: string) => Promise<void>
+        await handler('showTabBar')
+        expect(layout.showTabBar).toBe(false)
+        expect(window.electron.ipcRenderer.send).not.toHaveBeenCalled()
+      } finally {
+        warn.mockRestore()
+        vi.unstubAllGlobals()
+      }
+    })
   })
 
   describe('DISPATCH_LAYOUT_MENU_ITEMS', () => {
