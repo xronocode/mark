@@ -29,6 +29,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { installTauriShim } from './fixtures/tauri-shim'
+import type { RecentRemoval } from '../../src/renderer/src/ipc/contract/types'
 
 const EN = JSON.parse(
   readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../../static/locales/en.json'), 'utf8')
@@ -192,20 +193,29 @@ test.describe('welcome screen (C-46)', () => {
     await bootWelcome(page)
 
     const removeCalls: string[] = []
-    const inserts: Array<{ path: string; index: number }> = []
+    const restores: RecentRemoval[] = []
     await page.exposeFunction('__recentRemove', (path: string) => {
       removeCalls.push(path)
-      return 1
     })
-    await page.exposeFunction('__recentInsert', (path: string, index: number) => {
-      inserts.push({ path, index })
-      return null
+    await page.exposeFunction('__recentRestore', (receipt: RecentRemoval) => {
+      restores.push(receipt)
     })
     await page.evaluate(() => {
-      ;(window as any).__mockInvoke.mt_recent_remove = (args: any) =>
-        (window as any).__recentRemove(args.path)
-      ;(window as any).__mockInvoke.mt_recent_insert = (args: any) =>
-        (window as any).__recentInsert(args.path, args.index)
+      const w = window as any
+      const paths: string[] = w.__mockInvoke.mt_recent_list()
+      w.__mockInvoke.mt_recent_list = () => paths.slice()
+      w.__mockInvoke.mt_recent_remove_with_receipt = async ({ path }: { path: string }) => {
+        await w.__recentRemove(path)
+        const index = paths.indexOf(path)
+        if (index < 0) return null
+        paths.splice(index, 1)
+        return { path, index, promotedAt: null, epoch: 1 }
+      }
+      w.__mockInvoke.mt_recent_restore = async ({ receipt }: { receipt: RecentRemoval }) => {
+        await w.__recentRestore(receipt)
+        paths.splice(receipt.index, 0, receipt.path)
+        return true
+      }
     })
 
     const fileRows = page.locator('.welcome-screen .welcome-section').first().locator('.recent-item')
@@ -230,7 +240,9 @@ test.describe('welcome screen (C-46)', () => {
     ).toHaveText('release-notes.md')
 
     expect(removeCalls).toEqual(['/Users/<fixture>/docs/release-notes.md'])
-    expect(inserts).toEqual([{ path: '/Users/<fixture>/docs/release-notes.md', index: 1 }])
+    expect(restores).toEqual([
+      { path: '/Users/<fixture>/docs/release-notes.md', index: 1, promotedAt: null, epoch: 1 }
+    ])
   })
 
   test('the What’s-new footer link stays hidden without a lastUpdateAt preference', async ({
