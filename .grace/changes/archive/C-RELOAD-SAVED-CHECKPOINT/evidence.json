@@ -1,0 +1,8 @@
+{
+  "date": "2026-12-02",
+  "baseline": "Remote main 4040ea20. The four focused suites passed 157 tests on the pristine baseline and 159 with the two confirmation characterization cases added to the original production source.",
+  "target": "The same four suites passed all 159 tests on the refactored source. Both characterization cases independently change saved text or an equal-valued saved-format reference during a confirmation read and require a fresh read before replacement.",
+  "ownership": "Two independent capture-and-comparison pairs became one in documentFormat. The original pre-read and post-liveness positions remain in both routes.",
+  "grace": "Current and selected baseline passed before production edits. Selected target and final passed with command execution. GRACE reported an M-011 scope overlap with active C-50; this change adds one ownership delta to M-011.",
+  "acceptance": "Hosted checks and release-train acceptance are tracked on the candidate separately."
+}
