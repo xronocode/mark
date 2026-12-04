@@ -9208,6 +9208,7 @@
         </Command>
       </Commands>
       <Scenarios>
+        <Scenario>C-EDITOR-MULTIWINDOW T-002: equal search IDs stay independent across editor lifetimes. Cancellation, owner teardown and late cleanup cannot cancel a different editor's search. Search listeners register for the current WebviewWindow target.</Scenario>
         <scenario-security-link-dispatch>C-SEC-LINK-OPEN: production-shaped validation/dispatch uses fake sinks only; denial produces zero dispatch and read errors never fall back to an external opener.</scenario-security-link-dispatch>
         <scenario-metadata-t002-vm013b>T-002: actual command args contain a defensive complete format and owned-path copy. Invalid or unavailable policy fails before invoke; coordinator validates the echoed policy before any path/checkpoint change. Browser transport doubles are not encoding-byte proof.</scenario-metadata-t002-vm013b>
         <Scenario>C-SAVE-CLOSE-DATA-SAFETY: ipc/runtime/documentSave.ts exports chooseTarget/writeSnapshot over M-013-A with actual-settlement lifetime. Its runtime barrel exports ipcDocumentSave. Evidence: document-snapshot.test.js, document-operations.test.js, document-save-surfaces.test.js, ipc/document-save.test.ts, the owned editor/bootstrap/workspace tests, Rust m001_save_close/m001_validate tests and perf/save-close-safety.spec.ts. Native IME and on-disk acceptance are recorded separately; no renderer double claims native verification.</Scenario>
