@@ -55,7 +55,7 @@
 
 <script setup>
 // FILE: src/renderer/src/components/sideBar/index.vue
-// VERSION: 2.3.0
+// VERSION: 2.3.1
 // START_MODULE_CONTRACT
 //   PURPOSE: Sidebar shell for Files, Recent and Pinned with a fixed accessible tablist.
 //   SCOPE: Sidebar visibility, width, available tabs and focus, persistent mounted pane projections, and editor-tab pin drop surfaces.
@@ -66,6 +66,7 @@
 // END_MODULE_CONTRACT
 //
 // START_CHANGE_SUMMARY
+//   - 2026-12-05 v2.3.1: C-SIDEBAR-FILES-RECENTS — keep a resize gesture from starting a file drag.
 //   - 2026-12-03 v2.3.0: C-SIDEBAR-FILES-RECENTS — hide Recent via preferences with focus-aware fallback and expose the Pinned drop target.
 //   - 2026-12-03 v2.2.0: C-SIDEBAR-FILES-RECENTS T-010 — compose fixed pane tabs and route keyboard selection to per-window layout state.
 //   - 2026-10-16 v2.1.0: C-51 T-011 — the shell now owns the one shared
@@ -171,6 +172,8 @@ onMounted(async () => {
   }
 
   const mouseDownHandler = (event) => {
+    // The moving divider can expose a draggable file row at the pressed point.
+    event.preventDefault()
     startX = event.clientX
     startWidth = +sideBarWidth.value
     document.addEventListener('mousemove', mouseMoveHandler)
