@@ -1194,9 +1194,9 @@ fn main() {
                 }
                 api.prevent_exit();
                 safe_eprintln!("[m001][lifecycle][BLOCK_EXIT_INTERCEPTED]");
-                let app = app.clone();
+                let quit = m001_save_close::run_application_quit(app.clone());
                 tauri::async_runtime::spawn(async move {
-                    if let Err(error) = m001_save_close::run_application_quit(app).await {
+                    if let Err(error) = quit.await {
                         safe_eprintln!("[m001][lifecycle][BLOCK_QUIT_FAILED reason={error}]");
                     }
                 });

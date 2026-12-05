@@ -1690,9 +1690,9 @@ pub(crate) fn dispatch_application_menu(
         return;
     }
     if command == "file.quit" {
-        let handle = app.clone();
+        let quit = crate::m001_save_close::run_application_quit(app.clone());
         tauri::async_runtime::spawn(async move {
-            if let Err(error) = crate::m001_save_close::run_application_quit(handle).await {
+            if let Err(error) = quit.await {
                 safe_eprintln!("[menu][quit][BLOCK_QUIT_FAILED reason={error}]");
             }
         });

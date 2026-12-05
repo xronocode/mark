@@ -42,7 +42,7 @@
 //   AppQuit::editor_destroyed - Abort reversible Quit when a participating editor disappears.
 //   AppQuit::defer_external_open - Cancel reversible Quit and retain accepted external input for later delivery.
 //   install_macos_quit_handler - Route system-level AppKit Quit through the existing transaction.
-//   run_application_quit - Collect approved dispositions, durably commit the session and exit.
+//   run_application_quit - Reserve Quit immediately and return its asynchronous approval and commit work.
 //   mt_respond_editor_quit - Accept the private request from one current participant.
 //   AppQuit::defer_window_launch - Retain an explicit CLI window batch while cancelling Quit.
 // END_MODULE_MAP
@@ -751,27 +751,43 @@ extern "C" fn macos_should_terminate(
     if app.state::<crate::PendingOpens>().quit_approved.load(std::sync::atomic::Ordering::SeqCst) {
         return TERMINATE_NOW;
     }
+    let quit = run_application_quit(app.clone());
     safe_eprintln!("[m001][lifecycle][BLOCK_OS_QUIT_INTERCEPTED]");
-    let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        if let Err(error) = run_application_quit(app).await {
+        if let Err(error) = quit.await {
             safe_eprintln!("[m001][lifecycle][BLOCK_QUIT_FAILED reason={error}]");
         }
     });
     TERMINATE_CANCEL
 }
 
-pub(crate) async fn run_application_quit(app: AppHandle) -> Result<bool, String> {
+pub(crate) fn run_application_quit(app: AppHandle) -> impl std::future::Future<Output = Result<bool, String>> {
+    // Native callbacks must publish the attempt before returning to the event loop.
+    let attempt = app.state::<AppQuit>().begin().map(|(token, cancelled)| {
+        let booting_primary = app.state::<EditorWindows>().booting_primary_for_quit();
+        (token, cancelled, booting_primary)
+    });
+    async move {
+        let Some((token, cancelled, booting_primary)) = attempt else { return Ok(false); };
+        finish_application_quit(app, token, cancelled, booting_primary).await
+    }
+}
+
+async fn finish_application_quit(
+    app: AppHandle,
+    token: String,
+    mut cancelled: tokio::sync::watch::Receiver<bool>,
+    booting_primary: Option<EditorTarget>,
+) -> Result<bool, String> {
     let quit = app.state::<AppQuit>();
     let windows = app.state::<EditorWindows>();
     let sessions = app.state::<crate::m001_editor_sessions::EditorSessions>();
     let prefs = app.state::<crate::m005_prefs::PrefsState>();
-    let Some((token, mut cancelled)) = quit.begin() else { return Ok(false); };
-    let booting_primary = windows.booting_primary_for_quit();
     let mut participants = None;
     let result = async {
         if let Some(target) = booting_primary {
             let ready = tokio::select! {
+                biased;
                 _ = cancelled.wait_for(|value| *value) => return Ok(false),
                 ready = windows.await_ready(&target) => ready,
             };
