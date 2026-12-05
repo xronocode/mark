@@ -1014,4 +1014,85 @@ mod tests {
         assert_eq!(EditorSessions::default().commit(&prefs, &windows, &editor, 1, snapshot(&document)).unwrap_err(), "MT_EDITOR_SESSION_INVALID");
         assert_eq!(prefs.get(SESSION_KEY), Some(unknown));
     }
+
+    #[test]
+    fn malformed_envelopes_preserve_the_legacy_view_and_refuse_writes() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("prefs.json");
+        let prefs = PrefsState::from_path(file.clone());
+        let document = path(dir.path(), "legacy.md");
+        prefs.set_many(snapshot(&document).legacy_projection()).unwrap();
+        let windows = EditorWindows::default();
+        let primary = windows.register_primary().unwrap();
+        let secondary = windows.reserve_editor(None).unwrap();
+        let sessions = EditorSessions::default();
+        let record = json!({ "id": "10", "focusOrder": 1, "snapshot": snapshot(&document) });
+        let cases = [
+            json!({ "version": SESSION_VERSION }),
+            json!({ "version": SESSION_VERSION, "primary": "invalid", "records": [] }),
+            json!({ "version": SESSION_VERSION, "primary": "10", "records": [
+                { "id": "invalid", "focusOrder": 1, "snapshot": snapshot(&document) }
+            ] }),
+            json!({ "version": SESSION_VERSION, "primary": "10", "records": [record, record] }),
+            json!({ "version": SESSION_VERSION, "primary": "10", "records": [
+                { "id": "10", "focusOrder": 1, "snapshot": snapshot("relative.md") }
+            ] }),
+        ];
+
+        for invalid in cases {
+            prefs.set(SESSION_KEY.into(), invalid.clone()).unwrap();
+            let bytes = std::fs::read(&file).unwrap();
+            assert_eq!(EditorSessions::profile_seed(&prefs), (None, 0));
+            for (editor, expected) in [
+                (&primary, json!([document])),
+                (&secondary, Value::Null),
+            ] {
+                let projection = EditorSessions::read_preferences(
+                    &prefs, &windows, editor.label(), vec![TABS.into(), SESSION_KEY.into()],
+                );
+                assert_eq!(projection[TABS], expected);
+                assert!(projection[SESSION_KEY].is_null());
+                assert_eq!(
+                    sessions.commit(&prefs, &windows, editor, 1, snapshot(&document)).unwrap_err(),
+                    "MT_EDITOR_SESSION_INVALID"
+                );
+            }
+            assert_eq!(prefs.get(SESSION_KEY), Some(invalid));
+            assert_eq!(std::fs::read(&file).unwrap(), bytes);
+        }
+    }
+
+    #[test]
+    fn a_running_restore_preserves_the_profile_during_autosave_and_quit() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("prefs.json");
+        let prefs = PrefsState::from_path(file.clone());
+        let windows = EditorWindows::default();
+        let editor = windows.register_primary().unwrap();
+        let sessions = EditorSessions::default();
+        let before = path(dir.path(), "before.md");
+        let after = path(dir.path(), "after.md");
+        sessions.commit(&prefs, &windows, &editor, 1, snapshot(&before)).unwrap();
+        let bytes = std::fs::read(&file).unwrap();
+        let attempt = sessions.begin_restore().unwrap();
+        let participants = [editor.clone()];
+
+        assert_eq!(
+            sessions.commit(&prefs, &windows, &editor, 2, snapshot(&after)).unwrap_err(),
+            "MT_EDITOR_SESSION_RESTORING"
+        );
+        assert_eq!(
+            sessions.commit_app_quit(&prefs, &windows, &participants, vec![snapshot("relative.md")]).unwrap_err(),
+            "MT_EDITOR_SESSION_INVALID"
+        );
+        assert_eq!(
+            sessions.commit_app_quit(&prefs, &windows, &participants, vec![snapshot(&after)]).unwrap_err(),
+            "MT_EDITOR_SESSION_RESTORING"
+        );
+        assert_eq!(std::fs::read(&file).unwrap(), bytes);
+        drop(attempt);
+
+        sessions.commit(&prefs, &windows, &editor, 2, snapshot(&after)).unwrap();
+        assert_eq!(PrefsState::from_path(file).get(TABS), Some(json!([after])));
+    }
 }

@@ -203,6 +203,84 @@ describe('App Quit preparation', () => {
     expect(editor.tabs.map(tab => tab.markdown)).toEqual(['# dirty draft', '# locked draft'])
   })
 
+  it('ignores duplicate prepares and refuses to commit Quit while a file is opening', async () => {
+    setActivePinia(setupTestPinia())
+    const { useEditorStore } = await import('@/store/editor')
+    const { invoke } = await import('@tauri-apps/api/core')
+    const editor = useEditorStore()
+    editor.tabs = [{ id: 'a', pathname: '/workspace/file.md', markdown: '# draft', locked: false }]
+    editor._opensInFlight = 1
+    const requestOperation = vi.spyOn(editor, 'REQUEST_DOCUMENT_OPERATION').mockImplementation(async request => {
+      expect(request.isCurrent()).toBe(true)
+      await editor.PREPARE_APP_QUIT('duplicate')
+      await expect(request.commit([], { decision: 'save' }))
+        .rejects.toThrow('App Quit was cancelled or document opens are pending')
+      return { status: 'blocked' }
+    })
+    vi.mocked(invoke).mockResolvedValueOnce(true)
+
+    await editor.PREPARE_APP_QUIT(null)
+    expect(requestOperation).not.toHaveBeenCalled()
+    await editor.PREPARE_APP_QUIT('pending-open')
+
+    expect(requestOperation).toHaveBeenCalledOnce()
+    expect(invoke).toHaveBeenCalledExactlyOnceWith('mt_respond_editor_quit', {
+      request: 'pending-open', snapshot: null
+    })
+    expect(editor.documentWindowClosing).toBe(false)
+    expect(editor.tabs[0]).toMatchObject({ markdown: '# draft', locked: false })
+  })
+
+  it('restores editability when native Quit approval and the refusal response both fail', async () => {
+    setActivePinia(setupTestPinia())
+    const { useEditorStore } = await import('@/store/editor')
+    const { invoke } = await import('@tauri-apps/api/core')
+    const editor = useEditorStore()
+    const pathname = '/workspace/file.md'
+    const snapshot = { tabs: [pathname], active: pathname, folders: [], formats: [{ pathname, dirty: false }] }
+    editor.tabs = [{ id: 'a', pathname, markdown: '# saved', locked: false }]
+    editor._sessionSnapshot = vi.fn(() => snapshot)
+    const requestOperation = vi.spyOn(editor, 'REQUEST_DOCUMENT_OPERATION').mockImplementation(async request => {
+      await expect(request.commit([], { decision: 'save' })).rejects.toThrow('App Quit approval was refused')
+      expect(editor.tabs[0].locked).toBe(true)
+      return { status: 'failed' }
+    })
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const responseError = new Error('Quit coordinator disconnected')
+    vi.mocked(invoke).mockResolvedValueOnce(false).mockRejectedValueOnce(responseError)
+    try {
+      await editor.PREPARE_APP_QUIT('refused')
+      expect(requestOperation).toHaveBeenCalledOnce()
+      expect(invoke).toHaveBeenNthCalledWith(1, 'mt_respond_editor_quit', { request: 'refused', snapshot })
+      expect(invoke).toHaveBeenNthCalledWith(2, 'mt_respond_editor_quit', { request: 'refused', snapshot: null })
+      expect(warning).toHaveBeenCalledWith('[EditorStore][appQuit][BLOCK_QUIT_RESPONSE_FAILED]', responseError)
+      expect(editor.documentWindowClosing).toBe(false)
+      expect(editor.tabs[0]).toMatchObject({ markdown: '# saved', locked: false })
+    } finally {
+      warning.mockRestore()
+    }
+  })
+
+  it('ignores a stale approval after the coordinator cancels Quit', async () => {
+    setActivePinia(setupTestPinia())
+    const { useEditorStore } = await import('@/store/editor')
+    const { invoke } = await import('@tauri-apps/api/core')
+    const editor = useEditorStore()
+    editor.REQUEST_DOCUMENT_OPERATION = vi.fn(async request => {
+      expect(request.isCurrent()).toBe(true)
+      editor.CANCEL_APP_QUIT('cancelled')
+      expect(request.signal.aborted).toBe(true)
+      expect(request.isCurrent()).toBe(false)
+      await expect(request.commit([])).rejects.toThrow('App Quit was cancelled or document opens are pending')
+      return { status: 'cancelled' }
+    })
+
+    await editor.PREPARE_APP_QUIT('cancelled')
+
+    expect(invoke).not.toHaveBeenCalled()
+    expect(editor.documentWindowClosing).toBe(false)
+  })
+
   it('ignores a Save choice from a dialog cancelled by the native Quit coordinator', async () => {
     const { tab, deps } = saveFixture()
     let stillCurrent = true
@@ -264,6 +342,49 @@ describe('App Quit preparation', () => {
     expect(commit).toHaveBeenCalledTimes(1)
     expect(tab.markdown).toBe('# keep draft until the final app commit')
     expect(tab.isSaved).toBe(false)
+  })
+})
+
+describe('Native window close requests', () => {
+  it('returns the matching request token when an approved close reaches native code', async () => {
+    setActivePinia(setupTestPinia())
+    const { useEditorStore } = await import('@/store/editor')
+    const { invoke } = await import('@tauri-apps/api/core')
+    const editor = useEditorStore()
+    editor.REQUEST_DOCUMENT_OPERATION = vi.fn(async request => {
+      await request.commit()
+      return { status: 'completed' }
+    })
+    editor.LISTEN_FOR_CLOSE()
+    const [, handler] = window.electron.ipcRenderer.on.mock.lastCall
+
+    await handler(null, { request: 'close-approved' })
+
+    expect(invoke).toHaveBeenCalledExactlyOnceWith('mt_close_window', { request: 'close-approved' })
+  })
+
+  it('keeps a declined close local and sends the refusal for the same native request', async () => {
+    setActivePinia(setupTestPinia())
+    const { useEditorStore } = await import('@/store/editor')
+    const { invoke } = await import('@tauri-apps/api/core')
+    const editor = useEditorStore()
+    editor.tabs = [{ id: 'a', markdown: '# keep this draft', isSaved: false, locked: false }]
+    editor.REQUEST_DOCUMENT_OPERATION = vi.fn(async () => ({ status: 'cancelled' }))
+    editor.LISTEN_FOR_CLOSE()
+    const [, handler] = window.electron.ipcRenderer.on.mock.lastCall
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const responseError = new Error('Close coordinator disconnected')
+    vi.mocked(invoke).mockRejectedValueOnce(responseError)
+    try {
+      await handler(null, { request: 'close-declined' })
+
+      expect(invoke).toHaveBeenCalledExactlyOnceWith('mt_cancel_window_close', { request: 'close-declined' })
+      expect(warning).toHaveBeenCalledWith('[EditorStore][windowClose][BLOCK_CANCEL_FAILED]', responseError)
+      expect(editor.tabs[0]).toMatchObject({ markdown: '# keep this draft', isSaved: false, locked: false })
+      expect(editor.documentWindowClosing).toBe(false)
+    } finally {
+      warning.mockRestore()
+    }
   })
 })
 
