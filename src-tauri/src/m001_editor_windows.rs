@@ -1693,6 +1693,30 @@ mod open_ownership {
     }
 
     #[test]
+    fn invalid_open_arguments_leave_a_live_editors_claim_untouched() {
+        let editors = EditorWindows::default();
+        let owner = editors.register_primary().unwrap();
+        let retired = editors.reserve_editor(None).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("document.md");
+        let OpenAdmission::Deliver(ticket) = editors.reserve_open(&owner, path.clone()).unwrap() else {
+            panic!("expected owner reservation");
+        };
+
+        editors.remove(&retired);
+        assert_eq!(editors.reserve_open(&retired, path.clone()), Err("MT_EDITOR_UNAVAILABLE"));
+        assert_eq!(editors.reserve_open(&owner, PathBuf::from("relative.md")), Err("MT_DOCUMENT_INVALID_PATH"));
+        assert!(!editors.begin_adoption(&owner, "not-hex"));
+        assert!(editors.begin_adoption(&owner, &ticket.wire()));
+        assert!(!editors.commit_adoption(&owner, "not-hex"));
+        assert!(editors.commit_adoption(&owner, &ticket.wire()));
+
+        let peer = editors.reserve_editor(None).unwrap();
+        assert_eq!(editors.reserve_open(&peer, path.clone()), Ok(OpenAdmission::Focus(owner.clone())));
+        assert_eq!(editors.adopted_owner(&path), Some(owner));
+    }
+
+    #[test]
     fn a_path_mutation_excludes_competing_opens_and_refuses_ownership_of_children() {
         let editors = EditorWindows::default();
         let a = editors.register_primary().unwrap();
