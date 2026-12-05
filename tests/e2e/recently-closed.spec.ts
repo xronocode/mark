@@ -162,7 +162,7 @@ test.describe('recently closed tabs (FIX-009 current-run recovery)', () => {
     expect(tabs.names[2]).toContain('gamma.md')
     // gamma was the active tab at its close time — deterministic Reopen
     // all re-selects it even though beta reopens first.
-    expect(tabs.active).toContain('gamma.md')
+    await expect.poll(async () => (await tabNames(page)).active).toContain('gamma.md')
     await expect.poll(async () => historyCount(page)).toBe(0)
   })
 
