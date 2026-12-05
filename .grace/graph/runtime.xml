@@ -8038,6 +8038,7 @@ C-TABLE-BAR-MENU-OVERLAP (2026-11-09): the table drag-pill
       </Sources>
     </M-069>
     <M-070>
+      <SummaryDelta>C-EDITOR-MULTIWINDOW T-006: Settings installs the New Window accelerator only. The hidden native menu on Windows and Linux leaves this application command to the Settings webview. Editor-only commands retain their editor routes.</SummaryDelta>
       <SummaryDelta>C-EDITOR-MULTIWINDOW T-006: Ctrl+Shift+N dispatches File New Window on Windows and Linux. If the macOS native menu leaves Cmd+Shift+N to the WebView, the renderer dispatches the same named command. Both renderer routes stop the event before the paragraph shortcut.</SummaryDelta>
       <Name>WindowMenuAccelerators</Name>
       <DisplayName>Window-level menu-accelerator dispatcher (Windows/Linux rescue)</DisplayName>
@@ -8083,7 +8084,7 @@ C-TABLE-BAR-MENU-OVERLAP (2026-11-09): the table drag-pill
         <const-WINDOW_MENU_ACCELERATORS>frozen 22-entry chord table (accelerator → commandId)</const-WINDOW_MENU_ACCELERATORS>
         <fn-matchAccelerator>KeyboardEvent → table entry or null (physical event.code, IME/repeat guards, Ctrl+A input-surface carve-out)</fn-matchAccelerator>
         <fn-resolveEnabled>runtime platform gate: darwin off, force seam honored</fn-resolveEnabled>
-        <fn-installWindowMenuAccelerators>platform-specific window capture listener + disposer</fn-installWindowMenuAccelerators>
+        <fn-installWindowMenuAccelerators>platform-specific capture listener and disposer, with a New Window only mode for Settings</fn-installWindowMenuAccelerators>
       </Interface>
       <Sources>
         <Source>src/renderer/src/services/windowMenuAccelerators.js</Source>

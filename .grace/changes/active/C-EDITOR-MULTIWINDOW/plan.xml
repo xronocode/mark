@@ -7,6 +7,7 @@
       <MustExist><Value>M-005</Value></MustExist>
       <MustExist><Value>M-009</Value></MustExist>
       <MustExist><Value>M-011</Value></MustExist>
+      <MustExist><Value>M-070</Value></MustExist>
       <MustExist><Value>M-013-A</Value></MustExist>
       <MustExist><Value>M-013-B</Value></MustExist>
       <MustExist><Value>M-020</Value></MustExist>
@@ -24,6 +25,7 @@
       <MustVerify><Module>M-005</Module></MustVerify>
       <MustVerify><Module>M-009</Module></MustVerify>
       <MustVerify><Module>M-011</Module></MustVerify>
+      <MustVerify><Module>M-070</Module></MustVerify>
       <MustVerify><Module>M-013-A</Module></MustVerify>
       <MustVerify><Module>M-013-B</Module></MustVerify>
       <MustVerify><Module>M-020</Module></MustVerify>
@@ -42,10 +44,10 @@
     </TargetAssertions>
     <DurableScope>
       <GraphAnchors>
-        <M-001 /><M-002 /><M-005 /><M-006 /><M-009 /><M-011 /><M-013-A /><M-013-B /><M-020 /><M-025 /><M-032 /><M-047 /><M-055 /><M-057 /><M-058 /><M-069 />
+        <M-001 /><M-002 /><M-005 /><M-006 /><M-009 /><M-011 /><M-013-A /><M-013-B /><M-020 /><M-025 /><M-032 /><M-047 /><M-055 /><M-057 /><M-058 /><M-069 /><M-070 />
       </GraphAnchors>
       <VerificationAnchors>
-        <V-M-001 /><V-M-002 /><V-M-005 /><V-M-006 /><V-M-009 /><V-M-011 /><V-M-013-A /><V-M-013-B /><V-M-020 /><V-M-025 /><V-M-032 /><V-M-047 /><V-M-055 /><V-M-057 /><V-M-058 /><V-M-069 />
+        <V-M-001 /><V-M-002 /><V-M-005 /><V-M-006 /><V-M-009 /><V-M-011 /><V-M-013-A /><V-M-013-B /><V-M-020 /><V-M-025 /><V-M-032 /><V-M-047 /><V-M-055 /><V-M-057 /><V-M-058 /><V-M-069 /><V-M-070 />
       </VerificationAnchors>
     </DurableScope>
     <ObservedWriteScope>
@@ -78,6 +80,7 @@
       <File>src/renderer/src/commands/descriptions.js</File>
       <File>src/renderer/src/menu-bridge.js</File>
       <File>src/renderer/src/pages/app.vue</File>
+      <File>src/renderer/src/pages/preference.vue</File>
       <File>src/renderer/src/services/windowMenuAccelerators.js</File>
       <File>src/renderer/src/store/editor.js</File>
       <File>src/renderer/src/store/project.js</File>

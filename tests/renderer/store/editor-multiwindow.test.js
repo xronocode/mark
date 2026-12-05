@@ -46,6 +46,45 @@ describe('New Window shortcut routing', () => {
     }
   })
 
+  it.each([
+    ['darwin', { metaKey: true }],
+    ['win32', { ctrlKey: true }],
+    ['linux', { ctrlKey: true }]
+  ])('allows only New Window from Settings on %s', (platform, modifiers) => {
+    const previousPlatform = window.electron.process.platform
+    window.electron.process.platform = platform
+    const openWindow = vi.fn()
+    const find = vi.spyOn(menuBridge, 'findCommandInRegistry').mockReturnValue({
+      command: { execute: openWindow }, parent: null
+    })
+    const uninstall = installWindowMenuAccelerators({ newWindowOnly: true })
+    const send = (options) => {
+      const event = new KeyboardEvent('keydown', {
+        code: 'KeyN', ...modifiers, bubbles: true, cancelable: true, ...options
+      })
+      document.body.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    try {
+      expect(send({})).toBe(false)
+      expect(send({ code: 'KeyS' })).toBe(false)
+      expect(send({ code: 'KeyW' })).toBe(false)
+      expect(send({ shiftKey: true, repeat: true })).toBe(false)
+      expect(send({ shiftKey: true, isComposing: true })).toBe(false)
+      expect(send({ shiftKey: true })).toBe(true)
+      expect(find).toHaveBeenCalledExactlyOnceWith('file.new-window')
+      expect(openWindow).toHaveBeenCalledOnce()
+
+      uninstall()
+      expect(send({ shiftKey: true })).toBe(false)
+      expect(openWindow).toHaveBeenCalledOnce()
+    } finally {
+      uninstall()
+      find.mockRestore()
+      window.electron.process.platform = previousPlatform
+    }
+  })
+
   it('leaves New Window untouched until the renderer knows its platform', () => {
     const previousPlatform = window.electron.process.platform
     window.electron.process.platform = ''
