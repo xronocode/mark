@@ -1328,6 +1328,7 @@ mod tests {
 
         assert_eq!(windows.launch_target(None), Some(primary.clone()));
         assert_eq!(windows.launch_target(Some(&primary)), Some(second.clone()));
+        assert!(state.begin_drain(&primary, true));
         assert!(state.submit(queued.clone(), Some(&primary)).is_none());
         assert!(matches!(
             windows.reserve_document_open(&primary, pending_path, Some(issued.clone())),
@@ -1341,10 +1342,21 @@ mod tests {
         assert!(windows.begin_adoption(&primary, &ticket.wire()));
         assert!(windows.commit_adoption(&primary, &ticket.wire()));
 
-        assert_eq!(windows.remove(&primary), [issued]);
-        assert_eq!(state.remove_target(&primary), [queued]);
+        let issued_again = windows.remove(&primary);
+        let queued_again = state.remove_target(&primary);
+        assert_eq!(issued_again, [issued.clone()]);
+        assert_eq!(queued_again, [queued.clone()]);
+        assert!(state.next_batch(&primary).is_empty());
+        assert!(state.remove_target(&primary).is_empty());
         assert!(state.remove_target(&second).is_empty());
-        assert_eq!(windows.launch_target(None), Some(second));
+        assert_eq!(windows.launch_target(None), Some(second.clone()));
+
+        for next in issued_again.into_iter().chain(queued_again) {
+            assert!(state.submit(next, Some(&second)).is_none());
+        }
+        assert!(state.begin_drain(&second, true));
+        assert_eq!(state.next_batch(&second), [issued, queued]);
+        assert!(state.next_batch(&second).is_empty());
     }
 
     #[test]
