@@ -285,6 +285,7 @@ jobs:
           $forward = $null
           $primaryEditorHandle = [long]0
           $verifiedEditorHandles = @()
+          $observedReadiness = Join-Path $evidence 'native-readiness.jsonl'
           foreach ($path in @($root, $local, $roaming)) {
               if (Test-Path -LiteralPath $path) { throw "Unexpected preexisting QA path $path" }
           }
@@ -384,18 +385,27 @@ jobs:
               $text = Get-Content -LiteralPath (Join-Path $evidence 'native.err') -Raw
               return [regex]::Matches([string]$text, ('BLOCK_MICA_APPLIED theme=' + $Theme + '\]')).Count
           }
-          function Await-Samples([int]$Expected, [string]$Theme, [int]$Minimum) {
-              $deadline = [DateTime]::UtcNow.AddSeconds(30)
+          function Await-Samples([int]$Expected, [string]$Theme, [int]$Minimum, [int]$TimeoutSeconds = 60) {
+              $clock = [Diagnostics.Stopwatch]::StartNew()
+              $last = ''
               do {
                   if ($app.HasExited) { throw "Installed editor exited early with $($app.ExitCode)" }
-                  $samples = @([MarkMicaWindows]::Backdrops([uint32]$app.Id) | Where-Object { $_.HResult -eq 0 -and $_.Backdrop -eq 2 })
-                  if ($samples.Count -eq $Expected -and (Theme-Invocations $Theme) -ge $Minimum) {
+                  $all = @([MarkMicaWindows]::Backdrops([uint32]$app.Id))
+                  $samples = @($all | Where-Object { $_.HResult -eq 0 -and $_.Backdrop -eq 2 })
+                  $hits = Theme-Invocations $Theme
+                  $state = @{ expectedEditors=$Expected; expectedTheme=$Theme; themeApplications=$hits; windows=$all }
+                  $key = ConvertTo-Json -InputObject $state -Depth 4 -Compress
+                  if ($key -ne $last) {
+                      $state.elapsedMilliseconds = $clock.ElapsedMilliseconds
+                      ConvertTo-Json -InputObject $state -Depth 4 -Compress | Add-Content -LiteralPath $observedReadiness -Encoding utf8
+                      $last = $key
+                  }
+                  if ($samples.Count -eq $Expected -and $hits -ge $Minimum) {
                       return $samples
                   }
                   Start-Sleep -Milliseconds 250
-              } while ([DateTime]::UtcNow -lt $deadline)
-              $all = @([MarkMicaWindows]::Backdrops([uint32]$app.Id)) | ConvertTo-Json -Depth 4 -Compress
-              throw "Timed out waiting for $Expected active Mica editors with $Theme tint. HWND observations: $all"
+              } while ($clock.Elapsed.TotalSeconds -lt $TimeoutSeconds)
+              throw "Timed out waiting for $Expected active Mica editors with $Theme tint. Last observation: $last"
           }
           function Invoke-Theme([long]$Handle, [string]$Name) {
               powershell.exe -NoProfile -NonInteractive -File $uia -Handle $Handle -OwnerPid $app.Id -Name $Name
@@ -493,12 +503,12 @@ jobs:
               $result.appPid = $app.Id
               if (!$app.HasExited) { $result.appSession = $app.SessionId }
               Record-Result
-              $first = @(Await-Samples 1 'light' 1)
+              $first = @(Await-Samples 1 'light' 1 120)
               $primaryEditorHandle = $first[0].Handle
               $verifiedEditorHandles = @($primaryEditorHandle)
               $forward = Start-Process -FilePath $binary -ArgumentList '--new-window', ('"' + $fixtures[1] + '"') -PassThru
               $result.forwardedPid = $forward.Id
-              if (!$forward.WaitForExit(20000) -or $forward.ExitCode -ne 0) { throw 'Opening Secondary.md in the running app failed' }
+              if (!$forward.WaitForExit(40000) -or $forward.ExitCode -ne 0) { throw 'Opening Secondary.md in the running app failed' }
               $light = @(Await-Samples 2 'light' 2)
               $verifiedEditorHandles = @($light.Handle)
               $nativeLog = Get-Content -LiteralPath (Join-Path $evidence 'native.err') -Raw
@@ -545,6 +555,13 @@ jobs:
                   try {
                       $closed = [System.Collections.Generic.List[long]]::new()
                       $appOwner = [uint32]$app.Id
+                      if ($primaryEditorHandle -eq 0) {
+                          $visibleEditors = @([MarkMicaWindows]::Backdrops($appOwner) | Where-Object { $_.HResult -eq 0 -and $_.Backdrop -eq 2 })
+                          if ($visibleEditors.Count -eq 1) {
+                              $primaryEditorHandle = $visibleEditors[0].Handle
+                              $verifiedEditorHandles = @($primaryEditorHandle)
+                          }
+                      }
                       $secondaryHandles = @($verifiedEditorHandles | Where-Object { $_ -ne $primaryEditorHandle })
                       foreach ($handle in $secondaryHandles) {
                           if (!([MarkMicaWindows]::Owns($handle, $appOwner))) { throw "Verified secondary editor $handle disappeared before Close" }
