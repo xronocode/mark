@@ -50,7 +50,7 @@
         <Command>node node_modules/vitest/vitest.mjs run tests/renderer/util/editor-tab-visibility.test.js tests/renderer/util/editor-tab-order.test.js --coverage.enabled --coverage.include=src/renderer/src/util/editorTabVisibility.js --coverage.include=src/renderer/src/util/editorTabOrder.js --coverage.thresholds.perFile --coverage.thresholds.statements=100 --coverage.thresholds.lines=100 --coverage.thresholds.functions=100 --coverage.thresholds.branches=100</Command>
       </MustPassCommand>
       <MustPassCommand>
-        <Command>node node_modules/vitest/vitest.mjs run tests/renderer/store/preferences-write-truth.test.js tests/renderer/store/editor-boot-phase.test.js tests/renderer/components/tabs-scroll.test.js tests/renderer/components/sideBar/openDocuments.test.js</Command>
+        <Command>node node_modules/vitest/vitest.mjs run tests/renderer/store/preferences-write-truth.test.js tests/renderer/store/editor-boot-phase.test.js tests/renderer/components/tabs-scroll.test.js tests/renderer/components/sideBar/openDocuments.test.js tests/renderer/prefComponents/tabs-appearance.test.js</Command>
       </MustPassCommand>
       <MustPassCommand>
         <Command>cargo test --manifest-path src-tauri/Cargo.toml m005_prefs</Command>
@@ -113,6 +113,7 @@
       <File>playwright.config.ts</File>
       <File>tests/renderer/util/editor-tab-visibility.test.js</File>
       <File>tests/renderer/util/editor-tab-order.test.js</File>
+      <File>tests/renderer/prefComponents/tabs-appearance.test.js</File>
       <File>.grace/graph/runtime.xml</File>
       <File>.grace/verification/runtime.xml</File>
       <Glob>src/renderer/src/components/editorWithTabs/*.vue</Glob>
@@ -146,7 +147,7 @@
           <Criterion>Exercise welcome, both stored choices, all open/restore routes and focused or auxiliary window routing. Preserve existing reading mode and sidebar behavior.</Criterion>
         </AcceptanceCriteria>
         <Verification>
-          <Command>node node_modules/vitest/vitest.mjs run tests/renderer/store/preferences-write-truth.test.js tests/renderer/store/editor-boot-phase.test.js tests/renderer/components/tabs-scroll.test.js tests/renderer/components/sideBar/openDocuments.test.js</Command>
+          <Command>node node_modules/vitest/vitest.mjs run tests/renderer/store/preferences-write-truth.test.js tests/renderer/store/editor-boot-phase.test.js tests/renderer/components/tabs-scroll.test.js tests/renderer/components/sideBar/openDocuments.test.js tests/renderer/prefComponents/tabs-appearance.test.js</Command>
           <Command>cargo test --manifest-path src-tauri/Cargo.toml m005_prefs</Command>
           <Command>npm run typecheck:ipc</Command>
         </Verification>
