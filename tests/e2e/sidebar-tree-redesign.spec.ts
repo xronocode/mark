@@ -638,7 +638,12 @@ test.describe('Recent and Pinned panes', () => {
     const header = page.locator('[data-editor-pin-target="header"]')
     const panel = page.locator('[data-editor-pin-target="panel"]')
     const announcement = page.locator('.pin-drop-announcement')
-    const invokeLog = () => page.evaluate(() => (window as any).__invokeLog as string[])
+    // Opening the fixtures can still be saving the editor session during the drag.
+    const pinAndHistoryCalls = () => page.evaluate(() =>
+      ((window as any).__invokeLog as string[]).filter((command) =>
+        command === 'mt_prefs_mutate_pin' || /^mt_recent_(add|remove|clear|insert)/.test(command)
+      )
+    )
     const hoverTabOver = async (source: Locator, target: Locator) => {
       const from = await source.boundingBox()
       const to = await target.boundingBox()
@@ -648,11 +653,11 @@ test.describe('Recent and Pinned panes', () => {
       await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 8 })
     }
 
-    const baseline = await invokeLog()
+    const baseline = await pinAndHistoryCalls()
     await hoverTabOver(first, header)
     await expect(header).toHaveClass(/pin-drop-over/)
     await expect(page.locator('.pin-drop-cue')).toBeVisible()
-    expect(await invokeLog()).toEqual(baseline)
+    expect(await pinAndHistoryCalls()).toEqual(baseline)
     await page.mouse.up()
     await expect.poll(() => prefs.pinnedFiles).toEqual([firstPath])
     await expect(announcement).not.toBeEmpty()
@@ -675,9 +680,8 @@ test.describe('Recent and Pinned panes', () => {
     await expect(announcement).not.toBeEmpty()
     await expect(panel.locator('.section-file-name')).toHaveText(['notes.md', 'guide.md'])
     expect(pinWriteCount()).toBe(2)
-    const newCalls = (await invokeLog()).slice(baseline.length)
-    expect(newCalls.filter((command) => command === 'mt_prefs_mutate_pin')).toHaveLength(3)
-    expect(newCalls.filter((command) => /^mt_recent_(add|remove|clear|insert)/.test(command))).toEqual([])
+    expect((await pinAndHistoryCalls()).slice(baseline.length))
+      .toEqual(['mt_prefs_mutate_pin', 'mt_prefs_mutate_pin', 'mt_prefs_mutate_pin'])
     await expect(page.locator('.gu-mirror, .pin-drop-cue')).toHaveCount(0)
     await expect(header).toHaveAttribute('aria-selected', 'true')
   })
