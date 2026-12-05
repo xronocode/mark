@@ -382,8 +382,11 @@ jobs:
           '@ | Set-Content -LiteralPath $uia -Encoding utf8
 
           function Theme-Invocations([string]$Theme) {
-              $text = Get-Content -LiteralPath (Join-Path $evidence 'native.err') -Raw
-              return [regex]::Matches([string]$text, ('BLOCK_MICA_APPLIED theme=' + $Theme + '\]')).Count
+              $log = Join-Path $evidence 'native.err'
+              if (!(Test-Path -LiteralPath $log)) { return 0 }
+              $text = Get-Content -LiteralPath $log -Raw
+              if ([string]::IsNullOrEmpty($text)) { return 0 }
+              return [regex]::Matches($text, ('BLOCK_MICA_APPLIED theme=' + $Theme + '\]')).Count
           }
           function Await-Samples([int]$Expected, [string]$Theme, [int]$Minimum, [int]$TimeoutSeconds = 60) {
               $clock = [Diagnostics.Stopwatch]::StartNew()
