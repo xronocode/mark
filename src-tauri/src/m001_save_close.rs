@@ -573,7 +573,7 @@ pub(crate) fn mt_cancel_window_close(
     request: String,
     editors: State<'_, EditorWindows>,
 ) -> bool {
-    editors.ready_target(window.label()).is_some_and(|target| editors.settle_window_close(&target, &request))
+    editors.ready_target(window.label()).is_some_and(|target| editors.cancel_window_close(&target, &request))
 }
 
 #[derive(Default)]

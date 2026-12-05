@@ -94,6 +94,9 @@ const RENAME_ECHO_WINDOW_MS = 2000
 // on disk. An owner-amended value replaces the constant without
 // changing the mechanism.
 const SESSION_COMMIT_TIMEOUT_MS = 2000
+// Window Close can relinquish the pending request only when native code
+// confirms cancellation. Keep this response budget aligned with ipcInvoke.
+const NATIVE_CLOSE_RESPONSE_TIMEOUT_MS = 10_000
 
 // C-EXTERNAL-RELOAD-OPERATION: one owner for reload admission, the 100ms
 // settle + disk read with liveness revalidation, and the replacement
@@ -733,12 +736,31 @@ export const useEditorStore = defineStore('editor', {
       // live binding through the one path — harmless when no active
       // binding exists.
       this._deactivateLiveDocument(this.liveDocument)
+      let responseTimer
       try {
-        return await (args ? invokeDocumentCommand(command, args) : invokeDocumentCommand(command))
+        const close = args ? invokeDocumentCommand(command, args) : invokeDocumentCommand(command)
+        if (command !== 'mt_close_window' || !args?.request) return await close
+
+        const completed = close.then(() => false)
+        const timedOut = await Promise.race([completed, new Promise(resolve => {
+          responseTimer = setTimeout(() => resolve(true), NATIVE_CLOSE_RESPONSE_TIMEOUT_MS)
+        })])
+        if (timedOut) {
+          // Native settles this token atomically. A refused or lost cancellation
+          // cannot release input while an already accepted close is still pending.
+          const cancellation = invokeDocumentCommand('mt_cancel_window_close', { request: args.request })
+            .catch(() => false)
+          if (await Promise.race([completed, cancellation]) === true) {
+            throw new Error('Native window close timed out and was cancelled')
+          }
+        }
+        return await close
       } catch (error) {
         this.documentWindowClosing = false
         savedLocks.forEach(({tab,locked})=>{tab.locked=locked})
         throw error
+      } finally {
+        clearTimeout(responseTimer)
       }
     },
 

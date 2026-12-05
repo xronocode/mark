@@ -57,7 +57,9 @@
 //   EditorWindows::await_ready - Wait for the exact editor to register its listeners.
 //   EditorWindows::adopted_owner - Resolve the current editor for a canonical open document.
 //   EditorWindows::begin_window_close - Issue one close request for a live editor lifetime.
-//   EditorWindows::settle_window_close - Consume the exact close acknowledgement or cancellation.
+//   EditorWindows::take_window_close - Consume only the matching pending close request.
+//   EditorWindows::settle_window_close - Accept only an unexpired close authorization.
+//   EditorWindows::cancel_window_close - Revoke a pending close without granting authority to destroy.
 //   EditorWindows::quit_participants - Capture every available native editor for app Quit.
 //   EditorWindows::freeze_quit_editor - Stop new mutations after one editor approves Quit.
 //   EditorWindows::commit_quit - Validate all frozen editors through the final profile update.
@@ -472,20 +474,23 @@ impl EditorWindows {
         Some(format!("{token:032x}"))
     }
 
-    pub(crate) fn settle_window_close(&self, target: &EditorTarget, token: &str) -> bool {
-        let Ok(token) = u128::from_str_radix(token, 16) else {
-            return false;
-        };
+    fn take_window_close(&self, target: &EditorTarget, token: &str) -> Option<EditorCloseRequest> {
+        let token = u128::from_str_radix(token, 16).ok()?;
         let mut state = self.lock();
-        let Some(editor) = state.windows.get_mut(target.label()).filter(|editor| editor.target == *target) else {
-            return false;
-        };
-        let Some(request) = editor.closing.as_ref().filter(|request| request.token == token) else {
-            return false;
-        };
-        let valid = request.expires > std::time::Instant::now();
-        editor.closing = None;
-        valid
+        let editor = state.windows.get_mut(target.label()).filter(|editor| editor.target == *target)?;
+        if editor.closing.as_ref()?.token != token {
+            return None;
+        }
+        editor.closing.take()
+    }
+
+    pub(crate) fn settle_window_close(&self, target: &EditorTarget, token: &str) -> bool {
+        self.take_window_close(target, token)
+            .is_some_and(|request| request.expires > std::time::Instant::now())
+    }
+
+    pub(crate) fn cancel_window_close(&self, target: &EditorTarget, token: &str) -> bool {
+        self.take_window_close(target, token).is_some()
     }
 
     pub(crate) fn adopted_owner(&self, path: &Path) -> Option<EditorTarget> {
@@ -1087,6 +1092,26 @@ mod close_quit {
         assert!(!windows.settle_window_close(&a, &late));
         assert!(!windows.settle_window_close(&replacement, &late));
         assert!(windows.settle_window_close(&replacement, &next_request));
+    }
+
+    #[test]
+    fn cancellation_revokes_an_expired_request_without_accepting_a_late_close() {
+        let windows = EditorWindows::default();
+        let origin = windows.register_primary().unwrap();
+        let peer = windows.reserve_editor(None).unwrap();
+        assert!(windows.mark_ready(&origin));
+        assert!(windows.mark_ready(&peer));
+        let request = windows.begin_window_close(&origin).unwrap();
+        windows.lock().windows.get_mut(origin.label()).unwrap()
+            .closing.as_mut().unwrap().expires = std::time::Instant::now();
+
+        assert!(!windows.cancel_window_close(&peer, &request));
+        assert!(windows.cancel_window_close(&origin, &request));
+        assert!(!windows.settle_window_close(&origin, &request));
+        let renewed = windows.begin_window_close(&origin).unwrap();
+        assert!(!windows.cancel_window_close(&origin, &request));
+        assert!(windows.settle_window_close(&origin, &renewed));
+        assert!(!windows.cancel_window_close(&origin, &renewed));
     }
 
     #[test]
