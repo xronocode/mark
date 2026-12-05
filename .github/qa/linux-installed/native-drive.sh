@@ -35,52 +35,29 @@ until_count 1
 test "${visible[0]}" = "$first"
 printf '%s
 ' "${visible[@]}" > "$tests/primary-survived-welcome-close.txt"
-xdotool windowactivate --sync "$first" mousemove --window "$first" 104 12 click 1
-sleep .35
-import -window root "$tests/view-menu-before-toggle.png"
-xdotool mousemove 281 135 click 1
-for _ in $(seq 1 60); do
-  grep -F 'id=view.toggle-tabbar checked=false' "$tests/mark.log" > "$tests/checkbox-hidden.txt" && break
-  sleep .2
-done
-test -s "$tests/checkbox-hidden.txt"
-import -window "$first" "$tests/tab-strip-hidden.png"
-xdotool mousemove --window "$first" 104 12 click 1
-sleep .35
-xdotool mousemove 281 135 click 1
-sleep .5
-grep 'id=view.toggle-tabbar checked=' "$tests/mark.log" | tail -1 | grep -F 'checked=true' > "$tests/checkbox-shown.txt"
-xdotool mousemove --window "$first" 50 75 click 3
-sleep .35
-import -window root "$tests/native-pin-context-menu.png"
-xdotool mousemove 244 139 click 1
-sleep .45
-xdotool mousemove --window "$first" 50 75 click 3
-sleep .35
-import -window root "$tests/native-unpin-context-menu.png"
-xdotool mousemove 244 139 click 1
-sleep .45
-xdotool mousemove --window "$first" 50 75 click 3
-sleep .35
-import -window root "$tests/context-menu-after-unpin.png"
-xdotool key Escape
-sleep .35
-# Calibrate the client geometry from this installed shell. Use the exact
-# visible submenu text to choose the row in the toolbar's native popup.
+# Capture the current X11 origin after closing Welcome. Openbox can place
+# the primary window at a different origin on each installed run.
+read -r origin_x origin_y < <(
+  xdotool getwindowgeometry --shell "$first" |
+  awk -F= '$1=="X"{x=$2} $1=="Y"{y=$2} END{if(x!="" && y!="") print x,y}'
+)
+printf '%s %s\n' "$origin_x" "$origin_y" > "$tests/menu-scan-origin.txt"
 find_menu_label() {
   local label=$1 receipt=$2
-  for _ in $(seq 1 12); do
+  for _ in $(seq 1 24); do
     import -window root "$tests/$receipt.png"
     tesseract "$tests/$receipt.png" stdout --psm 11 tsv >"$tests/$receipt.tsv" 2>"$tests/$receipt-ocr.log"
-    if python3 - "$tests/$receipt.tsv" "$label" <<'PY_MENU'
+    if python3 - "$tests/$receipt.tsv" "$label" "$origin_x" "$origin_y" <<'PY_MENU'
 import csv
 import sys
 
+origin_x, origin_y = map(int, sys.argv[3:])
 with open(sys.argv[1], encoding="utf-8", newline="") as stream:
     words = [
         row for row in csv.DictReader(stream, delimiter="\t")
         if row["level"] == "5" and row["text"] and float(row["conf"]) >= 30
-        and 120 <= int(row["left"]) <= 760 and 126 <= int(row["top"]) <= 430
+        and origin_x - 8 <= int(row["left"]) <= origin_x + 640
+        and origin_y + 5 <= int(row["top"]) <= origin_y + 345
     ]
 target = sys.argv[2].casefold().split()
 found = []
@@ -104,6 +81,40 @@ PY_MENU
   return 1
 }
 
+click_menu_label() {
+  local position x y
+  position=$(find_menu_label "$1" "$2")
+  read -r x y <<<"$position"
+  xdotool mousemove "$x" "$y" click 1
+}
+
+xdotool windowactivate --sync "$first" mousemove --window "$first" 104 12 click 1
+click_menu_label 'Toggle Tab Bar' view-menu-before-toggle
+for _ in $(seq 1 60); do
+  grep -F 'id=view.toggle-tabbar checked=false' "$tests/mark.log" > "$tests/checkbox-hidden.txt" && break
+  sleep .2
+done
+test -s "$tests/checkbox-hidden.txt"
+import -window "$first" "$tests/tab-strip-hidden.png"
+xdotool mousemove --window "$first" 104 12 click 1
+click_menu_label 'Toggle Tab Bar' view-menu-before-show
+for _ in $(seq 1 60); do
+  if grep -F 'id=view.toggle-tabbar checked=' "$tests/mark.log" | tail -1 |
+    grep -F 'checked=true' > "$tests/checkbox-shown.txt"
+  then break
+  fi
+  sleep .2
+done
+test -s "$tests/checkbox-shown.txt"
+xdotool mousemove --window "$first" 50 75 click 3
+click_menu_label 'Add to Pinned' native-pin-context-menu
+sleep .4
+xdotool mousemove --window "$first" 50 75 click 3
+click_menu_label 'Remove from Pinned' native-unpin-context-menu
+sleep .4
+xdotool mousemove --window "$first" 50 75 click 3
+find_menu_label 'Add to Pinned' context-menu-after-unpin > "$tests/unpin-result-position.txt"
+xdotool key Escape
 toolbar_view_toggle() {
   local phase=$1 view toggle
   xdotool windowactivate --sync "$first" mousemove --window "$first" 29 41 click 1
