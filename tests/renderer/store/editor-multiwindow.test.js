@@ -467,6 +467,59 @@ describe('App Quit preparation', () => {
 })
 
 describe('Native window close requests', () => {
+  it('restores the draft only after native cancellation of an unanswered close', async () => {
+    vi.useFakeTimers()
+    setActivePinia(setupTestPinia())
+    const editor = useEditorStore()
+    const request = { request: 'close-awaiting-native-response' }
+    editor.tabs = [{ id: 'a', markdown: '# keep this draft', isSaved: false, locked: false }]
+    let resolveClose
+    let confirmCancellation
+    vi.mocked(invoke)
+      .mockImplementationOnce(() => new Promise(resolve => { resolveClose = resolve }))
+      .mockImplementationOnce(() => new Promise(resolve => { confirmCancellation = resolve }))
+    const pending = editor._commitDocumentWindow('mt_close_window', request)
+    const outcome = expect(pending).rejects.toThrow('Native window close timed out and was cancelled')
+    try {
+      await vi.advanceTimersByTimeAsync(9_999)
+      expect(invoke).toHaveBeenCalledExactlyOnceWith('mt_close_window', request)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(invoke).toHaveBeenNthCalledWith(2, 'mt_cancel_window_close', request)
+      expect(editor.tabs[0].locked).toBe(true)
+      confirmCancellation(true)
+      await outcome
+      expect(editor.documentWindowClosing).toBe(false)
+      expect(editor.tabs[0]).toMatchObject({ markdown: '# keep this draft', isSaved: false, locked: false })
+    } finally {
+      resolveClose()
+      await pending.catch(() => {})
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps input protected if native close was already accepted', async () => {
+    vi.useFakeTimers()
+    setActivePinia(setupTestPinia())
+    const editor = useEditorStore()
+    const request = { request: 'close-already-accepted' }
+    editor.tabs = [{ id: 'a', markdown: '# approved close', isSaved: false, locked: false }]
+    let resolveClose
+    vi.mocked(invoke)
+      .mockImplementationOnce(() => new Promise(resolve => { resolveClose = resolve }))
+      .mockResolvedValueOnce(false)
+    const pending = editor._commitDocumentWindow('mt_close_window', request)
+    try {
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(invoke).toHaveBeenNthCalledWith(2, 'mt_cancel_window_close', request)
+      expect(editor.documentWindowClosing).toBe(true)
+      expect(editor.tabs[0].locked).toBe(true)
+    } finally {
+      resolveClose()
+      await pending
+      vi.useRealTimers()
+    }
+  })
+
   it('returns the matching request token when an approved close reaches native code', async () => {
     setActivePinia(setupTestPinia())
     const editor = useEditorStore()
