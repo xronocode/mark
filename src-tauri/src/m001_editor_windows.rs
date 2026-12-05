@@ -1717,6 +1717,44 @@ mod open_ownership {
     }
 
     #[test]
+    fn moving_a_closed_file_unblocks_the_destination_without_creating_an_owner() {
+        let editors = EditorWindows::default();
+        let first = editors.register_primary().unwrap();
+        let peer = editors.reserve_editor(None).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("closed.md");
+        let destination = directory.path().join("renamed.md");
+        let bytes = b"# Closed document\n";
+        std::fs::write(&source, bytes).unwrap();
+
+        let move_claim = editors.reserve_move(&first, &source, &destination).unwrap();
+        assert_eq!(editors.reserve_open(&peer, destination.clone()), Err("MT_DOCUMENT_PATH_BUSY"));
+        std::fs::rename(&source, &destination).unwrap();
+        move_claim.commit_move();
+
+        assert!(!source.exists());
+        assert_eq!(std::fs::read(&destination).unwrap(), bytes);
+        assert_eq!(editors.adopted_owner(&destination), None);
+        assert!(matches!(editors.reserve_open(&peer, destination), Ok(OpenAdmission::Deliver(_))));
+    }
+
+    #[test]
+    fn move_reservation_rejects_a_retired_editor_and_a_folders_own_descendant() {
+        let editors = EditorWindows::default();
+        let active = editors.register_primary().unwrap();
+        let retired = editors.reserve_editor(None).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("workspace");
+        let descendant = source.join("nested");
+        let destination = directory.path().join("renamed");
+
+        editors.remove(&retired);
+        assert!(matches!(editors.reserve_move(&retired, &source, &destination), Err("MT_EDITOR_UNAVAILABLE")));
+        assert!(matches!(editors.reserve_move(&active, &source, &descendant), Err("MT_DOCUMENT_INVALID_PATH")));
+        assert!(editors.reserve_move(&active, &source, &destination).is_ok());
+    }
+
+    #[test]
     fn a_path_mutation_excludes_competing_opens_and_refuses_ownership_of_children() {
         let editors = EditorWindows::default();
         let a = editors.register_primary().unwrap();
