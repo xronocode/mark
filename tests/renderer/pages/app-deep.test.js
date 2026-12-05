@@ -1,4 +1,5 @@
-import { shallowMount } from '@vue/test-utils'
+import { shallowMount, flushPromises } from '@vue/test-utils'
+import { listen } from '@tauri-apps/api/event'
 import { setupTestPinia } from '../pinia'
 import { createI18n } from 'vue-i18n'
 import { nextTick } from 'vue'
@@ -298,6 +299,51 @@ describe('App.vue page — deep coverage', () => {
 
       expect(wrapper.find('.editor-placeholder').exists()).toBe(false)
     })
+  })
+
+  it('applies authoritative tab visibility to the mounted editor layout', async () => {
+    const { usePreferencesStore } = await import('@/store/preferences')
+    const { useLayoutStore } = await import('@/store/layout')
+    const preferences = usePreferencesStore()
+    const layout = useLayoutStore()
+    mountComponent()
+    await flushPromises()
+
+    await preferences.SET_TAB_BAR_VISIBILITY(false)
+    await nextTick()
+    expect(layout.showTabBar).toBe(false)
+
+    await preferences.SET_TAB_BAR_VISIBILITY(true)
+    await nextTick()
+    expect(layout.showTabBar).toBe(true)
+  })
+
+  it.each([false, true])('does not refresh a retired editor when pin listener setup fails (unmounted: %s)', async (unmounted) => {
+    const { usePinnedStore } = await import('@/store/pinned')
+    const load = vi.spyOn(usePinnedStore(), 'LOAD_PINNED_FILES').mockResolvedValue()
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const failedListener = Promise.withResolvers()
+    const defaultListener = listen.getMockImplementation()
+    listen.mockImplementation((event, handler) => event === 'mt::pins::changed'
+      ? failedListener.promise
+      : defaultListener(event, handler))
+    try {
+      const wrapper = mountComponent()
+      expect(listen).toHaveBeenCalledWith('mt::pins::changed', expect.any(Function))
+      if (unmounted) {
+        wrapper.unmount()
+        _wrapper = null
+      }
+      failedListener.reject(new Error('Pins listener unavailable'))
+      await flushPromises()
+
+      expect(warning).toHaveBeenCalledWith('[app][pins][BLOCK_LISTENER_SETUP_FAILED]')
+      expect(load).toHaveBeenCalledTimes(unmounted ? 0 : 1)
+    } finally {
+      listen.mockImplementation(defaultListener)
+      warning.mockRestore()
+      load.mockRestore()
+    }
   })
 
   describe('ctrl+wheel font-size handler (C-15 Phase W QA)', () => {
