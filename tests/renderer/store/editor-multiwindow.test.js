@@ -390,6 +390,39 @@ describe('Native window close requests', () => {
 })
 
 describe('Native editor session recovery', () => {
+  it('stores the local session through the native snapshot transport', async () => {
+    const pinia = setupTestPinia()
+    setActivePinia(pinia)
+    const { useEditorStore } = await import('@/store/editor')
+    const { useProjectStore } = await import('@/store/project')
+    const { invoke } = await import('@tauri-apps/api/core')
+    const editor = useEditorStore()
+    const savedFormat = { encoding: 'utf8', isBom: false, lineEnding: 'lf', finalNewline: 3 }
+    const formatState = { encoding: { encoding: 'utf8', isBom: false }, lineEnding: 'lf', trimTrailingNewline: 3, savedFormat }
+    const first = { ...formatState, id: 'first', pathname: '/workspace/first.md', markdown: '# first', isSaved: true }
+    const second = {
+      ...formatState, trimTrailingNewline: 1, id: 'second', pathname: '/workspace/second.md',
+      markdown: '# live draft', isSaved: false
+    }
+    editor.tabs = [first, second]
+    editor.currentFile = editor.tabs[1]
+    useProjectStore().projectTrees = [{ pathname: '/workspace' }]
+    window.electron.commitEditorSession = vi.fn(async () => {})
+
+    await editor._saveSessionState()
+
+    expect(window.electron.commitEditorSession).toHaveBeenCalledExactlyOnceWith({
+      tabs: [first.pathname, second.pathname],
+      active: second.pathname,
+      folders: ['/workspace'],
+      formats: [
+        { pathname: first.pathname, dirty: false, format: savedFormat },
+        { pathname: second.pathname, dirty: true, format: { ...savedFormat, finalNewline: 1 } }
+      ]
+    })
+    expect(invoke).not.toHaveBeenCalledWith('mt_prefs_set_many', expect.anything())
+  })
+
   it('offers the native paths on a primary launch with automatic restore disabled', async () => {
     setActivePinia(setupTestPinia())
     const { useEditorStore } = await import('@/store/editor')
@@ -432,6 +465,134 @@ describe('Native editor session recovery', () => {
       await expect(editor.RESTORE_SESSION()).resolves.toEqual(restored)
       expect(invoke).toHaveBeenLastCalledWith('mt_restore_editor_profile')
       expect(editor.coldStartSession).toBeNull()
+    } finally {
+      warning.mockRestore()
+    }
+  })
+
+  it('leaves the Welcome offer unchanged when native restore has no surviving paths', async () => {
+    setActivePinia(setupTestPinia())
+    const { useEditorStore } = await import('@/store/editor')
+    const { usePreferencesStore } = await import('@/store/preferences')
+    const { invoke } = await import('@tauri-apps/api/core')
+    const editor = useEditorStore()
+    editor.nativeSessionRole = 'primary'
+    usePreferencesStore().restoreSessionOnLaunch = false
+    editor.START_SESSION_AUTOSAVE = vi.fn()
+    vi.mocked(invoke).mockRejectedValueOnce(new Error('native offer temporarily unavailable'))
+
+    await editor.BOOT_SESSION({ restore: true })
+
+    expect(invoke).toHaveBeenCalledWith('mt_editor_restore_offer')
+    expect(editor.START_SESSION_AUTOSAVE).toHaveBeenCalledOnce()
+    expect(editor.coldStartSession).toBeNull()
+
+    const offer = { tabs: ['/workspace/deleted.md'] }
+    const verdict = { tabs: 0, folders: 0, skipped: 1 }
+    editor.coldStartSession = offer
+    vi.mocked(invoke).mockResolvedValueOnce(verdict)
+    expect(await editor.RESTORE_SESSION()).toEqual(verdict)
+    expect(editor.coldStartSession).toEqual(offer)
+    expect(editor.tabs).toEqual([])
+  })
+})
+
+describe('Native tab ownership across repeated opens and close', () => {
+  it('adopts the Save As destination through the native transition before updating the tab', async () => {
+    setActivePinia(setupTestPinia())
+    const { useEditorStore } = await import('@/store/editor')
+    const { createDocumentState } = await import('@/store/help')
+    const { ipcDocumentSave } = await import('@/ipc/runtime/documentSave')
+    const { invoke } = await import('@tauri-apps/api/core')
+    const editor = useEditorStore()
+    const source = '/workspace/original.md'
+    const destination = '/workspace/copy.md'
+    editor.tabs = [createDocumentState({
+      pathname: source, filename: 'original.md', markdown: '# saved text',
+      encoding: { encoding: 'utf8', isBom: false }, lineEnding: 'lf', trimTrailingNewline: 3
+    }, 'owned')]
+    const tab = editor.tabs[0]
+    tab.nativeOpenTicket = 'original-ticket'
+    editor.currentFile = tab
+    const choose = vi.spyOn(ipcDocumentSave, 'chooseTarget')
+      .mockImplementation(async request => ({ ...request, pathname: destination }))
+    const write = vi.spyOn(ipcDocumentSave, 'writeSnapshot').mockImplementation(async request => ({
+      ...request, pathname: destination, filename: 'copy.md', openTicket: 'destination-ticket'
+    }))
+    const atTransition = []
+    vi.mocked(invoke).mockImplementation(async (command, args) => {
+      if (command !== 'mt_document_transition') return undefined
+      atTransition.push({ args, pathname: tab.pathname, ticket: tab.nativeOpenTicket })
+      return true
+    })
+    try {
+      expect(await editor.FILE_SAVE_AS()).toMatchObject({ status: 'completed' })
+
+      expect(write).toHaveBeenCalledWith(expect.objectContaining({
+        sourcePath: source, targetPath: destination, markdown: '# saved text', nativeOpenTicket: 'original-ticket'
+      }))
+      expect(atTransition).toEqual([{
+        args: { ticket: 'destination-ticket', action: 'commit' }, pathname: source, ticket: 'original-ticket'
+      }])
+      expect(editor.currentFile).toMatchObject({
+        id: 'owned', pathname: destination, nativeOpenTicket: 'destination-ticket', isSaved: true
+      })
+    } finally {
+      choose.mockRestore()
+      write.mockRestore()
+    }
+  })
+
+  it('updates an already owned tab ticket while leaving its draft and the active tab intact', async () => {
+    setActivePinia(setupTestPinia())
+    const { useEditorStore } = await import('@/store/editor')
+    const editor = useEditorStore()
+    const savedPath = '/workspace/buffer.md'
+    const current = { id: 'current', pathname: '/workspace/current.md', markdown: '# current', isSaved: true }
+    const owned = { id: 'owned', pathname: savedPath, markdown: '# live draft', isSaved: false, nativeOpenTicket: 'old-ticket' }
+    editor.tabs = [current, owned]
+    editor.currentFile = editor.tabs[0]
+    const update = vi.spyOn(editor, 'UPDATE_CURRENT_FILE')
+    const document = { pathname: savedPath, markdown: '# stored version' }
+
+    await editor.NEW_TAB_WITH_CONTENT({ markdownDocument: document, selected: false, nativeOpenTicket: 'refreshed-ticket' })
+
+    expect(update).not.toHaveBeenCalled()
+    expect(editor.currentFile).toMatchObject(current)
+    expect(editor.tabs).toEqual([current, { ...owned, nativeOpenTicket: 'refreshed-ticket' }])
+
+    await editor.NEW_TAB_WITH_CONTENT({ markdownDocument: document, selected: false })
+    expect(update).toHaveBeenCalledExactlyOnceWith(editor.tabs[1])
+    expect(editor.currentFile).toMatchObject({ id: 'owned', markdown: '# live draft', isSaved: false })
+    expect(editor.tabs).toHaveLength(2)
+  })
+
+  it('releases the ticket of a closed tab without reopening it when native release rejects', async () => {
+    setActivePinia(setupTestPinia())
+    const { useEditorStore } = await import('@/store/editor')
+    const { invoke } = await import('@tauri-apps/api/core')
+    const editor = useEditorStore()
+    const current = { id: 'current', pathname: '/workspace/current.md', markdown: '# keep active', isSaved: true }
+    const owned = { id: 'owned', pathname: '/workspace/buffer.md', markdown: '# closed', isSaved: true, nativeOpenTicket: 'owned-ticket' }
+    editor.tabs = [current, owned]
+    editor.currentFile = editor.tabs[0]
+    const interruption = new Error('native release interrupted')
+    vi.mocked(invoke).mockImplementation(async command => {
+      if (command === 'mt_document_transition') throw interruption
+      return undefined
+    })
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      editor.FORCE_CLOSE_TAB(owned, editor.displayedTabs, new Set([owned.id]), { recordHistory: false })
+
+      await vi.waitFor(() => expect(warning).toHaveBeenCalledWith(
+        '[editor][open-ownership][BLOCK_RELEASE_FAILED]', expect.objectContaining({
+          command: 'mt::document::transition', cause: interruption
+        })
+      ))
+      expect(invoke).toHaveBeenCalledWith('mt_document_transition', { ticket: 'owned-ticket', action: 'release' })
+      expect(editor.tabs).toEqual([current])
+      expect(editor.currentFile).toMatchObject(current)
     } finally {
       warning.mockRestore()
     }
@@ -609,5 +770,44 @@ describe('Workspace watcher lifetime during editor teardown', () => {
       stat.mockRestore()
       subscribe.mockRestore()
     }
+  })
+})
+
+describe('Standalone file watcher reconciliation', () => {
+  it('keeps the open file after an inaccessible stat and still handles a later confirmed removal', async () => {
+    setActivePinia(setupTestPinia())
+    window.path = path
+    const { useEditorStore } = await import('@/store/editor')
+    const { ipcFs, ipcWatch } = await import('@/ipc/runtime')
+    const editor = useEditorStore()
+    const pathname = path.resolve('/workspace', 'standalone.md')
+    const draft = { id: 'standalone', pathname, markdown: '# keep the open draft', isSaved: false }
+    editor.tabs = [draft]
+    const dispose = vi.fn()
+    const subscribe = vi.spyOn(ipcWatch, 'subscribe').mockResolvedValue(dispose)
+    const stat = vi.spyOn(ipcFs, 'stat')
+      .mockRejectedValueOnce({ code: 'MT_FS_PERMISSION' })
+      .mockRejectedValueOnce({ code: 'MT_FS_NOT_FOUND' })
+    const change = vi.spyOn(editor, 'APPLY_FILE_CHANGE').mockImplementation(() => {})
+    try {
+      editor._subscribeFileWatch(pathname)
+      const [folder, onEvent, options] = subscribe.mock.calls[0]
+      expect(folder).toBe(path.dirname(pathname))
+      expect(options).toMatchObject({ recursive: false })
+      await onEvent({ kind: 'remove', paths: [pathname] })
+      expect(stat).toHaveBeenCalledExactlyOnceWith(pathname)
+      expect(change).not.toHaveBeenCalled()
+      expect(editor.tabs).toEqual([draft])
+
+      await onEvent({ kind: 'remove', paths: [pathname] })
+      expect(change).toHaveBeenCalledExactlyOnceWith('unlink', { pathname })
+    } finally {
+      editor.tabs = []
+      editor._unsubscribeFileWatch(pathname)
+      change.mockRestore()
+      stat.mockRestore()
+      subscribe.mockRestore()
+    }
+    expect(dispose).toHaveBeenCalledOnce()
   })
 })
