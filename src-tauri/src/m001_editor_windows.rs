@@ -59,7 +59,7 @@
 //   EditorWindows::begin_window_close - Issue one close request for a live editor lifetime.
 //   EditorWindows::take_window_close - Consume only the matching pending close request.
 //   EditorWindows::settle_window_close - Accept only an unexpired close authorization.
-//   EditorWindows::cancel_window_close - Revoke a pending close without granting authority to destroy.
+//   EditorWindows::cancel_window_close - Revoke an exact pending close and acknowledge a retry for the same revoked token.
 //   EditorWindows::quit_participants - Capture every available native editor for app Quit.
 //   EditorWindows::freeze_quit_editor - Stop new mutations after one editor approves Quit.
 //   EditorWindows::commit_quit - Validate all frozen editors through the final profile update.
@@ -111,7 +111,19 @@ struct EditorRegistration {
     focus_order: u64,
     ready: tokio::sync::watch::Sender<bool>,
     closing: Option<EditorCloseRequest>,
+    cancelled_closes: HashMap<u128, std::time::Instant>,
 }
+
+impl EditorRegistration {
+    fn take_close(&mut self, token: u128) -> Option<EditorCloseRequest> {
+        if self.closing.as_ref()?.token != token {
+            return None;
+        }
+        self.closing.take()
+    }
+}
+
+const WINDOW_CLOSE_REQUEST_TTL: std::time::Duration = std::time::Duration::from_secs(120);
 
 struct EditorCloseRequest {
     token: u128,
@@ -313,6 +325,7 @@ impl EditorWindows {
                 focus_order: 0,
                 ready: tokio::sync::watch::channel(false).0,
                 closing: None,
+                cancelled_closes: HashMap::new(),
             },
         );
         Some(target)
@@ -469,7 +482,7 @@ impl EditorWindows {
         }
         let token = rand::random::<u128>();
         editor.closing = Some(EditorCloseRequest {
-            token, expires: now + std::time::Duration::from_secs(120),
+            token, expires: now + WINDOW_CLOSE_REQUEST_TTL,
         });
         Some(format!("{token:032x}"))
     }
@@ -478,10 +491,7 @@ impl EditorWindows {
         let token = u128::from_str_radix(token, 16).ok()?;
         let mut state = self.lock();
         let editor = state.windows.get_mut(target.label()).filter(|editor| editor.target == *target)?;
-        if editor.closing.as_ref()?.token != token {
-            return None;
-        }
-        editor.closing.take()
+        editor.take_close(token)
     }
 
     pub(crate) fn settle_window_close(&self, target: &EditorTarget, token: &str) -> bool {
@@ -490,7 +500,23 @@ impl EditorWindows {
     }
 
     pub(crate) fn cancel_window_close(&self, target: &EditorTarget, token: &str) -> bool {
-        self.take_window_close(target, token).is_some()
+        let Ok(token) = u128::from_str_radix(token, 16) else {
+            return false;
+        };
+        let mut state = self.lock();
+        let Some(editor) = state.windows.get_mut(target.label()).filter(|editor| editor.target == *target) else {
+            return false;
+        };
+        let now = std::time::Instant::now();
+        editor.cancelled_closes.retain(|_, expires| *expires > now);
+        if editor.cancelled_closes.contains_key(&token) {
+            return true;
+        }
+        if editor.take_close(token).is_none() {
+            return false;
+        }
+        editor.cancelled_closes.insert(token, now + WINDOW_CLOSE_REQUEST_TTL);
+        true
     }
 
     pub(crate) fn adopted_owner(&self, path: &Path) -> Option<EditorTarget> {
@@ -1109,9 +1135,30 @@ mod close_quit {
         assert!(windows.cancel_window_close(&origin, &request));
         assert!(!windows.settle_window_close(&origin, &request));
         let renewed = windows.begin_window_close(&origin).unwrap();
-        assert!(!windows.cancel_window_close(&origin, &request));
+        assert!(windows.cancel_window_close(&origin, &request));
         assert!(windows.settle_window_close(&origin, &renewed));
         assert!(!windows.cancel_window_close(&origin, &renewed));
+    }
+
+    #[test]
+    fn a_lost_cancel_reply_can_be_retried_after_a_newer_request_is_revoked() {
+        let windows = EditorWindows::default();
+        let origin = windows.register_primary().unwrap();
+        let peer = windows.reserve_editor(None).unwrap();
+        assert!(windows.mark_ready(&origin));
+        assert!(windows.mark_ready(&peer));
+        let first = windows.begin_window_close(&origin).unwrap();
+        assert!(windows.cancel_window_close(&origin, &first));
+        let second = windows.begin_window_close(&origin).unwrap();
+        assert!(windows.cancel_window_close(&origin, &second));
+        assert!(windows.cancel_window_close(&origin, &first));
+        assert!(!windows.cancel_window_close(&peer, &first));
+        assert!(!windows.settle_window_close(&origin, &first));
+        assert!(!windows.settle_window_close(&origin, &second));
+        windows.remove(&origin);
+        let replacement = windows.register_primary().unwrap();
+        assert!(windows.mark_ready(&replacement));
+        assert!(!windows.cancel_window_close(&replacement, &first));
     }
 
     #[test]

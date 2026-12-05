@@ -97,6 +97,7 @@ const SESSION_COMMIT_TIMEOUT_MS = 2000
 // Window Close can relinquish the pending request only when native code
 // confirms cancellation. Keep this response budget aligned with ipcInvoke.
 const NATIVE_CLOSE_RESPONSE_TIMEOUT_MS = 10_000
+const NATIVE_CLOSE_CANCEL_RETRY_MS = 2_000
 
 // C-EXTERNAL-RELOAD-OPERATION: one owner for reload admission, the 100ms
 // settle + disk read with liveness revalidation, and the replacement
@@ -737,6 +738,7 @@ export const useEditorStore = defineStore('editor', {
       // binding exists.
       this._deactivateLiveDocument(this.liveDocument)
       let responseTimer
+      let cancelRetryTimer
       try {
         const close = args ? invokeDocumentCommand(command, args) : invokeDocumentCommand(command)
         if (command !== 'mt_close_window' || !args?.request) return await close
@@ -748,8 +750,19 @@ export const useEditorStore = defineStore('editor', {
         if (timedOut) {
           // Native settles this token atomically. A refused or lost cancellation
           // cannot release input while an already accepted close is still pending.
-          const cancellation = invokeDocumentCommand('mt_cancel_window_close', { request: args.request })
-            .catch(() => false)
+          const cancellation = new Promise(resolve => {
+            const cancel = () => {
+              invokeDocumentCommand('mt_cancel_window_close', { request: args.request })
+                .then(cancelled => {
+                  clearTimeout(cancelRetryTimer)
+                  resolve(cancelled)
+                }, () => {})
+            }
+            // A retry may recover the confirmation of a cancellation that native
+            // has already applied even if the first response did not arrive.
+            cancelRetryTimer = setTimeout(cancel, NATIVE_CLOSE_CANCEL_RETRY_MS)
+            cancel()
+          })
           if (await Promise.race([completed, cancellation]) === true) {
             throw new Error('Native window close timed out and was cancelled')
           }
@@ -761,6 +774,7 @@ export const useEditorStore = defineStore('editor', {
         throw error
       } finally {
         clearTimeout(responseTimer)
+        clearTimeout(cancelRetryTimer)
       }
     },
 

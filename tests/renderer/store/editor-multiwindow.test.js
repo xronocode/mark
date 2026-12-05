@@ -497,6 +497,35 @@ describe('Native window close requests', () => {
     }
   })
 
+  it('retries cancellation when both original native responses are lost', async () => {
+    vi.useFakeTimers()
+    setActivePinia(setupTestPinia())
+    const editor = useEditorStore()
+    const request = { request: 'close-with-two-lost-replies' }
+    editor.tabs = [{ id: 'a', markdown: '# keep this draft', isSaved: false, locked: false }]
+    let resolveClose
+    vi.mocked(invoke)
+      .mockImplementationOnce(() => new Promise(resolve => { resolveClose = resolve }))
+      .mockImplementationOnce(() => new Promise(() => {}))
+      .mockResolvedValueOnce(true)
+    const pending = editor._commitDocumentWindow('mt_close_window', request)
+    const outcome = expect(pending).rejects.toThrow('Native window close timed out and was cancelled')
+    try {
+      await vi.advanceTimersByTimeAsync(11_999)
+      expect(invoke).toHaveBeenCalledTimes(2)
+      expect(editor.tabs[0].locked).toBe(true)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(invoke).toHaveBeenNthCalledWith(3, 'mt_cancel_window_close', request)
+      await outcome
+      expect(editor.documentWindowClosing).toBe(false)
+      expect(editor.tabs[0]).toMatchObject({ markdown: '# keep this draft', isSaved: false, locked: false })
+    } finally {
+      resolveClose()
+      await pending.catch(() => {})
+      vi.useRealTimers()
+    }
+  })
+
   it('keeps input protected if native close was already accepted', async () => {
     vi.useFakeTimers()
     setActivePinia(setupTestPinia())
