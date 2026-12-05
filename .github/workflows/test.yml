@@ -11,6 +11,7 @@
 # START_MODULE_MAP
 # END_MODULE_MAP
 # START_CHANGE_SUMMARY
+#   - 2026-12-05: isolate a Windows 11 runner graphics probe on a dedicated QA ref.
 #   - 2026-12-03: share acceptance source restoration with the manual QA workflow.
 #   - 2026-12-02 C-ACCEPTANCE-CI-PROVENANCE: resolve missing historical acceptance commits before renderer coverage.
 #   - 2026-12-01 FIX-025: run the webkit-cross-block-delete project in the WebKit group — native cross-block deletion (heading + list under a table, Cut over a keyboard selection) is engine-sensitive and WKWebView is the engine the macOS build ships.
@@ -87,8 +88,54 @@ permissions:
   pull-requests: read
 
 jobs:
+  windows-graphics-probe:
+    name: Windows 11 ARM graphics probe
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qa/mark-2.9.2-windows-11-graphics'
+    runs-on: windows-11-arm
+    timeout-minutes: 8
+    permissions: {}
+    steps:
+      - name: Measure the Windows graphics session
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-StrictMode -Version Latest
+
+          $os = Get-CimInstance Win32_OperatingSystem
+          $session = (Get-Process -Id $PID).SessionId
+          $desktop = @(Get-Process -Name explorer -ErrorAction SilentlyContinue | Where-Object SessionId -eq $session)
+          $video = @(Get-CimInstance Win32_VideoController | Select-Object Name, DriverVersion, Status)
+          $micaBuild = [int]$os.BuildNumber -ge 22000
+          $interactive = $session -ne 0 -and $desktop.Count -gt 0
+          $dwm = $false
+          $dwmStatus = $null
+          if ($micaBuild -and $interactive) {
+              Add-Type @'
+          using System.Runtime.InteropServices;
+          public static class MarkDwmProbe {
+              [DllImport("dwmapi.dll")]
+              public static extern int DwmIsCompositionEnabled(
+                  [MarshalAs(UnmanagedType.Bool)] out bool enabled);
+          }
+          '@
+              $dwmStatus = [MarkDwmProbe]::DwmIsCompositionEnabled([ref]$dwm)
+          }
+          [ordered]@{
+              os = $os.Caption
+              build = [int]$os.BuildNumber
+              architecture = $env:PROCESSOR_ARCHITECTURE
+              sessionId = $session
+              sameSessionExplorer = $desktop.Count
+              videoControllers = $video
+              minimumMicaBuild = 22000
+              dwmApiResult = $dwmStatus
+              dwmComposition = $dwm
+              canAttemptInstalledMica = $micaBuild -and $interactive -and $dwmStatus -eq 0 -and $dwm
+          } | ConvertTo-Json -Depth 4
+
   changes:
     name: change classification
+    if: github.ref != 'refs/heads/qa/mark-2.9.2-windows-11-graphics'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -403,7 +450,7 @@ jobs:
     name: status check
     needs: [changes, renderer-unit, backend-unit, renderer-e2e, quicklook-native]
     runs-on: ubuntu-latest
-    if: always()
+    if: ${{ always() && github.ref != 'refs/heads/qa/mark-2.9.2-windows-11-graphics' }}
     steps:
       - name: aggregate
         run: |
