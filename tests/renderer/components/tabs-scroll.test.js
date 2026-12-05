@@ -221,6 +221,15 @@ describe('tab strip overflow focus', () => {
     vi.useRealTimers()
   })
 
+  it('opens the document list from the visible overflow control and passes its focus anchor', async () => {
+    const toggle = wrapper.get('.open-documents-toggle')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+
+    await toggle.trigger('click')
+
+    expect(bus.emit).toHaveBeenCalledExactlyOnceWith('mt::toggle-open-documents', toggle.element)
+  })
+
   it.each([true, false])('coalesces an exact-fit resize and restores focus only if overflow held it (%s)', async (focusOverflow) => {
     const toggle = wrapper.get('.open-documents-toggle').element
     const focused = focusOverflow ? toggle : outside
@@ -265,6 +274,17 @@ describe('tab strip overflow focus', () => {
 
     expect(wrapper.find('.open-documents-toggle').exists()).toBe(false)
     expect(bus.emit).toHaveBeenCalledExactlyOnceWith('mt::open-documents-editor-fallback')
+  })
+
+  it('preserves outside focus set by the parent while unmounting the overflow control', async () => {
+    wrapper.get('.open-documents-toggle').element.focus()
+    const change = host.setProps({ visible: false })
+    await change
+    outside.focus()
+    await settleFrame()
+
+    expect(document.activeElement).toBe(outside)
+    expect(bus.emit).not.toHaveBeenCalledWith('mt::open-documents-editor-fallback')
   })
 
   it('hands off focus and cancels a queued measurement when the strip unmounts', async () => {
@@ -523,6 +543,25 @@ describe('tabs.vue — active tab auto-scroll (C-6)', () => {
     })
     await nextTick()
     expect(container.scrollLeft).toBe(0)
+  })
+
+  it('clears the selected tab when the last document in the editor closes', async () => {
+    const { wrapper, editorStore } = await seedAndMount()
+    try {
+      const active = editorStore.tabs[0]
+      editorStore.tabs = [active]
+      await nextTick()
+      expect(wrapper.get('[aria-current="true"]').attributes('data-id')).toBe(active.id)
+
+      editorStore.FORCE_CLOSE_TAB(active, undefined, undefined, { recordHistory: false })
+      await nextTick()
+
+      expect(wrapper.find('[aria-current="true"]').exists()).toBe(false)
+      expect(wrapper.findAll('li')).toHaveLength(0)
+      expect(wrapper.get('.new-file').exists()).toBe(true)
+    } finally {
+      wrapper.unmount()
+    }
   })
 
   it('replacing currentFile with a clone of the same id does not re-scroll', async () => {

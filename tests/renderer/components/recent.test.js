@@ -452,6 +452,37 @@ describe('recent/index.vue welcome screen (C-46)', () => {
     expect(times[0].text()).toBe('just now')
   })
 
+  it('keeps the latest Recent list when an older native refresh finishes last', async () => {
+    const wrapper = await hydrateWith({ files: ['/p/initial.md'] })
+    const [, refresh] = window.electron.ipcRenderer.on.mock.calls.find(([event]) => event === 'mt::recent::changed')
+    const olderRead = Promise.withResolvers()
+    __editorStoreMock.GET_RECENT_FILES
+      .mockReturnValueOnce(olderRead.promise)
+      .mockResolvedValueOnce(['/p/latest.md'])
+
+    const olderRefresh = refresh()
+    await refresh()
+    olderRead.resolve(['/p/obsolete.md'])
+    await olderRefresh
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.findAll('.row-name').map((node) => node.text())).toEqual(['latest.md'])
+  })
+
+  it('preserves the visible Recent list if a native refresh fails', async () => {
+    const wrapper = await hydrateWith({ files: ['/p/current.md'] })
+    const [, refresh] = window.electron.ipcRenderer.on.mock.calls.find(([event]) => event === 'mt::recent::changed')
+    const failure = new Error('history read refused')
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    __editorStoreMock.GET_RECENT_FILES.mockRejectedValueOnce(failure)
+
+    await refresh()
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.findAll('.row-name').map((node) => node.text())).toEqual(['current.md'])
+    expect(warning).toHaveBeenCalledWith(expect.stringContaining('BLOCK_RECENT_READ_FAILED'), failure)
+  })
+
   it('opens a recent file on row click (click and Enter)', async () => {
     const wrapper = await hydrateWith({ files: ['/Users/<fixture>/doc.md'] })
     await wrapper.find('.recent-item .row-button').trigger('click')
@@ -661,6 +692,25 @@ describe('recent/index.vue welcome screen (C-46)', () => {
     await wrapper.find('.recent-item').trigger('contextmenu', { clientX: 0, clientY: 0 })
     await flushPromises()
     expect(wrapper.find('.no-recent').exists()).toBe(true)
+  })
+
+  it('ignores Remove from list if the native menu returns after the row disappeared', async () => {
+    const wrapper = await hydrateWith({ files: ['/p/doc.md'] })
+    const [, refresh] = window.electron.ipcRenderer.on.mock.calls.find(([event]) => event === 'mt::recent::changed')
+    const popup = Promise.withResolvers()
+    window.electron.ipcRenderer.invoke.mockReturnValueOnce(popup.promise)
+
+    await wrapper.get('.recent-item').trigger('contextmenu', { clientX: 10, clientY: 10 })
+    __editorStoreMock.GET_RECENT_FILES.mockResolvedValue([])
+    await refresh()
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('.recent-item').exists()).toBe(false)
+
+    popup.resolve('removeFromList')
+    await flushPromises()
+
+    expect(__ipcRecentMock.removeWithReceipt).not.toHaveBeenCalled()
+    expect(wrapper.find('.undo-toast').exists()).toBe(false)
   })
 
   it('anchors a keyboard-opened context menu (clientX/Y = 0) at the row', async () => {
