@@ -1739,14 +1739,16 @@ pub(crate) fn dispatch_focused_editor_command<R: tauri::Runtime>(
     }
 }
 
+fn valid_native_command_label(label: &str) -> bool {
+    !label.trim().is_empty() && label.chars().count() <= 80 && !label.chars().any(char::is_control)
+}
+
 #[tauri::command]
 pub async fn mt_menu_set_open_documents_label(
     app: tauri::AppHandle,
     label: String,
 ) -> Result<(), String> {
-    if label.trim().is_empty() || label.chars().count() > 80
-        || label.chars().any(char::is_control)
-    {
+    if !valid_native_command_label(&label) {
         return Err("invalid Open documents menu label".into());
     }
     let menu = app.menu().ok_or("no app menu")?;
@@ -1759,7 +1761,7 @@ pub async fn mt_menu_set_open_documents_label(
 
 #[tauri::command]
 pub async fn mt_menu_set_new_window_label(app: tauri::AppHandle, label: String) -> Result<(), String> {
-    if label.trim().is_empty() || label.chars().count() > 80 || label.chars().any(char::is_control) {
+    if !valid_native_command_label(&label) {
         return Err("invalid New Window menu label".into());
     }
     let menu = app.menu().ok_or("no app menu")?;
@@ -2097,6 +2099,20 @@ pub async fn mt_menu_set_checked(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_command_label_checks_blank_controls_and_unicode_length() {
+        assert!(valid_native_command_label("New Window"));
+        assert!(valid_native_command_label("Открытые документы…"));
+        let limit = "文".repeat(80);
+        assert!(valid_native_command_label(&limit));
+        assert!(!valid_native_command_label(&(limit + "文")));
+
+        assert!(!valid_native_command_label(""));
+        assert!(!valid_native_command_label("    "));
+        assert!(!valid_native_command_label("Open\nDocuments"));
+        assert!(!valid_native_command_label("New\u{007f}Window"));
+    }
 
     fn ctx_item(id: &str, label: &str) -> ContextMenuItemSpec {
         ContextMenuItemSpec {
