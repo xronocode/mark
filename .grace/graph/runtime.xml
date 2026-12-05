@@ -6,6 +6,7 @@
       <LegacySources>docs/knowledge-graph.xml; docs/development-plan.xml</LegacySources>
     </ProjectMetadata>
     <M-001>
+      <SummaryDelta>C-EDITOR-MULTIWINDOW T-005: an AppKit Quit request enters the same guarded transaction as the application menu command before any editor is destroyed.</SummaryDelta>
       <SummaryDelta>C-EDITOR-MULTIWINDOW T-006: New Window creates a distinct native editor. Forwarded CLI batches reuse current document owners, allocate one window for the other inputs, and select the last acknowledged entry after the batch.</SummaryDelta>
       <SummaryDelta>C-EDITOR-MULTIWINDOW T-005: app Quit requires approval from each registered editor, freezes document mutations, and durably commits one full profile before app exit. A valid external open cancels reversible Quit and is delivered after cancellation. Separate Close retires only its own saved editor.</SummaryDelta>
       <SummaryDelta>C-EDITOR-MULTIWINDOW T-004: editor session snapshots use stable native window IDs and require advancing renderer revisions. Startup seeds the primary identity and focus order from the persisted envelope. A frozen native restore batch resolves saved identities and focuses one successful destination. Editor window close requests carry a single-use token tied to the native lifetime.</SummaryDelta>

@@ -19,6 +19,7 @@
       <Command>cargo test --manifest-path src-tauri/Cargo.toml --bin mark link_click_</Command>
       </Commands>
       <Scenarios>
+        <Scenario>C-EDITOR-MULTIWINDOW T-005: installed macOS verifies the system AppKit Quit path with two dirty editors. An active Close prevents Quit. Duplicate system requests share one prompt, Cancel keeps both drafts, and a subsequent Save and Discard writes only the selected document before exit.</Scenario>
         <Scenario>C-EDITOR-MULTIWINDOW T-005: native tests exercise duplicate Quit, mismatched and stale replies, cancellation after an earlier approval, deferred external input, frozen ownership and a single durable two-editor profile. A failed profile update retains the previous generation, and closing an editor retires its saved record and rejects a late autosave.</Scenario>
         <Scenario>C-EDITOR-MULTIWINDOW T-003: the native adoption watcher requires the addressed claim, resolves only after acknowledgement, and fails on refusal. The Chromium Recently Closed fixture covers deterministic batch order, final selection and retention of refused entries.</Scenario>
         <Scenario>C-EDITOR-MULTIWINDOW T-003: the Recently Closed stat check reads a structured native filesystem rejection preserved as the typed IPC error cause. The real-adapter regression distinguishes confirmed missing from an unverified denial without treating the denial message as an absence signal.</Scenario>
@@ -36,6 +37,7 @@
       <scenario-security-stabilization-001>C-SEC-AUDIT-FIXES: The registered compatibility link command is fenced before opener access; link_click_refuses_bare_command, link_click_refuses_prefixed_command, link_click_opens_document_sibling, link_click_refuses_escape_from_document_dir and link_click_http_unchanged exercise the real validation seam in m_v1_compat.rs.</scenario-security-stabilization-001>
       </Scenarios>
       <Markers>
+        <Marker>[m001][lifecycle][BLOCK_OS_QUIT_INTERCEPTED]</Marker>
         <Marker>[v1_compat][link][BLOCK_LINK_DOCUMENT_TAB]</Marker>
         <Marker>[TauriShell][main][BLOCK_BUILD_APP]</Marker>
         <Marker>[TauriShell][onWindowCreated][BLOCK_REGISTER_MENU]</Marker>
