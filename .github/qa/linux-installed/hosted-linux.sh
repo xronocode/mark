@@ -51,11 +51,15 @@ if dpkg-query -s "$package_name" >/dev/null 2>&1; then
   exit 1
 fi
 installed=1
+dpkg-deb --extract "$package" "$bundle_dir/embedded"
+embedded="$bundle_dir/embedded/usr/bin/mark"
+test -f "$embedded"
+test ! -L "$embedded"
+sha256sum "$embedded" >"$evidence/embedded-binary.sha256"
 sudo dpkg -i "$package"
 sudo unshare --net --fork -- runuser -u "$(id -un)" -- dbus-run-session -- \
   xvfb-run -a -s '-screen 0 1280x900x24' bash "$recipe/installed-display.sh" "$evidence" "$recipe/native-drive.sh"
-embedded=$(dpkg-deb --fsys-tarfile "$package" | tar --extract --to-stdout ./usr/bin/mark | sha256sum | cut -d' ' -f1)
-test "$(cut -d' ' -f1 "$evidence/binary.sha256")" = "$embedded"
+test "$(cut -d' ' -f1 "$evidence/binary.sha256")" = "$(cut -d' ' -f1 "$evidence/embedded-binary.sha256")"
 sha256sum --check "$evidence/package.sha256"
 llvm="$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | awk '/^host:/ {print $2}')/bin"
 "$llvm/llvm-profdata" merge -sparse "$evidence/"*.profraw -o "$evidence/native.profdata"
