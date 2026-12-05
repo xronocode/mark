@@ -315,3 +315,170 @@ describe('Native editor session recovery', () => {
     }
   })
 })
+
+describe('Workspace watcher lifetime during editor teardown', () => {
+  it.each([
+    ['create with a late success', 'create', true],
+    ['modify with a late success', 'modify', true],
+    ['modify with a late missing-file result', 'modify', false]
+  ])('ignores %s from a previously closed root', async (_, kind, resolves) => {
+    setActivePinia(setupTestPinia())
+    const { useEditorStore } = await import('@/store/editor')
+    const { useProjectStore } = await import('@/store/project')
+    const { ipcFs, ipcWatch } = await import('@/ipc/runtime')
+    const editor = useEditorStore()
+    const project = useProjectStore()
+    const root = '/workspace/owned-root'
+    const pathname = root + '/open.md'
+    const latePath = root + '/created-after-reopen.md'
+    editor.tabs = [{ id: 'local', pathname, markdown: '# local draft', isSaved: false }]
+    const listener = vi.spyOn(ipcWatch, 'subscribe').mockImplementation(async () => vi.fn())
+    let settleStat
+    const pendingStat = new Promise((resolve, reject) => {
+      settleStat = resolves ? () => resolve({ isFile: true }) : () => reject({ code: 'MT_FS_NOT_FOUND' })
+    })
+    const stat = vi.spyOn(ipcFs, 'stat').mockReturnValueOnce(pendingStat).mockResolvedValue({ isFile: true })
+    const applyFileChange = vi.spyOn(editor, 'APPLY_FILE_CHANGE').mockImplementation(() => {})
+    const treeEvent = vi.spyOn(project, '_processTreeEvent')
+    try {
+      project.ADD_PROJECT(root)
+      const oldListener = listener.mock.calls[0][1]
+      const arrived = oldListener({ kind, paths: [pathname] })
+      await project.CLOSE_PROJECT(root)
+      project.ADD_PROJECT(root)
+      const newListener = listener.mock.calls[1][1]
+      settleStat()
+      await arrived
+      await oldListener({ kind: 'create', paths: [latePath] })
+
+      expect(stat).toHaveBeenCalledExactlyOnceWith(pathname)
+      expect(treeEvent).not.toHaveBeenCalled()
+      expect(applyFileChange).not.toHaveBeenCalled()
+      expect(editor.tabs[0]).toMatchObject({ markdown: '# local draft', isSaved: false })
+
+      await newListener({ kind: 'create', paths: [latePath] })
+      expect(treeEvent).toHaveBeenCalledWith('add', expect.objectContaining({ pathname: latePath }))
+      expect(project.projectTrees.map(tree => tree.pathname)).toEqual([root])
+    } finally {
+      await project.CLOSE_PROJECT(root)
+      treeEvent.mockRestore()
+      applyFileChange.mockRestore()
+      stat.mockRestore()
+      listener.mockRestore()
+    }
+  })
+
+  it('keeps the workspace and its draft unchanged while the native editor is closing', async () => {
+    setActivePinia(setupTestPinia())
+    const { useEditorStore } = await import('@/store/editor')
+    const { useProjectStore } = await import('@/store/project')
+    const { ipcWatch } = await import('@/ipc/runtime')
+    const { invoke } = await import('@tauri-apps/api/core')
+    const editor = useEditorStore()
+    const project = useProjectStore()
+    const root = '/workspace/current-root'
+    const nextRoot = '/workspace/other-root'
+    const draft = { id: 'draft', pathname: root + '/local.md', markdown: '# own draft', isSaved: false }
+    editor.tabs = [draft]
+    const release = vi.fn()
+    const listener = vi.spyOn(ipcWatch, 'subscribe').mockResolvedValue(release)
+    try {
+      project.ADD_PROJECT(root)
+      await Promise.resolve()
+      editor.documentWindowClosing = true
+      await project.CLOSE_PROJECT(root)
+      await project.OPEN_RECENT_FOLDER(nextRoot)
+
+      expect(project.projectTrees.map(tree => tree.pathname)).toEqual([root])
+      expect(editor.tabs).toEqual([draft])
+      expect(release).not.toHaveBeenCalled()
+      expect(invoke).not.toHaveBeenCalledWith('mt_close_project_root', { pathname: root })
+      expect(invoke).not.toHaveBeenCalledWith('mt_walk_project', { path: nextRoot })
+
+      editor.documentWindowClosing = false
+      await project.CLOSE_PROJECT(root)
+      expect(release).toHaveBeenCalledOnce()
+      expect(invoke).toHaveBeenCalledWith('mt_close_project_root', { pathname: root })
+      expect(editor.tabs).toEqual([draft])
+    } finally {
+      editor.documentWindowClosing = false
+      await project.CLOSE_PROJECT(root)
+      listener.mockRestore()
+    }
+  })
+
+  it('keeps a replacement subscription when the retired subscription rejects late', async () => {
+    setActivePinia(setupTestPinia())
+    const { useProjectStore } = await import('@/store/project')
+    const { ipcFs, ipcWatch } = await import('@/ipc/runtime')
+    const project = useProjectStore()
+    const root = '/workspace/reopened-root'
+    const pathname = root + '/next.md'
+    const failure = new Error('retired subscription failed')
+    let rejectRetired
+    const pending = new Promise((_resolve, reject) => { rejectRetired = reject })
+    const release = vi.fn()
+    const subscribe = vi.spyOn(ipcWatch, 'subscribe').mockReturnValueOnce(pending).mockResolvedValueOnce(release)
+    const stat = vi.spyOn(ipcFs, 'stat').mockResolvedValueOnce({ isFile: true })
+    const treeEvent = vi.spyOn(project, '_processTreeEvent')
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      project.ADD_PROJECT(root)
+      await project.CLOSE_PROJECT(root)
+      project.ADD_PROJECT(root)
+      rejectRetired(failure)
+      await vi.waitFor(() => expect(log).toHaveBeenCalledWith(
+        `[ProjectStore][Watcher][SUBSCRIBE_FAILED] root=${root}`, failure
+      ))
+
+      const onCurrent = subscribe.mock.calls[1][1]
+      await onCurrent({ kind: 'create', paths: [pathname] })
+      expect(treeEvent).toHaveBeenCalledWith('add', expect.objectContaining({ pathname }))
+      expect(release).not.toHaveBeenCalled()
+      await project.CLOSE_PROJECT(root)
+      expect(release).toHaveBeenCalledOnce()
+    } finally {
+      await project.CLOSE_PROJECT(root)
+      log.mockRestore()
+      treeEvent.mockRestore()
+      stat.mockRestore()
+      subscribe.mockRestore()
+    }
+  })
+
+  it.each([
+    ['a temporarily inaccessible file', false, false],
+    ['a path that now names a directory', true, true]
+  ])('handles a remove event for %s without deleting the tree entry', async (_, pathIsDirectory, unlinkTab) => {
+    setActivePinia(setupTestPinia())
+    const { useEditorStore } = await import('@/store/editor')
+    const { useProjectStore } = await import('@/store/project')
+    const { ipcFs, ipcWatch } = await import('@/ipc/runtime')
+    const editor = useEditorStore()
+    const project = useProjectStore()
+    const root = '/workspace/reconcile-root'
+    const pathname = root + '/open.md'
+    editor.tabs = [{ id: 'local', pathname, markdown: '# keep this draft', isSaved: false }]
+    const subscribe = vi.spyOn(ipcWatch, 'subscribe').mockResolvedValue(vi.fn())
+    const stat = vi.spyOn(ipcFs, 'stat')
+    if (pathIsDirectory) stat.mockResolvedValueOnce({ isFile: false, isDirectory: true })
+    else stat.mockRejectedValueOnce({ code: 'MT_FS_PERMISSION' })
+    const fileChange = vi.spyOn(editor, 'APPLY_FILE_CHANGE').mockImplementation(() => {})
+    const treeEvent = vi.spyOn(project, '_processTreeEvent')
+    try {
+      project.ADD_PROJECT(root)
+      await subscribe.mock.calls[0][1]({ kind: 'remove', paths: [pathname] })
+
+      expect(treeEvent).not.toHaveBeenCalled()
+      if (unlinkTab) expect(fileChange).toHaveBeenCalledExactlyOnceWith('unlink', { pathname })
+      else expect(fileChange).not.toHaveBeenCalled()
+      expect(editor.tabs[0]).toMatchObject({ markdown: '# keep this draft', isSaved: false })
+    } finally {
+      await project.CLOSE_PROJECT(root)
+      treeEvent.mockRestore()
+      fileChange.mockRestore()
+      stat.mockRestore()
+      subscribe.mockRestore()
+    }
+  })
+})
