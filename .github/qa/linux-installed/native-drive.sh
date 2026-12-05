@@ -11,37 +11,6 @@ until_count() {
   done
   return 1
 }
-until_count 1
-xdotool getwindowgeometry "$first" > "$tests/primary-geometry.txt"
-grep -q 'Geometry: 1024x768' "$tests/primary-geometry.txt"
-xdotool windowactivate --sync "$first" key --clearmodifiers ctrl+shift+n
-until_count 2
-printf '%s\n' "${visible[@]}" > "$tests/keyboard-window-ids.txt"
-welcome=
-for win in "${visible[@]}"; do
-  if [[ $win != "$first" ]]; then welcome=$win; fi
-done
-test -n "$welcome"
-for _ in $(seq 1 80); do
-  grep -F 'BLOCK_EMIT add_blank_tab=true' "$tests/mark.log" > "$tests/welcome-renderer-ready.txt" && break
-  sleep .25
-done
-test -s "$tests/welcome-renderer-ready.txt"
-xdotool windowactivate --sync "$welcome"
-import -window "$welcome" "$tests/keyboard-welcome.png"
-# Target the native window manager request by XID so focus changes cannot retarget Close.
-wmctrl -i -c "$(printf '0x%x' "$welcome")"
-until_count 1
-test "${visible[0]}" = "$first"
-printf '%s
-' "${visible[@]}" > "$tests/primary-survived-welcome-close.txt"
-# Capture the current X11 origin after closing Welcome. Openbox can place
-# the primary window at a different origin on each installed run.
-read -r origin_x origin_y < <(
-  xdotool getwindowgeometry --shell "$first" |
-  awk -F= '$1=="X"{x=$2} $1=="Y"{y=$2} END{if(x!="" && y!="") print x,y}'
-)
-printf '%s %s\n' "$origin_x" "$origin_y" > "$tests/menu-scan-origin.txt"
 find_menu_label() {
   local label=$1 receipt=$2
   for _ in $(seq 1 24); do
@@ -152,6 +121,57 @@ PY_MENU
   return 1
 }
 
+capture_menu_tree() {
+  timeout 5 /usr/bin/python3 "$QA_DRIVER_DIR/capture-native-menu-tree.py" \
+    "$owner" "$tests/$1-accessibility.json" >"$tests/$1-accessibility.log" 2>&1 || true
+}
+read_menu_origin() {
+  read -r origin_x origin_y < <(
+    xdotool getwindowgeometry --shell "$first" |
+    awk -F= '$1=="X"{x=$2} $1=="Y"{y=$2} END{if(x!="" && y!="") print x,y}'
+  )
+  printf '%s %s\n' "$origin_x" "$origin_y" > "$tests/menu-scan-origin.txt"
+}
+capture_toolbar_inventory() {
+  local phase=$1 view x y
+  xdotool windowactivate --sync "$first" mousemove --window "$first" 29 41 click 1
+  view=$(find_menu_label View "toolbar-ab-$phase-root")
+  read -r x y <<<"$view"
+  capture_menu_tree "toolbar-ab-$phase-root"
+  xdotool mousemove "$x" "$y"
+  find_menu_label 'Toggle Tab Bar' "toolbar-ab-$phase-view" > "$tests/toolbar-ab-$phase-view-position.txt"
+  capture_menu_tree "toolbar-ab-$phase-view"
+  xdotool key Escape Escape
+  sleep .5
+}
+until_count 1
+xdotool getwindowgeometry "$first" > "$tests/primary-geometry.txt"
+grep -q 'Geometry: 1024x768' "$tests/primary-geometry.txt"
+read_menu_origin
+capture_toolbar_inventory before-peer
+xdotool windowactivate --sync "$first" key --clearmodifiers ctrl+shift+n
+until_count 2
+printf '%s\n' "${visible[@]}" > "$tests/keyboard-window-ids.txt"
+welcome=
+for win in "${visible[@]}"; do
+  if [[ $win != "$first" ]]; then welcome=$win; fi
+done
+test -n "$welcome"
+for _ in $(seq 1 80); do
+  grep -F 'BLOCK_EMIT add_blank_tab=true' "$tests/mark.log" > "$tests/welcome-renderer-ready.txt" && break
+  sleep .25
+done
+test -s "$tests/welcome-renderer-ready.txt"
+xdotool windowactivate --sync "$welcome"
+import -window "$welcome" "$tests/keyboard-welcome.png"
+# Target the native window manager request by XID so focus changes cannot retarget Close.
+wmctrl -i -c "$(printf '0x%x' "$welcome")"
+until_count 1
+test "${visible[0]}" = "$first"
+printf '%s
+' "${visible[@]}" > "$tests/primary-survived-welcome-close.txt"
+read_menu_origin
+capture_toolbar_inventory after-peer-close
 click_menu_label() {
   local position x y
   position=$(find_menu_label "$1" "$2")
@@ -187,10 +207,6 @@ xdotool mousemove --window "$first" 50 75 click 3
 find_menu_label 'Add to Pinned' context-menu-after-unpin > "$tests/unpin-result-position.txt"
 xdotool key Escape
 sleep .4
-capture_menu_tree() {
-  timeout 5 /usr/bin/python3 "$QA_DRIVER_DIR/capture-native-menu-tree.py" \
-    "$owner" "$tests/$1-accessibility.json" >"$tests/$1-accessibility.log" 2>&1 || true
-}
 toolbar_view_toggle() {
   local phase=$1 view toggle
   xdotool windowactivate --sync "$first" mousemove --window "$first" 29 41 click 1
@@ -220,6 +236,7 @@ toolbar_view_toggle() {
 }
 toolbar_view_toggle hide
 toolbar_view_toggle show
+/usr/bin/python3 "$QA_DRIVER_DIR/compare-native-popup-labels.py" "$tests"
 printf 'Toolbar native app menu selected View -> Toggle Tab Bar in both directions.\n' >"$tests/toolbar-app-menu-result.txt"
 xdotool windowactivate --sync "$first" key --clearmodifiers ctrl+q
 for _ in $(seq 1 20); do
