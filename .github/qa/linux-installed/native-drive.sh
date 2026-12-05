@@ -48,7 +48,7 @@ find_menu_label() {
     import -window root "$tests/$receipt.png"
     tesseract "$tests/$receipt.png" stdout --psm 11 tsv >"$tests/$receipt.tsv" 2>"$tests/$receipt-ocr.log"
     if python3 - "$tests/$receipt.tsv" "$label" "$origin_x" "$origin_y" \
-      "$tests/$receipt.png" "$tests/$receipt-cropped-label.txt" <<'PY_MENU'
+      "$tests/$receipt.png" "$tests/$receipt-cropped-label.txt" "$tests/$receipt-parent-row.txt" <<'PY_MENU'
 import csv
 from pathlib import Path
 import subprocess
@@ -75,6 +75,24 @@ for i in range(len(words) - len(target) + 1):
     first = part[0]
     found.append((int(first["left"]) + int(first["width"]) // 2,
                   int(first["top"]) + int(first["height"]) // 2))
+if not found and target == ['view']:
+    # The native parent row can be blank in a screenshot. Identify its
+    # position from the neighboring root rows; the next step must still
+    # read an exact View submenu command before making an input selection.
+    edits = [row for row in words if row['text'].casefold() == 'edit' and float(row['conf']) >= 70]
+    windows = [row for row in words if row['text'].casefold() == 'window' and float(row['conf']) >= 70]
+    supports = []
+    for edit in edits:
+        for window in windows:
+            x = int(edit['left'])
+            y = int(edit['top'])
+            gap = int(window['top']) - y
+            if abs(x - int(window['left'])) <= 4 and 44 <= gap <= 56:
+                supports.append((x+20, y+gap//2+6, x, y, int(window['left']), int(window['top'])))
+    if len(supports) == 1:
+        x, y, ex, ey, wx, wy = supports[0]
+        Path(sys.argv[7]).write_text(f'Edit {ex} {ey} -> View row {x} {y} -> Window {wx} {wy}\n')
+        found.append((x,y))
 if not found and target == ['toggle', 'tab', 'bar']:
     # The unchecked row can obscure the first word in a full-screen OCR scan.
     # Use the two high-confidence words to locate and reread the whole label.
@@ -143,6 +161,7 @@ sleep .4
 xdotool mousemove --window "$first" 50 75 click 3
 find_menu_label 'Add to Pinned' context-menu-after-unpin > "$tests/unpin-result-position.txt"
 xdotool key Escape
+sleep .4
 toolbar_view_toggle() {
   local phase=$1 view toggle
   xdotool windowactivate --sync "$first" mousemove --window "$first" 29 41 click 1
