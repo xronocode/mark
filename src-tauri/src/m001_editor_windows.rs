@@ -71,13 +71,14 @@
 //   EditorWindows::unfreeze_editor - Release one editor after a failed individual Close.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
-//   LAST_CHANGE: Add a lifecycle registry for C-EDITOR-MULTIWINDOW T-001.
+//   LAST_CHANGE: Allow a bounded slow bootstrap for x64 editors emulated on Windows ARM64.
 // END_CHANGE_SUMMARY
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use tauri::{
     AppHandle, Manager, WebviewWindow, WebviewWindowBuilder, WindowEvent,
@@ -186,6 +187,56 @@ impl EditorRegistration {
         }
         self.closing.take()
     }
+}
+
+const EDITOR_READY_TIMEOUT: Duration = Duration::from_secs(8);
+const EMULATED_EDITOR_READY_TIMEOUT: Duration = Duration::from_secs(150);
+
+fn editor_ready_timeout(emulated_x64: bool) -> Duration {
+    if emulated_x64 {
+        EMULATED_EDITOR_READY_TIMEOUT
+    } else {
+        EDITOR_READY_TIMEOUT
+    }
+}
+
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+fn is_windows_x64_on_arm64() -> bool {
+    use std::ffi::{c_char, c_void};
+
+    type Handle = *mut c_void;
+    type FunctionAddress = unsafe extern "system" fn() -> isize;
+    type IsWow64Process2 = unsafe extern "system" fn(Handle, *mut u16, *mut u16) -> i32;
+    const IMAGE_FILE_MACHINE_ARM64: u16 = 0xaa64;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetModuleHandleA(module: *const c_char) -> Handle;
+        fn GetProcAddress(module: Handle, name: *const c_char) -> Option<FunctionAddress>;
+        fn GetCurrentProcess() -> Handle;
+    }
+
+    // Resolve the optional API at runtime to retain support for older Windows.
+    // Kernel32 is already loaded, and both output slots are writable USHORTs.
+    unsafe {
+        let kernel32 = GetModuleHandleA(c"kernel32.dll".as_ptr());
+        if kernel32.is_null() {
+            return false;
+        }
+        let Some(address) = GetProcAddress(kernel32, c"IsWow64Process2".as_ptr()) else {
+            return false;
+        };
+        let query = std::mem::transmute::<FunctionAddress, IsWow64Process2>(address);
+        let mut process_machine = 0;
+        let mut native_machine = 0;
+        query(GetCurrentProcess(), &mut process_machine, &mut native_machine) != 0
+            && native_machine == IMAGE_FILE_MACHINE_ARM64
+    }
+}
+
+#[cfg(not(all(target_os = "windows", target_arch = "x86_64")))]
+fn is_windows_x64_on_arm64() -> bool {
+    false
 }
 
 const WINDOW_CLOSE_REQUEST_TTL: std::time::Duration = std::time::Duration::from_secs(120);
@@ -520,6 +571,12 @@ impl EditorWindows {
     }
 
     pub(crate) async fn await_ready(&self, editor: &EditorTarget) -> bool {
+        static EMULATED_X64: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let limit = editor_ready_timeout(*EMULATED_X64.get_or_init(is_windows_x64_on_arm64));
+        self.await_ready_with_limit(editor, limit).await
+    }
+
+    async fn await_ready_with_limit(&self, editor: &EditorTarget, limit: Duration) -> bool {
         let mut ready = {
             let state = self.lock();
             let Some(entry) = state.windows.get(editor.label()).filter(|entry| entry.target == *editor) else {
@@ -527,10 +584,20 @@ impl EditorWindows {
             };
             entry.ready.subscribe()
         };
-        let completed = tokio::time::timeout(
-            std::time::Duration::from_secs(8), ready.wait_for(|ready| *ready),
-        ).await.is_ok_and(|result| result.is_ok());
-        completed && self.ready_target(editor.label()).as_ref() == Some(editor)
+        if *ready.borrow() {
+            return self.ready_target(editor.label()).as_ref() == Some(editor);
+        }
+        let started = Instant::now();
+        let completed = tokio::time::timeout(limit, ready.wait_for(|ready| *ready))
+            .await
+            .is_ok_and(|result| result.is_ok())
+            && self.ready_target(editor.label()).as_ref() == Some(editor);
+        safe_eprintln!(
+            "[m001][lifecycle][BLOCK_EDITOR_READY_WAIT elapsed_ms={} limit_ms={} ready={completed}]",
+            started.elapsed().as_millis(),
+            limit.as_millis(),
+        );
+        completed
     }
 
     pub(crate) fn begin_window_close(&self, target: &EditorTarget) -> Option<String> {
@@ -1447,6 +1514,24 @@ mod registry {
         assert!(windows.ready_target(EXTRA).is_none());
         assert!(windows.target(EXTRA).is_none());
         assert_eq!(windows.target("main"), Some(main));
+    }
+
+    #[test]
+    fn readiness_budget_allows_emulated_x64_boot_without_changing_the_default() {
+        assert_eq!(editor_ready_timeout(false), Duration::from_secs(8));
+        assert_eq!(editor_ready_timeout(true), Duration::from_secs(150));
+    }
+
+    #[test]
+    fn readiness_can_time_out_without_authorizing_an_unready_window() {
+        tauri::async_runtime::block_on(async {
+            let windows = EditorWindows::default();
+            let editor = windows.reserve_editor(None).unwrap();
+            assert!(!windows.await_ready_with_limit(&editor, Duration::ZERO).await);
+            assert!(windows.ready_target(editor.label()).is_none());
+            assert!(windows.mark_ready(&editor));
+            assert!(windows.await_ready_with_limit(&editor, Duration::ZERO).await);
+        });
     }
 
     #[test]
