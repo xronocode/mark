@@ -227,6 +227,7 @@ describe('bootstrap-ipc / setupIpcListeners', () => {
     try {
       await setupIpcListeners()
       const activate = handlers.get('mt::activate-owned-document')!
+      activate({ payload: null })
       activate({ payload: { openTicket: 'owned-ticket' } })
       activate({ payload: { pathname: tab.pathname, openTicket: 'stale-ticket' } })
       expect(__editorStub.UPDATE_CURRENT_FILE).not.toHaveBeenCalled()
@@ -287,6 +288,7 @@ describe('bootstrap-ipc / setupIpcListeners', () => {
     try {
       await setupIpcListeners()
       const restore = handlers.get('mt::restore-editor-folders')!
+      await restore({ payload: null })
       await restore({ payload: { folders: [restored] } })
       await restore({ payload: { token: 'bad', folders: restored } })
       expect(__projectStub.OPEN_RECENT_FOLDER).not.toHaveBeenCalled()
@@ -724,6 +726,51 @@ describe('bootstrap-ipc / setupIpcListeners', () => {
         delete __editorStub.tabs
         invoke.mockReset()
       }
+    })
+
+    it('leaves a replacement tab alone when native commit declines after the opened tab closed', async () => {
+      const { setupIpcListeners, handlers } = await freshBootstrap()
+      const { invoke } = await import('@tauri-apps/api/core')
+      await setupIpcListeners()
+      const original = { id: 'opening', pathname: '/owned.md' }
+      const replacement = { id: 'reopened', pathname: original.pathname, markdown: '# keep this draft' }
+      __editorStub.tabs = [original]
+      __editorStub.NEW_TAB_WITH_CONTENT.mockResolvedValueOnce(original)
+      invoke.mockImplementation(async (command, args) => {
+        if (command !== 'mt_document_transition') return undefined
+        if (args?.action === 'begin') return true
+        __editorStub.tabs = [replacement]
+        return false
+      })
+      try {
+        await handlers.get('mt::open-new-tab')!({
+          payload: { pathname: original.pathname, openTicket: 'expired-ticket', markdown: '# loaded' }
+        })
+        expect(invoke).toHaveBeenCalledWith('mt_document_transition', {
+          ticket: 'expired-ticket', action: 'commit'
+        })
+        expect(__editorStub.FORCE_CLOSE_TAB).not.toHaveBeenCalled()
+        expect(__editorStub.tabs).toEqual([replacement])
+        expect(replacement.markdown).toBe('# keep this draft')
+      } finally {
+        delete __editorStub.tabs
+        invoke.mockReset()
+      }
+    })
+
+    it('propagates a legacy open failure without declining a nonexistent ticket', async () => {
+      const { setupIpcListeners, handlers } = await freshBootstrap()
+      const { invoke } = await import('@tauri-apps/api/core')
+      await setupIpcListeners()
+      const failure = new Error('editor declined the legacy document')
+      __editorStub.NEW_TAB_WITH_CONTENT.mockRejectedValueOnce(failure)
+
+      await expect(handlers.get('mt::open-new-tab')!({
+        payload: { pathname: '/legacy.md', markdown: '# legacy' }
+      })).rejects.toThrow(failure)
+
+      expect(invoke.mock.calls.some(([command]) => command === 'mt_document_transition')).toBe(false)
+      expect(__editorStub.FORCE_CLOSE_TAB).not.toHaveBeenCalled()
     })
 
     it('ignores an open ticket without a document payload', async () => {
