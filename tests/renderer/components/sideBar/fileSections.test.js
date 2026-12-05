@@ -356,6 +356,26 @@ describe('components/sideBar/fileSections.vue', () => {
     expect(invoke.mock.calls.filter(([command]) => command === 'mt_prefs_mutate_pin')).toHaveLength(0)
   })
 
+  it('marks only the Recent row whose open document has unsaved edits', async () => {
+    await mountSections()
+    const editor = useEditorStore()
+    editor.tabs = [
+      { id: 'draft', pathname: '/tmp/z-newest.md', isSaved: false },
+      { id: 'saved', pathname: '/tmp/y-second.md', isSaved: true }
+    ]
+    await wrapper.vm.$nextTick()
+
+    expect(row('/tmp/z-newest.md').get('.section-dirty').attributes('aria-hidden')).toBe('true')
+    expect(row('/tmp/z-newest.md').get('.section-open').attributes('aria-description')).toContain('Unsaved changes')
+    expect(row('/tmp/y-second.md').find('.section-dirty').exists()).toBe(false)
+
+    editor.tabs[0].isSaved = true
+    await wrapper.vm.$nextTick()
+
+    expect(row('/tmp/z-newest.md').find('.section-dirty').exists()).toBe(false)
+    expect(names()).toEqual(['z-newest.md', 'y-second.md'])
+  })
+
   it('groups by local day, retains MRU order and exposes duplicate paths and localized times', async () => {
     recentList = [
       dated('/tmp/missing-date.md'),
@@ -518,6 +538,23 @@ describe('components/sideBar/fileSections.vue', () => {
     await flushPromises()
     expect(row(path, 'pinned').get('.section-open').attributes('aria-disabled')).toBeUndefined()
     expect(usePinnedStore().isKnownMissing(path)).toBe(false)
+  })
+
+  it('keeps focus in Recent when another editor changes the hidden pinned list', async () => {
+    await mountSections()
+    const recent = row('/tmp/z-newest.md').get('.section-open').element
+    recent.focus()
+    pinnedList = ['/tmp/remote-pin.md']
+    await usePinnedStore().LOAD_PINNED_FILES()
+    await flushPromises()
+
+    expect(document.activeElement).toBe(recent)
+
+    await wrapper.setProps({ activePane: 'pinned' })
+    await flushPromises()
+
+    expect(names('pinned')).toEqual(['remote-pin.md'])
+    expect(invoke.mock.calls.filter(([command]) => command === 'mt_prefs_mutate_pin')).toHaveLength(0)
   })
 
   it('blocks opening a visible Recent row as soon as its removal arrives', async () => {
@@ -1364,6 +1401,21 @@ describe('components/sideBar/fileSections.vue', () => {
       intent: { kind: 'move', path: '/tmp/pin-a.md', destination: '/tmp/pin-gone.md', position: 'before' }
     })
     expect(names('pinned')).toEqual(['pin-b.md', 'pin-a.md', 'pin-gone.md'])
+  })
+
+  it('accepts the drop target of an owned pin drag even when dragover has no payload', async () => {
+    await mountSections('pinned')
+    const source = row('/tmp/pin-a.md', 'pinned')
+    const target = row('/tmp/pin-gone.md', 'pinned')
+    await source.trigger('dragstart')
+    const over = new Event('dragover', { bubbles: true, cancelable: true })
+    target.element.dispatchEvent(over)
+
+    expect(over.defaultPrevented).toBe(true)
+    await target.trigger('drop', { clientY: 1 })
+    await flushPromises()
+
+    expect(names('pinned')).toEqual(['pin-b.md', 'pin-gone.md', 'pin-a.md'])
   })
 
   it('does not reorder on an outside drop, dropping onto itself, or dragging an action button', async () => {
