@@ -251,6 +251,7 @@ jobs:
               return true
             })()`)
           } else {
+            await until(async () => (await discover()).length > 0, 'WebView2 did not expose a local editor inspection port')
             const primary = await until(() => readyEditor('Primary.md'), 'Primary editor did not enable Mica')
             await run(binary, ['--new-window', join(evidence, 'Secondary.md')], { timeout: 15000, windowsHide: true })
             const secondary = await until(() => readyEditor('Secondary.md'), 'Secondary editor did not enable Mica')
@@ -309,6 +310,7 @@ jobs:
               identity = $identity; status = 'failed'; cleanup = $false
               installer = $installer; binary = $binary
               build = (Get-CimInstance Win32_OperatingSystem).BuildNumber
+              profileWriteMode = 'on-exit'
           }
           function Record-Result {
               $result | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $evidence 'artifact.json') -Encoding utf8
@@ -330,7 +332,7 @@ jobs:
               $version = @(rustc -vV)
               if ($version -notcontains 'commit-hash: 8d1a76430406c877b35d0b627e7f796dcf0dfeca') { throw 'Coverage toolchain revision drifted' }
               $version | Set-Content -LiteralPath (Join-Path $evidence 'coverage-toolchain.txt')
-              $env:RUSTFLAGS = '-C instrument-coverage -Z coverage-options=branch -C llvm-args=-runtime-counter-relocation'
+              $env:RUSTFLAGS = '-C instrument-coverage -Z coverage-options=branch'
               $env:CARGO_PROFILE_RELEASE_STRIP = 'none'
               $env:LLVM_PROFILE_FILE = Join-Path $root 'build-%m-%p.profraw'
               $env:CARGO_TARGET_DIR = $target
@@ -369,8 +371,18 @@ jobs:
               New-Item -ItemType Directory -Path $preferencesPath -Force | Out-Null
               @{ language = 'en'; theme = 'paper'; followSystemTheme = $false; autoUpdate = $false; restoreSessionOnLaunch = $false } |
                   ConvertTo-Json | Set-Content -LiteralPath (Join-Path $preferencesPath 'preferences.json') -Encoding ascii
-              $env:LLVM_PROFILE_FILE = Join-Path $evidence 'mark-%p%c.profraw'
+              $env:LLVM_PROFILE_FILE = Join-Path $evidence 'mark-%m-%p.profraw'
               $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$port --remote-debugging-address=127.0.0.1"
+              $webViewRegistry = @(
+                  'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}',
+                  'HKCU:\Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+              )
+              $result.webViewRuntimeVersions = @($webViewRegistry | ForEach-Object {
+                  $version = Get-ItemPropertyValue -LiteralPath $_ -Name pv -ErrorAction SilentlyContinue
+                  if ($version) { $version }
+              })
+              $result.githubSession = (Get-Process -Id $PID).SessionId
+              $launchTime = Get-Date
               $start = @{
                   FilePath = $binary; ArgumentList = ('"' + $fixtures[0] + '"'); PassThru = $true
                   RedirectStandardOutput = Join-Path $evidence 'native.out'
@@ -378,9 +390,20 @@ jobs:
               }
               $app = Start-Process @start
               $result.appPid = $app.Id
+              if (!$app.HasExited) { $result.appSession = $app.SessionId }
               Record-Result
               node.exe $smoke measure $binary $evidence $port
-              if ($LASTEXITCODE -ne 0) { throw 'Installed renderer Mica assertions failed' }
+              if ($LASTEXITCODE -ne 0) {
+                  $app.Refresh()
+                  $result.appExitedBeforeCleanup = $app.HasExited
+                  if ($app.HasExited) { $result.appExitCode = $app.ExitCode }
+                  if (!$app.HasExited) { $result.appMainWindowHandle = $app.MainWindowHandle.ToInt64() }
+                  Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = $launchTime } -ErrorAction SilentlyContinue |
+                      Where-Object { $_.ProviderName -in @('Application Error', 'Windows Error Reporting') -and $_.Message -match 'mark[.]exe' } |
+                      Select-Object -First 8 Id, TimeCreated, ProviderName, Message |
+                      ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $evidence 'startup-application-events.json')
+                  throw 'Installed renderer Mica assertions failed'
+              }
 
               Add-Type @'
           using System;
