@@ -1253,6 +1253,31 @@ mod registry {
     }
 
     #[test]
+    fn readiness_wait_does_not_follow_a_recreated_window_with_the_same_label() {
+        tauri::async_runtime::block_on(async {
+            let windows = EditorWindows::default();
+            let retired = windows.register_primary_session(Some(17)).unwrap();
+            assert!(windows.reserve_editor(Some(17)).is_none());
+
+            let (ready, replacement) = tokio::join!(
+                biased;
+                windows.await_ready(&retired),
+                async {
+                    windows.remove(&retired);
+                    let replacement = windows.register_primary_session(Some(17)).unwrap();
+                    assert!(windows.mark_ready(&replacement));
+                    replacement
+                }
+            );
+
+            assert!(!ready);
+            assert!(!windows.await_ready(&retired).await);
+            assert!(windows.await_ready(&replacement).await);
+            assert_eq!(windows.target_for_session(17), Some(replacement));
+        });
+    }
+
+    #[test]
     fn a_reused_label_and_session_do_not_accept_stale_readiness_or_cleanup() {
         let windows = EditorWindows::default();
         let stale = windows.register(EXTRA, Some(17)).unwrap();
@@ -1574,6 +1599,73 @@ mod open_ownership {
             editors.reserve_open(&main, path),
             Ok(OpenAdmission::Deliver(_))
         ));
+    }
+
+    #[test]
+    fn delayed_save_as_approval_releases_the_destination_if_its_source_closed() {
+        let editors = EditorWindows::default();
+        let owner = editors.register_primary().unwrap();
+        let peer = editors.reserve_editor(None).unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let source = folder.path().join("source.md");
+        let destination = folder.path().join("saved-as.md");
+        let OpenAdmission::Deliver(source_ticket) = editors.reserve_open(&owner, source.clone()).unwrap() else {
+            panic!("expected the original document reservation");
+        };
+        assert!(editors.begin_adoption(&owner, &source_ticket.wire()));
+        assert!(editors.commit_adoption(&owner, &source_ticket.wire()));
+        assert_eq!(
+            editors.save_source_claim(&owner, Some(&source), Some(&source_ticket.wire())),
+            Ok(Some(source_ticket))
+        );
+        assert_eq!(
+            editors.save_source_claim(&owner, Some(&source), Some("malformed")),
+            Err("MT_DOCUMENT_INVALID_OWNER")
+        );
+        assert_eq!(
+            editors.save_source_claim(&peer, Some(&source), Some(&source_ticket.wire())),
+            Err("MT_DOCUMENT_INVALID_OWNER")
+        );
+
+        let save = editors.reserve_save_target(&owner, Some(&source), &destination).unwrap();
+        let next = save.prepare_saved_document(&owner, &destination, Some(source_ticket)).unwrap().unwrap();
+        drop(save);
+        assert_eq!(editors.reserve_open(&peer, destination.clone()), Ok(OpenAdmission::Pending(owner.clone())));
+        assert!(editors.release_document(&owner, &source_ticket.wire()));
+        assert!(!editors.commit_adoption(&owner, &next.wire()));
+        assert!(editors.adopted_owner(&destination).is_none());
+        assert!(matches!(editors.reserve_open(&peer, destination), Ok(OpenAdmission::Deliver(_))));
+    }
+
+    #[test]
+    fn quit_freeze_waits_for_open_and_write_then_keeps_the_owned_document_in_place() {
+        let editors = EditorWindows::default();
+        let owner = editors.register_primary().unwrap();
+        let peer = editors.reserve_editor(None).unwrap();
+        editors.mark_ready(&owner);
+        editors.mark_ready(&peer);
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("frozen.md");
+
+        let mutation = editors.reserve_mutation(&owner, &[&path]).unwrap();
+        assert!(!editors.freeze_quit_editor(&owner));
+        drop(mutation);
+        let OpenAdmission::Deliver(ticket) = editors.reserve_open(&owner, path.clone()).unwrap() else {
+            panic!("expected the document reservation");
+        };
+        assert!(editors.begin_adoption(&owner, &ticket.wire()));
+        assert!(!editors.freeze_quit_editor(&owner));
+        assert!(editors.commit_adoption(&owner, &ticket.wire()));
+
+        assert!(editors.freeze_quit_editor(&owner));
+        assert!(!editors.release_document(&owner, &ticket.wire()));
+        assert!(!editors.begin_save_picker(&owner, "draft", "quit-in-progress"));
+        assert_eq!(editors.reserve_open(&peer, path.clone()), Err("MT_EDITOR_QUIT_FROZEN"));
+        assert_eq!(editors.adopted_owner(&path), Some(owner.clone()));
+
+        editors.unfreeze_editor(&owner);
+        assert_eq!(editors.reserve_open(&peer, path), Ok(OpenAdmission::Focus(owner.clone())));
+        assert!(editors.begin_save_picker(&owner, "draft", "after-quit-cancelled"));
     }
 
     #[test]
