@@ -391,6 +391,9 @@ jobs:
           function Await-Samples([int]$Expected, [string]$Theme, [int]$Minimum, [int]$TimeoutSeconds = 60) {
               $clock = [Diagnostics.Stopwatch]::StartNew()
               $last = ''
+              $expectedDark = [int]($Theme -eq 'dark')
+              $stable = ''
+              $stableReads = 0
               do {
                   if ($app.HasExited) { throw "Installed editor exited early with $($app.ExitCode)" }
                   $all = @([MarkMicaWindows]::Backdrops([uint32]$app.Id))
@@ -403,8 +406,19 @@ jobs:
                       ConvertTo-Json -InputObject $state -Depth 4 -Compress | Add-Content -LiteralPath $observedReadiness -Encoding utf8
                       $last = $key
                   }
-                  if ($samples.Count -eq $Expected -and $hits -ge $Minimum) {
-                      return $samples
+                  $matching = @($samples | Where-Object { $_.DarkResult -eq 0 -and $_.Dark -eq $expectedDark })
+                  if ($samples.Count -eq $Expected -and $matching.Count -eq $Expected -and $hits -ge $Minimum) {
+                      $handles = @($samples.Handle | Sort-Object) -join ','
+                      if ($stable -eq $handles) {
+                          $stableReads += 1
+                      } else {
+                          $stable = $handles
+                          $stableReads = 1
+                      }
+                      if ($stableReads -ge 3) { return $samples }
+                  } else {
+                      $stable = ''
+                      $stableReads = 0
                   }
                   Start-Sleep -Milliseconds 250
               } while ($clock.Elapsed.TotalSeconds -lt $TimeoutSeconds)
@@ -577,10 +591,14 @@ jobs:
               $beforeDark = Theme-Invocations 'dark'
               Invoke-Theme $keep 'Theme: Light'
               $dark = @(Await-Samples 2 'dark' ($beforeDark + 2))
+              $result.confirmedDarkHandles = @($dark.Handle)
+              Record-Result
               Invoke-Theme $keep 'Theme: Dark'
               $beforeLight = Theme-Invocations 'light'
               Invoke-Theme $keep 'Theme: Auto'
               $restored = @(Await-Samples 2 'light' ($beforeLight + 2))
+              $result.confirmedRestoredLightHandles = @($restored.Handle)
+              Record-Result
               foreach ($step in @(@{ windows=$light; expected=0 }, @{ windows=$dark; expected=1 }, @{ windows=$restored; expected=0 })) {
                   if ((@($step.windows.Handle | Sort-Object) -join ',') -ne (@($light.Handle | Sort-Object) -join ',')) {
                       throw 'The native editor pair changed during theme switching'
