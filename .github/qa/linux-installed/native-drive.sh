@@ -65,6 +65,73 @@ sleep .35
 import -window root "$tests/context-menu-after-unpin.png"
 xdotool key Escape
 sleep .35
+# Calibrate the client geometry from this installed shell. Use the exact
+# visible submenu text to choose the row in the toolbar's native popup.
+find_menu_label() {
+  local label=$1 receipt=$2
+  for _ in $(seq 1 12); do
+    import -window root "$tests/$receipt.png"
+    tesseract "$tests/$receipt.png" stdout --psm 11 tsv >"$tests/$receipt.tsv" 2>"$tests/$receipt-ocr.log"
+    if python3 - "$tests/$receipt.tsv" "$label" <<'PY_MENU'
+import csv
+import sys
+
+with open(sys.argv[1], encoding="utf-8", newline="") as stream:
+    words = [
+        row for row in csv.DictReader(stream, delimiter="\t")
+        if row["level"] == "5" and row["text"] and float(row["conf"]) >= 30
+        and 120 <= int(row["left"]) <= 760 and 126 <= int(row["top"]) <= 430
+    ]
+target = sys.argv[2].casefold().split()
+found = []
+for i in range(len(words) - len(target) + 1):
+    part = words[i:i+len(target)]
+    if [row["text"].casefold() for row in part] != target:
+        continue
+    if max(int(row["top"]) for row in part) - min(int(row["top"]) for row in part) > 10:
+        continue
+    first = part[0]
+    found.append((int(first["left"]) + int(first["width"]) // 2,
+                  int(first["top"]) + int(first["height"]) // 2))
+if len(found) != 1:
+    raise SystemExit(1)
+print(*found[0])
+PY_MENU
+    then return 0
+    fi
+    sleep .15
+  done
+  return 1
+}
+
+toolbar_view_toggle() {
+  local phase=$1 view toggle
+  xdotool windowactivate --sync "$first" mousemove --window "$first" 29 41 click 1
+  view=$(find_menu_label View "toolbar-$phase-view")
+  local vx vy
+  read -r vx vy <<<"$view"
+  xdotool mousemove "$vx" "$vy"
+  toggle=$(find_menu_label 'Show Tab Bar' "toolbar-$phase-toggle")
+  local tx ty
+  read -r tx ty <<<"$toggle"
+  xdotool mousemove "$tx" "$ty" click 1
+  if [[ $phase == hide ]]; then
+    checked=false
+  else
+    checked=true
+  fi
+  for _ in $(seq 1 45); do
+    if grep -F 'id=view.toggle-tabbar checked=' "$tests/mark.log" | tail -1 |
+      grep -F "checked=$checked" >"$tests/toolbar-$phase-committed.txt"
+    then return 0
+    fi
+    sleep .2
+  done
+  return 1
+}
+toolbar_view_toggle hide
+toolbar_view_toggle show
+printf 'Toolbar native app menu selected View -> Show Tab Bar in both directions.\n' >"$tests/toolbar-app-menu-result.txt"
 xdotool windowactivate --sync "$first" key --clearmodifiers ctrl+q
 for _ in $(seq 1 20); do
   kill -0 "$owner" 2>/dev/null || exit 0
