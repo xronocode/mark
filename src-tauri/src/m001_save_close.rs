@@ -767,8 +767,19 @@ pub(crate) async fn run_application_quit(app: AppHandle) -> Result<bool, String>
     let sessions = app.state::<crate::m001_editor_sessions::EditorSessions>();
     let prefs = app.state::<crate::m005_prefs::PrefsState>();
     let Some((token, mut cancelled)) = quit.begin() else { return Ok(false); };
-    let participants = windows.quit_participants();
+    let booting_primary = windows.booting_primary_for_quit();
+    let mut participants = None;
     let result = async {
+        if let Some(target) = booting_primary {
+            let ready = tokio::select! {
+                _ = cancelled.wait_for(|value| *value) => return Ok(false),
+                ready = windows.await_ready(&target) => ready,
+            };
+            if !ready {
+                return Err("MT_EDITOR_QUIT_BUSY".into());
+            }
+        }
+        participants = windows.quit_participants();
         let editors = participants.as_deref().ok_or("MT_EDITOR_QUIT_BUSY")?;
         let mut snapshots = Vec::with_capacity(editors.len());
         for editor in editors {

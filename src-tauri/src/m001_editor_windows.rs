@@ -64,6 +64,7 @@
 //   EditorWindows::take_window_close - Consume only the matching pending close request.
 //   EditorWindows::settle_window_close - Accept only an unexpired close authorization.
 //   EditorWindows::cancel_window_close - Revoke an exact pending close and acknowledge a retry for the same revoked token.
+//   EditorWindows::booting_primary_for_quit - Capture the sole initial editor before listener readiness.
 //   EditorWindows::quit_participants - Capture every available native editor for app Quit.
 //   EditorWindows::freeze_quit_editor - Stop new mutations after one editor approves Quit.
 //   EditorWindows::commit_quit - Validate all frozen editors through the final profile update.
@@ -501,6 +502,16 @@ impl EditorWindows {
             .filter(|entry| (!require_ready || *entry.ready.borrow()) && excluded != Some(&entry.target))
             .max_by_key(|entry| (entry.focus_order, entry.target.label() == "main", entry.target.label()))
             .map(|entry| entry.target.clone())
+    }
+
+    pub(crate) fn booting_primary_for_quit(&self) -> Option<EditorTarget> {
+        let state = self.lock();
+        if state.windows.len() != 1 {
+            return None;
+        }
+        let primary = state.windows.get("main")?;
+        let ready = *primary.ready.borrow();
+        (!ready).then(|| primary.target.clone())
     }
 
     pub(crate) fn quit_participants(&self) -> Option<Vec<EditorTarget>> {
@@ -1291,6 +1302,29 @@ mod close_quit {
         let replacement = windows.register_primary().unwrap();
         assert!(windows.mark_ready(&replacement));
         assert!(!windows.cancel_window_close(&replacement, &first));
+    }
+
+    #[test]
+    fn startup_quit_waits_only_for_the_initial_editor_lifetime() {
+        let windows = EditorWindows::default();
+        assert_eq!(windows.booting_primary_for_quit(), None);
+        let initial = windows.register_primary().unwrap();
+        assert_eq!(windows.booting_primary_for_quit(), Some(initial.clone()));
+        assert!(windows.quit_participants().is_none());
+
+        windows.mark_ready(&initial);
+        assert_eq!(windows.booting_primary_for_quit(), None);
+        assert_eq!(windows.quit_participants(), Some(vec![initial.clone()]));
+
+        let opening = windows.reserve_editor(None).unwrap();
+        assert_eq!(windows.booting_primary_for_quit(), None);
+        assert!(windows.quit_participants().is_none());
+        windows.remove(&opening);
+
+        let close = windows.begin_window_close(&initial).unwrap();
+        assert_eq!(windows.booting_primary_for_quit(), None);
+        assert!(windows.quit_participants().is_none());
+        assert!(windows.settle_window_close(&initial, &close));
     }
 
     #[test]
