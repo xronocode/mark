@@ -1080,9 +1080,13 @@ mod close_quit {
         assert!(!windows.settle_window_close(&a, &request));
         let late = windows.begin_window_close(&a).unwrap();
         windows.remove(&a);
+        assert!(!windows.settle_window_close(&a, &late));
         let replacement = windows.register_primary().unwrap();
         windows.mark_ready(&replacement);
+        let next_request = windows.begin_window_close(&replacement).unwrap();
+        assert!(!windows.settle_window_close(&a, &late));
         assert!(!windows.settle_window_close(&replacement, &late));
+        assert!(windows.settle_window_close(&replacement, &next_request));
     }
 
     #[test]
@@ -1283,6 +1287,8 @@ mod registry {
         let failed = windows.register(EXTRA, Some(17)).unwrap();
         assert!(!*windows.lock().windows[EXTRA].ready.borrow());
         windows.remove(&failed);
+        assert!(!windows.mark_ready(&failed));
+        assert!(windows.ready_target(EXTRA).is_none());
         assert!(windows.target(EXTRA).is_none());
         assert_eq!(windows.target("main"), Some(main));
     }
@@ -1661,6 +1667,40 @@ mod open_ownership {
     }
 
     #[test]
+    fn an_adoption_acknowledgement_cannot_outlive_its_document_claim() {
+        tauri::async_runtime::block_on(async {
+            let editors = EditorWindows::default();
+            let first = editors.register_primary().unwrap();
+            let second = editors.reserve_editor(None).unwrap();
+            let folder = tempfile::tempdir().unwrap();
+            let path = folder.path().join("handoff.md");
+            let OpenAdmission::Deliver(retired) = editors.reserve_open(&first, path.clone()).unwrap() else {
+                panic!("expected the first reservation");
+            };
+            assert!(editors.begin_adoption(&first, &retired.wire()));
+
+            let (observed, replacement) = tokio::join!(
+                biased;
+                editors.await_document_adoption(&first, &path, retired),
+                async {
+                    assert!(editors.commit_adoption(&first, &retired.wire()));
+                    assert!(editors.release_document(&first, &retired.wire()));
+                    let OpenAdmission::Deliver(replacement) = editors.reserve_open(&second, path.clone()).unwrap() else {
+                        panic!("expected a ticket for the second editor");
+                    };
+                    assert!(editors.begin_adoption(&second, &replacement.wire()));
+                    assert!(editors.commit_adoption(&second, &replacement.wire()));
+                    replacement
+                },
+            );
+
+            assert!(!observed);
+            assert!(editors.await_document_adoption(&second, &path, replacement).await);
+            assert_eq!(editors.adopted_owner(&path), Some(second));
+        });
+    }
+
+    #[test]
     fn an_open_only_becomes_owned_after_matching_adoption() {
         let editors = EditorWindows::default();
         let a = editors.register_primary().unwrap();
@@ -1760,6 +1800,10 @@ mod open_ownership {
         };
 
         assert!(editors.begin_adoption(&owner, &ticket.wire()));
+        assert_eq!(
+            editors.save_source_claim(&owner, Some(&source), Some(&ticket.wire())),
+            Err("MT_DOCUMENT_INVALID_OWNER")
+        );
         let pending_write = editors.reserve_save_target(&owner, None, &destination).unwrap();
         assert_eq!(
             pending_write.prepare_saved_document(&owner, &destination, Some(ticket)),
@@ -1768,6 +1812,10 @@ mod open_ownership {
         assert_eq!(editors.document_ticket(&owner, &destination), None);
         drop(pending_write);
         assert!(editors.commit_adoption(&owner, &ticket.wire()));
+        assert_eq!(
+            editors.save_source_claim(&owner, Some(&source), Some(&ticket.wire())),
+            Ok(Some(ticket))
+        );
 
         let foreign_write = editors.reserve_save_target(&peer, None, &destination).unwrap();
         assert_eq!(
@@ -1898,6 +1946,14 @@ mod open_ownership {
         assert!(!editors.consume_save_target(&first, "shared-tab", "old-request", &first_path));
         assert!(editors.consume_save_target(&first, "shared-tab", "shared-request", &first_path));
         assert!(!editors.consume_save_target(&first, "shared-tab", "shared-request", &first_path));
+
+        assert!(editors.begin_save_picker(&first, "shared-tab", "retiring"));
+        assert!(editors.begin_save_picker(&second, "shared-tab", "retiring"));
+        editors.remove(&first);
+        assert!(!editors.begin_save_picker(&first, "shared-tab", "retiring"));
+        assert!(!editors.settle_save_picker(&first, "shared-tab", "retiring", Some(first_path)));
+        assert!(editors.settle_save_picker(&second, "shared-tab", "retiring", Some(second_path.clone())));
+        assert!(editors.consume_save_target(&second, "shared-tab", "retiring", &second_path));
     }
 
     #[test]
