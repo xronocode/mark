@@ -149,14 +149,17 @@ jobs:
     timeout-minutes: 10
     permissions: {}
     steps:
-      - name: Compare natural return and process exit with ARM64 coverage
+      - name: Compare ARM64 and x64 coverage on the same Windows 11 host
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           Set-StrictMode -Version Latest
+          $PSNativeCommandUseErrorActionPreference = $false
           $env:RUSTUP_TOOLCHAIN = 'nightly-2026-10-07-aarch64-pc-windows-msvc'
           rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --component llvm-tools-preview
           if ($LASTEXITCODE -ne 0) { throw 'Coverage toolchain install failed' }
+          rustup target add x86_64-pc-windows-msvc --toolchain $env:RUSTUP_TOOLCHAIN
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned x64 standard library installation failed' }
           $version = @(rustc -vV)
           if ($version -notcontains 'commit-hash: 8d1a76430406c877b35d0b627e7f796dcf0dfeca') { throw 'Pinned toolchain drifted' }
           $version
@@ -178,46 +181,52 @@ jobs:
           '@
           $report = [System.Collections.Generic.List[object]]::new()
           try {
-              foreach ($subsystem in @('console','windows')) {
-                  ('#![windows_subsystem="' + $subsystem + '"]' + [Environment]::NewLine + $nativeExitProbe) |
-                      Set-Content -LiteralPath $source -Encoding utf8
-                  $binary = Join-Path $root ("probe-$subsystem.exe")
-                  & rustc $source '-C' 'opt-level=2' '-C' 'instrument-coverage' '-Z' 'coverage-options=branch' '-o' $binary
-                  if ($LASTEXITCODE -ne 0) { throw "Probe compilation failed for $subsystem" }
-                  $empty = (& $coverageTool export $binary '-empty-profile') | ConvertFrom-Json
-                  if ($LASTEXITCODE -ne 0) { throw "Coverage mapping export failed for $subsystem" }
-                  $mapping = @($empty.data.files | Where-Object { $_.filename.EndsWith('profile_probe.rs') })
-                  if ($mapping.Count -ne 1 -or $mapping[0].summary.lines.count -lt 1) {
-                      throw "Compiled $subsystem probe did not contain coverage mappings"
-                  }
-                  $digest = (Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash.ToLowerInvariant()
-                  foreach ($mode in @('return','exit')) {
-                      foreach ($writing in @('on-exit','continuous')) {
-                          $run = Join-Path $root "$subsystem-$mode-$writing"
-                          New-Item -ItemType Directory -Path $run | Out-Null
-                          $filename = if ($writing -eq 'continuous') { 'probe-%p%c.profraw' } else { 'probe-%p.profraw' }
-                          $env:LLVM_PROFILE_FILE = Join-Path $run $filename
-                          $proc = Start-Process -FilePath $binary -ArgumentList $mode -PassThru -WorkingDirectory $run -RedirectStandardOutput (Join-Path $run 'stdout.txt') -RedirectStandardError (Join-Path $run 'stderr.txt')
-                          if (!$proc.WaitForExit(10000)) { throw "The owned probe $($proc.Id) remained running" }
-                          if ($proc.ExitCode -ne 0) { throw "Probe process $($proc.Id) failed with $($proc.ExitCode)" }
-                          $raw = @(Get-ChildItem -LiteralPath $run -Filter '*.profraw' -File)
-                          $mergeCode = $null
-                          $summary = $null
-                          if ($raw.Count -gt 0) {
-                              $index = Join-Path $run 'probe.profdata'
-                              & $profileTool merge -sparse @($raw.FullName) -o $index
-                              $mergeCode = $LASTEXITCODE
-                              if ($mergeCode -eq 0) { $summary = @(& $profileTool show --counts $index) }
+              foreach ($targetTriple in @('aarch64-pc-windows-msvc','x86_64-pc-windows-msvc')) {
+                  foreach ($subsystem in @('console','windows')) {
+                      ('#![windows_subsystem="' + $subsystem + '"]' + [Environment]::NewLine + $nativeExitProbe) |
+                          Set-Content -LiteralPath $source -Encoding utf8
+                      $binary = Join-Path $root ("probe-$targetTriple-$subsystem.exe")
+                      & rustc $source '--target' $targetTriple '-C' 'opt-level=2' '-C' 'instrument-coverage' '-Z' 'coverage-options=branch' '-o' $binary
+                      if ($LASTEXITCODE -ne 0) { throw "Probe compilation failed for $subsystem" }
+                      $mappingLog = Join-Path $root "$targetTriple-$subsystem-mapping.err"
+                      $mappingOutput = @(& $coverageTool export $binary '-empty-profile' 2> $mappingLog)
+                      $mappingExit = $LASTEXITCODE
+                      $lines = 0
+                      if ($mappingExit -eq 0) {
+                          $mapping = @(($mappingOutput | ConvertFrom-Json).data.files | Where-Object { $_.filename.EndsWith('profile_probe.rs') })
+                          if ($mapping.Count -eq 1) { $lines = $mapping[0].summary.lines.count }
+                      }
+                      $digest = (Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash.ToLowerInvariant()
+                      foreach ($mode in @('return','exit')) {
+                          foreach ($writing in @('on-exit','continuous')) {
+                              $run = Join-Path $root "$targetTriple-$subsystem-$mode-$writing"
+                              New-Item -ItemType Directory -Path $run | Out-Null
+                              $filename = if ($writing -eq 'continuous') { 'probe-%p%c.profraw' } else { 'probe-%p.profraw' }
+                              $env:LLVM_PROFILE_FILE = Join-Path $run $filename
+                              $proc = Start-Process -FilePath $binary -ArgumentList $mode -PassThru -WorkingDirectory $run -RedirectStandardOutput (Join-Path $run 'stdout.txt') -RedirectStandardError (Join-Path $run 'stderr.txt')
+                              if (!$proc.WaitForExit(10000)) { throw "The owned probe $($proc.Id) remained running" }
+                              if ($proc.ExitCode -ne 0) { throw "Probe process $($proc.Id) failed with $($proc.ExitCode)" }
+                              $raw = @(Get-ChildItem -LiteralPath $run -Filter '*.profraw' -File)
+                              $mergeCode = $null
+                              $summary = $null
+                              if ($raw.Count -gt 0) {
+                                  $index = Join-Path $run 'probe.profdata'
+                                  & $profileTool merge -sparse @($raw.FullName) -o $index
+                                  $mergeCode = $LASTEXITCODE
+                                  if ($mergeCode -eq 0) { $summary = @(& $profileTool show --counts $index) }
+                              }
+                              $entry = @{
+                                  target=$targetTriple; subsystem=$subsystem; termination=$mode; writeMode=$writing
+                                  binarySha256=$digest; pid=$proc.Id; normalExit=$proc.ExitCode
+                                  mappedLines=$lines; mappingExit=$mappingExit
+                                  mappingError=(Get-Content -LiteralPath $mappingLog -Raw)
+                                  profileSizes=@($raw | ForEach-Object Length)
+                                  mergeExit=$mergeCode; counters=$summary
+                                  stderr=(Get-Content -LiteralPath (Join-Path $run 'stderr.txt') -Raw)
+                              }
+                              $report.Add($entry)
+                              ConvertTo-Json -InputObject $entry -Depth 5 -Compress
                           }
-                          $entry = @{
-                              subsystem=$subsystem; termination=$mode; writeMode=$writing
-                              binarySha256=$digest; pid=$proc.Id; normalExit=$proc.ExitCode
-                              mappedLines=$mapping[0].summary.lines.count; profileSizes=@($raw | ForEach-Object Length)
-                              mergeExit=$mergeCode; counters=$summary
-                              stderr=(Get-Content -LiteralPath (Join-Path $run 'stderr.txt') -Raw)
-                          }
-                          $report.Add($entry)
-                          ConvertTo-Json -InputObject $entry -Depth 5 -Compress
                       }
                   }
               }
