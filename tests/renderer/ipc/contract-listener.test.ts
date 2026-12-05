@@ -6,7 +6,6 @@
  */
 
 import { listen } from '@tauri-apps/api/event'
-import { getCurrentWindow } from '@tauri-apps/api/window'
 
 // Mock vue's onUnmounted
 const onUnmountedMock = vi.fn()
@@ -38,21 +37,19 @@ describe('useIpcListener', () => {
     expect(listen).toHaveBeenCalledWith('test-ch-listen', expect.any(Function))
   })
 
-  it.each(['mt::search-event', 'mt::watch::event'])('routes %s through the current editor webview target', async (channel) => {
-    const label = 'editor-00000000000000000000000000000003'
-    vi.mocked(getCurrentWindow).mockReturnValueOnce({
-      ...getCurrentWindow(),
-      label
-    })
+  it.each(['mt::search-event', 'mt::watch::event'])('receives and disposes the local %s stream', async (channel) => {
     const handler = vi.fn()
     const dispose = await useIpcListener(channel, handler, { manual: true })
+    const detail = { searchId: 'same-search' }
+    const name = `mark:native:${channel}`
 
-    expect(listen).toHaveBeenCalledWith(channel, expect.any(Function), {
-      target: { kind: 'WebviewWindow', label }
-    })
-    capturedHandler!({ payload: { searchId: 'same-search' }, event: channel })
-    expect(handler).toHaveBeenCalledWith({ searchId: 'same-search' }, channel)
+    expect(listen).not.toHaveBeenCalled()
+    window.dispatchEvent(new CustomEvent(name, { detail }))
+    expect(handler).toHaveBeenCalledExactlyOnceWith(detail, channel)
+
     dispose()
+    window.dispatchEvent(new CustomEvent(name, { detail }))
+    expect(handler).toHaveBeenCalledTimes(1)
   })
 
   it('invokes handler with payload and event name', async () => {

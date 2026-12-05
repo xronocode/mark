@@ -261,27 +261,20 @@ describe('store/layout', () => {
       })
     })
 
-    it('targets the native View toggle at the current editor and retains the bus route if listening fails', async () => {
+    it('receives the private native View toggle and retains the bus route if listening fails', async () => {
       vi.stubGlobal('__TAURI_INTERNALS__', {})
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const addListener = vi.spyOn(window, 'addEventListener')
+      const eventName = 'mark:native:mt::toggle-tabbar-menu-invoked'
       try {
-        const { listen } = await import('@tauri-apps/api/event')
-        const { getCurrentWindow } = await import('@tauri-apps/api/window')
         const { useLayoutStore } = await import('@/store/layout')
-        const windowHandle = getCurrentWindow()
-        vi.mocked(getCurrentWindow).mockReturnValueOnce({ ...windowHandle, label: 'editor-2' } as typeof windowHandle)
-        const subscriptions = vi.mocked(listen)
-        subscriptions.mockClear()
         const layout = useLayoutStore()
         layout.LISTEN_FOR_LAYOUT()
-        expect(subscriptions).toHaveBeenCalledExactlyOnceWith('mt::toggle-tabbar-menu-invoked', expect.any(Function), {
-          target: { kind: 'WebviewWindow', label: 'editor-2' }
-        })
-        subscriptions.mock.calls[0][1]({ event: 'mt::toggle-tabbar-menu-invoked', id: 1, payload: undefined })
+        window.dispatchEvent(new CustomEvent(eventName, { detail: 'view.toggle-tabbar' }))
         await vi.waitFor(() => expect(layout.showTabBar).toBe(true))
 
         const refusal = new Error('native subscription refused')
-        subscriptions.mockRejectedValueOnce(refusal)
+        addListener.mockImplementationOnce(() => { throw refusal })
         layout.LISTEN_FOR_LAYOUT()
         await vi.waitFor(() => expect(warn).toHaveBeenCalledWith('[layout] tab visibility menu listener failed', refusal))
         const handler = busOnMock.mock.calls.at(-1)?.[1] as (name: string) => Promise<void>
@@ -289,6 +282,10 @@ describe('store/layout', () => {
         expect(layout.showTabBar).toBe(false)
         expect(window.electron.ipcRenderer.send).not.toHaveBeenCalled()
       } finally {
+        for (const [name, callback] of addListener.mock.calls) {
+          if (name === eventName) window.removeEventListener(name, callback)
+        }
+        addListener.mockRestore()
         warn.mockRestore()
         vi.unstubAllGlobals()
       }

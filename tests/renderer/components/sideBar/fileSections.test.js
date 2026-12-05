@@ -106,7 +106,11 @@ describe('components/sideBar/fileSections.vue', () => {
   }
 
   function emitNative(event, payload) {
-    listeners.get(event)?.({ event, payload })
+    if (event === 'mt::watch::event') {
+      window.dispatchEvent(new CustomEvent('mark:native:mt::watch::event', { detail: payload }))
+    } else {
+      listeners.get(event)?.({ event, payload })
+    }
   }
 
   beforeEach(() => {
@@ -1537,21 +1541,29 @@ describe('components/sideBar/fileSections.vue', () => {
   })
 
   it('releases both IPC listeners after repeated pane changes and disposal', async () => {
+    const addListener = vi.spyOn(window, 'addEventListener')
+    const removeListener = vi.spyOn(window, 'removeEventListener')
+    const watchName = 'mark:native:mt::watch::event'
     await mountSections()
     for (let i = 0; i < 20; i++) {
       await wrapper.setProps({ activePane: 'pinned' })
       await wrapper.setProps({ activePane: 'recent' })
     }
     expect(listen.mock.calls.filter(([event]) => event === 'mt::recent::changed')).toHaveLength(1)
-    expect(listen.mock.calls.filter(([event]) => event === 'mt::watch::event')).toHaveLength(1)
+    const watchRegistrations = addListener.mock.calls.filter(([event]) => event === watchName)
+    expect(watchRegistrations).toHaveLength(1)
     wrapper.unmount()
     wrapper = null
     await flushPromises()
-    expect(unlisten.mock.calls).toEqual([['mt::recent::changed'], ['mt::watch::event']])
+    expect(unlisten.mock.calls).toEqual([['mt::recent::changed']])
+    expect(removeListener.mock.calls.filter(([event]) => event === watchName)).toEqual(watchRegistrations)
+    addListener.mockRestore()
+    removeListener.mockRestore()
   })
 
   it('refreshes Recent on focus if the history listener could not register', async () => {
     listen.mockRejectedValueOnce(new Error('history event registration failed'))
+    const addListener = vi.spyOn(window, 'addEventListener')
     await mountSections()
     expect(names('recent')).toEqual(['z-newest.md', 'y-second.md'])
     expect(listeners.has('mt::recent::changed')).toBe(false)
@@ -1562,6 +1574,7 @@ describe('components/sideBar/fileSections.vue', () => {
     await flushPromises()
 
     expect(names('recent')).toEqual(['changed-while-inactive.md'])
-    expect(listeners.has('mt::watch::event')).toBe(true)
+    expect(addListener).toHaveBeenCalledWith('mark:native:mt::watch::event', expect.any(Function))
+    addListener.mockRestore()
   })
 })

@@ -3,6 +3,7 @@
 //   PURPOSE: M-001 owns native editor registration and lifetime validation.
 //   SCOPE: Map editor labels to a runtime lifetime and a stable session identity.
 //          Auxiliary windows and stale callbacks have no editor authority.
+//          Private events go directly to the WebView of the captured lifetime.
 //   DEPENDS: std synchronization, rand, tauri, tokio.
 //   LINKS: .grace/graph/runtime.xml M-001; V-M-001; C-EDITOR-MULTIWINDOW T-001.
 //   ROLE: RUNTIME
@@ -25,7 +26,10 @@
 //   EditorWindows::attention_target - Select the last focused live editor for app attention.
 //   EditorWindows::launch_target - Select the target for a native launch, including a booting editor.
 //   focus_editor_for_attention - Show and focus the selected editor for an app-wide shortcut.
-//   EditorTarget::emit_private - Emit only to the current, ready editor lifetime.
+//   EditorTarget::emit_private - Deliver directly to the current, ready editor WebView.
+//   EditorTarget::emit_to_registered - Deliver bootstrap notifications before readiness.
+//   editor_origin - Resolve the app origin available to native editor delivery.
+//   editor_event_script - Encode a private event for the addressed local app document.
 //   track_window - Release the registered lifetime on native destruction.
 //   apply_editor_chrome - Apply the shared platform editor title bar setup.
 //   create_editor_window - Build a reserved editor from the configured template.
@@ -76,7 +80,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 use tauri::{
-    AppHandle, Emitter, EventTarget, Manager, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+    AppHandle, Manager, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -90,19 +94,80 @@ impl EditorTarget {
         &self.label
     }
 
-    pub(crate) fn emit_private<R: tauri::Runtime, S: serde::Serialize + Clone>(
+    pub(crate) fn emit_private<R: tauri::Runtime, S: serde::Serialize>(
         &self,
         app: &AppHandle<R>,
         event: &str,
         payload: S,
     ) -> tauri::Result<bool> {
-        let windows = app.state::<EditorWindows>();
-        if windows.ready_target(self.label()).as_ref() != Some(self) {
+        self.deliver(app, event, payload, EditorWindows::ready_target)
+    }
+
+    pub(crate) fn emit_to_registered<R: tauri::Runtime, S: serde::Serialize>(
+        &self,
+        app: &AppHandle<R>,
+        event: &str,
+        payload: S,
+    ) -> tauri::Result<bool> {
+        self.deliver(app, event, payload, EditorWindows::target)
+    }
+
+    fn deliver<R: tauri::Runtime, S: serde::Serialize>(
+        &self,
+        app: &AppHandle<R>,
+        event: &str,
+        payload: S,
+        resolve: fn(&EditorWindows, &str) -> Option<EditorTarget>,
+    ) -> tauri::Result<bool> {
+        // Capture the native handle before checking its registration. A later
+        // replacement cannot redirect delivery through this captured handle.
+        let Some(window) = app.get_webview_window(self.label()) else {
+            return Ok(false);
+        };
+        if resolve(&app.state::<EditorWindows>(), self.label()).as_ref() != Some(self) {
             return Ok(false);
         }
-        app.emit_to(EventTarget::webview_window(self.label()), event, payload)?;
+        // Tauri's event bus also forwards addressed events to Any listeners.
+        window.eval(editor_event_script(&editor_origin(app.config()), event, payload)?)?;
         Ok(true)
     }
+}
+
+fn editor_origin(config: &tauri::Config) -> String {
+    if tauri::is_dev() {
+        if let Some(dev_url) = &config.build.dev_url {
+            return dev_url.origin().ascii_serialization();
+        }
+    }
+    #[cfg(any(windows, target_os = "android"))]
+    {
+        let https = config
+            .app
+            .windows
+            .iter()
+            .find(|window| window.label == "main")
+            .is_some_and(|window| window.use_https_scheme);
+        let scheme = if https { "https" } else { "http" };
+        format!("{scheme}://tauri.localhost")
+    }
+    #[cfg(not(any(windows, target_os = "android")))]
+    {
+        "tauri://localhost".to_owned()
+    }
+}
+
+fn editor_event_script<S: serde::Serialize>(
+    origin: &str,
+    event: &str,
+    payload: S,
+) -> serde_json::Result<String> {
+    let origin = serde_json::to_string(origin)?;
+    let event = serde_json::to_string(&format!("mark:native:{event}"))?;
+    let payload = serde_json::to_string(&serde_json::to_string(&payload)?)?;
+    Ok(format!(
+        "if (window.location.protocol + '//' + window.location.host === {origin}) {{ \
+         window.dispatchEvent(new CustomEvent({event}, {{ detail: JSON.parse({payload}) }})); }}"
+    ))
 }
 
 struct EditorRegistration {
@@ -1272,6 +1337,25 @@ mod close_quit {
 #[cfg(test)]
 mod registry {
     use super::*;
+
+    #[test]
+    fn private_event_preserves_json_payload_as_data() {
+        let detail = serde_json::json!({
+            "markdown": "quoted \"text\"\nC:\\Notes\u{2028}界",
+            "__proto__": { "title": "A document key" },
+            "empty": null
+        });
+        let script = editor_event_script("tauri://localhost", "mt::open-new-tab", &detail).unwrap();
+        let encoded = script
+            .strip_prefix(concat!(
+                "if (window.location.protocol + '//' + window.location.host === \"tauri://localhost\") { ",
+                "window.dispatchEvent(new CustomEvent(\"mark:native:mt::open-new-tab\", { detail: JSON.parse("
+            ))
+            .and_then(|body| body.strip_suffix(") })); }"))
+            .expect("dispatch uses a window-local event with a JSON data argument");
+        let json: String = serde_json::from_str(encoded).unwrap();
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&json).unwrap(), detail);
+    }
 
     const EXTRA: &str = "editor-00000000000000000000000000000002";
 

@@ -83,6 +83,7 @@
       <File>src/renderer/src/pages/preference.vue</File>
       <File>src/renderer/src/services/windowMenuAccelerators.js</File>
       <File>src/renderer/src/store/editor.js</File>
+      <File>src/renderer/src/store/layout.js</File>
       <File>src/renderer/src/store/project.js</File>
       <File>src/renderer/src/store/preferences.js</File>
       <File>src/renderer/src/store/pinned.js</File>
@@ -106,6 +107,9 @@
       <File>src/renderer/__tests__/bootstrap-ipc.test.js</File>
       <File>src/renderer/__tests__/pending_opens_invariants.test.js</File>
       <File>tests/renderer/commands/menu-consistency.test.js</File>
+      <File>tests/renderer/menu-bridge.test.js</File>
+      <File>tests/renderer/store/layout.test.ts</File>
+      <File>tests/renderer/components/sideBar/fileSections.test.js</File>
       <Glob>tests/renderer/ipc/contract-*.test.ts</Glob>
       <File>tests/e2e/fixtures/tauri-shim.ts</File>
       <File>tests/e2e/editor-multiwindow.spec.ts</File>

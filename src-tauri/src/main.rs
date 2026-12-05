@@ -789,11 +789,18 @@ fn main() {
             }
             let bookmark_warning_handle = handle.clone();
             m047_bookmarks::install_warning_notifier(move || {
-                use tauri::Emitter;
-                if bookmark_warning_handle
-                    .emit_to("main", "mt::bookmark-persistence-warning", ())
-                    .is_err()
-                {
+                let editors = bookmark_warning_handle.state::<m001_editor_windows::EditorWindows>();
+                let delivered = editors.target("main").is_some_and(|editor| {
+                    matches!(
+                        editor.emit_to_registered(
+                            &bookmark_warning_handle,
+                            "mt::bookmark-persistence-warning",
+                            (),
+                        ),
+                        Ok(true)
+                    )
+                });
+                if !delivered {
                     safe_eprintln!("[SecurityBookmarks][warning][BLOCK_BOOKMARK_WARNING_PENDING]");
                 }
             });

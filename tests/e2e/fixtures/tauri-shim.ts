@@ -225,6 +225,34 @@ export async function installTauriShim(page: Page, label = 'main'): Promise<void
     ;(window as any).__shimCallbacks = new Map()
     let __callbackId = 0
 
+    // Include WebView-local listeners in the readiness probes used by the specs.
+    const localPrefix = 'mark:native:'
+    const localListeners = new Map<string, Map<EventListenerOrEventListenerObject, symbol>>()
+    const addListener = window.addEventListener.bind(window)
+    const removeListener = window.removeEventListener.bind(window)
+    window.addEventListener = (type, listener, options) => {
+      addListener(type, listener, options)
+      if (!type.startsWith(localPrefix) || !listener) return
+      const event = type.slice(localPrefix.length)
+      let listeners = localListeners.get(event)
+      if (!listeners) {
+        listeners = new Map()
+        localListeners.set(event, listeners)
+      }
+      if (listeners.has(listener)) return
+      const id = Symbol(event)
+      listeners.set(listener, id)
+      ;(window as any).__shimListeners.set(id, { event, local: true })
+    }
+    window.removeEventListener = (type, listener, options) => {
+      removeListener(type, listener, options)
+      if (!type.startsWith(localPrefix) || !listener) return
+      const listeners = localListeners.get(type.slice(localPrefix.length))
+      const id = listeners?.get(listener)
+      if (id !== undefined) (window as any).__shimListeners.delete(id)
+      listeners?.delete(listener)
+    }
+
     // @tauri-apps/api/event.js#_unlisten reads this object before the
     // already-mocked plugin:event|unlisten invoke. Real Tauri 2.6+ injects
     // it on the host; the harness must too, or any listener teardown
@@ -321,6 +349,12 @@ export async function installTauriShim(page: Page, label = 'main'): Promise<void
     // Helper exposed for tests: emit a fake Tauri event to all
     // matching listeners. Returns the number of listeners notified.
     ;(window as any).__emitFakeEvent = (event: string, payload: unknown, targetLabel?: string) => {
+      const receivers = localListeners.get(event)
+      if (receivers) {
+        if (targetLabel !== undefined && targetLabel !== label) return 0
+        window.dispatchEvent(new CustomEvent(localPrefix + event, { detail: payload }))
+        return receivers.size
+      }
       let n = 0
       for (const meta of (window as any).__shimListeners.values()) {
         if (meta.event !== event) continue

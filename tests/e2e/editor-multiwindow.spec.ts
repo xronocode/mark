@@ -70,7 +70,11 @@ test('addressed View toggle reaches the other editor through committed preferenc
   await expect(page.locator('.editor-tabs')).toBeVisible()
   await expect(second.locator('.editor-tabs')).toBeVisible()
 
-  await emit(page, 'mt::toggle-tabbar-menu-invoked', 'view.toggle-tabbar')
+  await page.evaluate(() => {
+    window.dispatchEvent(new CustomEvent('mark:native:mt::toggle-tabbar-menu-invoked', {
+      detail: 'view.toggle-tabbar'
+    }))
+  })
   await expect(page.locator('.editor-tabs')).toBeHidden()
   await expect(second.locator('.editor-tabs')).toBeVisible()
   // The stored value is authoritative even when the event carries an older value.

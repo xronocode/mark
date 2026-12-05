@@ -197,16 +197,14 @@ pub async fn mt_request_keybindings(
         "[v1_compat][bootstrap_editor][BLOCK_EMIT add_blank_tab={add_blank_tab} had_initial_opens={had_opens} side_bar={side_bar_visibility} side_bar_pref={side_bar_visibility_pref} side_bar_overridden={had_opens} tab_bar={tab_bar_visibility} source_code={source_code_mode_enabled} line_ending={line_ending}]"
     );
 
-    if let Err(e) = app.emit_to(
-        tauri::EventTarget::webview_window(editor.label()), "mt::bootstrap-editor", &config,
-    ) {
-        safe_eprintln!(
-            "[v1_compat][bootstrap_editor][BLOCK_EMIT_FAILED err={e}]"
-        );
-        return Err(e.to_string());
+    match editor.emit_to_registered(&app, "mt::bootstrap-editor", &config) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err("MT_EDITOR_UNAVAILABLE".to_string()),
+        Err(error) => {
+            safe_eprintln!("[v1_compat][bootstrap_editor][BLOCK_EMIT_FAILED err={error}]");
+            Err(error.to_string())
+        }
     }
-
-    Ok(())
 }
 
 /// Path B-clean W3: opens the OS folder picker and RETURNS the chosen
