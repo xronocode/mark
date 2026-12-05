@@ -688,6 +688,38 @@ mod tests {
     }
 
     #[test]
+    fn closing_the_last_editor_clears_legacy_session_without_consuming_unrelated_preferences() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("prefs.json");
+        let prefs = PrefsState::from_path(file.clone());
+        let windows = EditorWindows::default();
+        let editor = windows.register_primary().unwrap();
+        let document = path(dir.path(), "closed.md");
+        let sessions = EditorSessions::default();
+        prefs.set("autoSave".into(), json!(false)).unwrap();
+        let prior_bytes = std::fs::read(&file).unwrap();
+
+        assert_eq!(
+            sessions.commit(&prefs, &windows, &editor, 0, snapshot(&document)).unwrap_err(),
+            "MT_EDITOR_SESSION_STALE"
+        );
+        assert_eq!(std::fs::read(&file).unwrap(), prior_bytes);
+        sessions.commit(&prefs, &windows, &editor, 1, snapshot(&document)).unwrap();
+        let before = EditorSessions::read_preferences(
+            &prefs, &windows, editor.label(), vec![TABS.into(), "autoSave".into()],
+        );
+        assert_eq!(before[TABS], json!([document]));
+        assert_eq!(before["autoSave"], json!(false));
+
+        sessions.remove_closed_editor(&prefs, &windows, &editor).unwrap();
+        let reopened = PrefsState::from_path(file);
+        let profile = SessionProfile::decode(&reopened.get(SESSION_KEY).unwrap()).unwrap();
+        assert!(profile.records.is_empty());
+        assert_eq!(reopened.get(TABS), Some(json!([])));
+        assert_eq!(reopened.get("autoSave"), Some(json!(false)));
+    }
+
+    #[test]
     fn global_quit_persists_both_frozen_editors_and_failure_preserves_the_old_store() {
         let dir = tempfile::tempdir().unwrap();
         let prefs = PrefsState::from_path(dir.path().join("prefs.json"));
@@ -1108,6 +1140,10 @@ mod tests {
                     "MT_EDITOR_SESSION_INVALID"
                 );
             }
+            assert_eq!(
+                sessions.remove_closed_editor(&prefs, &windows, &primary).unwrap_err(),
+                "MT_EDITOR_SESSION_INVALID"
+            );
             assert_eq!(prefs.get(SESSION_KEY), Some(invalid));
             assert_eq!(std::fs::read(&file).unwrap(), bytes);
         }
