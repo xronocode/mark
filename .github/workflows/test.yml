@@ -176,6 +176,8 @@ jobs:
           $roaming = Join-Path $env:APPDATA $identity
           $app = $null
           $forward = $null
+          $primaryEditorHandle = [long]0
+          $verifiedEditorHandles = @()
           foreach ($path in @($root, $local, $roaming)) {
               if (Test-Path -LiteralPath $path) { throw "Unexpected preexisting QA path $path" }
           }
@@ -226,6 +228,11 @@ jobs:
                       return true;
                   }, IntPtr.Zero);
                   return samples.ToArray();
+              }
+              public static bool Owns(long handle, uint pid) {
+                  uint owner;
+                  GetWindowThreadProcessId(new IntPtr(handle), out owner);
+                  return owner == pid;
               }
               public static bool RequestClose(long handle, uint pid) {
                   var window = new IntPtr(handle);
@@ -359,10 +366,13 @@ jobs:
               if (!$app.HasExited) { $result.appSession = $app.SessionId }
               Record-Result
               $first = @(Await-Samples 1 'light' 1)
+              $primaryEditorHandle = $first[0].Handle
+              $verifiedEditorHandles = @($primaryEditorHandle)
               $forward = Start-Process -FilePath $binary -ArgumentList '--new-window', ('"' + $fixtures[1] + '"') -PassThru
               $result.forwardedPid = $forward.Id
               if (!$forward.WaitForExit(20000) -or $forward.ExitCode -ne 0) { throw 'Opening Secondary.md in the running app failed' }
               $light = @(Await-Samples 2 'light' 2)
+              $verifiedEditorHandles = @($light.Handle)
               $nativeLog = Get-Content -LiteralPath (Join-Path $evidence 'native.err') -Raw
               if ($nativeLog -notmatch 'BLOCK_OPENED path=.*Primary[.]md' -or $nativeLog -notmatch 'BLOCK_OPENED path=.*Secondary[.]md') {
                   throw 'Both candidate fixture files were not opened'
@@ -405,10 +415,31 @@ jobs:
               }
               if ($app -and !$app.HasExited) {
                   try {
-                      foreach ($window in @([MarkMicaWindows]::Backdrops([uint32]$app.Id))) {
-                          if (![MarkMicaWindows]::RequestClose($window.Handle, [uint32]$app.Id)) { throw 'Normal close could not be routed to an owned editor' }
+                      $closed = [System.Collections.Generic.List[long]]::new()
+                      $appOwner = [uint32]$app.Id
+                      $secondaryHandles = @($verifiedEditorHandles | Where-Object { $_ -ne $primaryEditorHandle })
+                      foreach ($handle in $secondaryHandles) {
+                          if (!([MarkMicaWindows]::Owns($handle, $appOwner))) { throw "Verified secondary editor $handle disappeared before Close" }
+                          if (!([MarkMicaWindows]::RequestClose($handle, $appOwner))) { throw "Native Close could not be routed to secondary editor $handle" }
+                          $closeDeadline = [DateTime]::UtcNow.AddSeconds(25)
+                          while (([MarkMicaWindows]::Owns($handle, $appOwner)) -and [DateTime]::UtcNow -lt $closeDeadline) {
+                              Start-Sleep -Milliseconds 150
+                          }
+                          if ([MarkMicaWindows]::Owns($handle, $appOwner)) { throw "Secondary editor $handle survived Close" }
+                          $closed.Add($handle)
+                          $result.sequentiallyClosedSecondaryEditors = @($closed.ToArray())
+                          Write-Output "Confirmed secondary HWND $handle is gone"
                       }
-                      if (!$app.WaitForExit(20000)) { throw 'Normal editor close did not complete application Quit' }
+                      if ($primaryEditorHandle -gt 0 -and ([MarkMicaWindows]::Owns($primaryEditorHandle, $appOwner))) {
+                          if (!([MarkMicaWindows]::RequestClose($primaryEditorHandle, $appOwner))) { throw 'Native Close could not be routed to the primary editor' }
+                          $result.primaryCloseRequestedHandle = $primaryEditorHandle
+                      } else {
+                          [void]$app.CloseMainWindow()
+                      }
+                      if (!$app.WaitForExit(30000)) {
+                          $result.remainingVisibleOwnedWindows = @([MarkMicaWindows]::Backdrops($appOwner))
+                          throw 'Sequential editor close did not complete application Quit'
+                      }
                       $result.appExitCode = $app.ExitCode
                       if ($app.ExitCode -ne 0) { throw "Normal application exit failed: $($app.ExitCode)" }
                       $result.normalApplicationExit = $true
