@@ -1407,6 +1407,82 @@ mod workspace_leases {
     }
 
     #[test]
+    fn primary_relative_workspace_stays_in_its_sandbox_and_secondary_requires_an_absolute_grant() {
+        use crate::m013b::error::MT_FS_PATH_DENIED;
+        use crate::m013b::state::{GrantKind, SecurityCtx};
+
+        let windows = EditorWindows::default();
+        let primary = windows.register_primary().unwrap();
+        let peer = windows.reserve_editor(None).unwrap();
+        let fixture = tempfile::tempdir().unwrap();
+        let workspace = fixture.path().join("workspace");
+        std::fs::create_dir(&workspace).unwrap();
+        let canonical = std::fs::canonicalize(&workspace).unwrap();
+        let scopes = SecurityCtx::default();
+        scopes.set_sandbox(fixture.path().to_path_buf());
+        scopes.register_editor(&primary);
+        scopes.register_editor(&peer);
+
+        let access = scopes
+            .workspace_access(&primary, "workspace", false, "search")
+            .unwrap();
+        assert_eq!(access.path, canonical);
+        assert!(access.permits_event(&canonical.join("owned.md")));
+        assert!(!access.permits_event(&canonical.with_file_name("elsewhere.md")));
+
+        assert_eq!(
+            scopes.grant(&peer, Path::new("workspace"), GrantKind::Tree, None)
+                .err().unwrap().code,
+            MT_FS_PATH_DENIED
+        );
+        assert_eq!(
+            scopes.authorize(&peer, Path::new("workspace/owned.md"), "read")
+                .err().unwrap().code,
+            MT_FS_PATH_DENIED
+        );
+        assert_eq!(scopes.grant(&peer, &workspace, GrantKind::Tree, None).unwrap(), canonical);
+        assert_eq!(scopes.grant(&peer, &workspace, GrantKind::Tree, None).unwrap(), canonical);
+        assert_eq!(
+            scopes.workspace_access(&peer, "workspace", false, "search")
+                .err().unwrap().code,
+            MT_FS_PATH_DENIED
+        );
+        let peer_access = scopes
+            .workspace_access(&peer, workspace.to_str().unwrap(), false, "search")
+            .unwrap();
+        assert!(peer_access.permits_event(&canonical.join("owned.md")));
+        assert!(!peer_access.permits_event(&canonical.with_file_name("elsewhere.md")));
+    }
+
+    #[test]
+    fn a_new_walk_replaces_the_previous_lease_without_leaking_it_after_retirement() {
+        use crate::m013b::state::SecurityCtx;
+
+        let windows = EditorWindows::default();
+        let owner = windows.reserve_editor(None).unwrap();
+        let fixture = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(fixture.path()).unwrap();
+        let scopes = SecurityCtx::default();
+        scopes.register_editor(&owner);
+
+        let previous = scopes.begin_walk(&owner, &root).unwrap();
+        let replacement = scopes.begin_walk(&owner, &root).unwrap();
+        assert!(!previous.load(Ordering::Acquire));
+        assert!(replacement.load(Ordering::Acquire));
+
+        scopes.finish_walk(&owner, &root, &previous);
+        scopes.stop_walk(&owner, &root.join("no-active-walk"));
+        assert!(replacement.load(Ordering::Acquire));
+        scopes.remove_editor(&owner);
+        assert!(!replacement.load(Ordering::Acquire));
+
+        scopes.remove_editor(&owner);
+        scopes.finish_walk(&owner, &root, &replacement);
+        scopes.stop_walk(&owner, &root);
+        assert!(scopes.begin_walk(&owner, &root).is_none());
+    }
+
+    #[test]
     fn retiring_a_workspace_walk_does_not_cancel_a_peers_walk_or_replacement() {
         use crate::m013b::state::{GrantKind, SecurityCtx};
 
