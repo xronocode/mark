@@ -14,7 +14,7 @@
 //          dispatch through menu-bridge's findCommandInRegistry wrapper,
 //          ownership of New Window over the overlapping paragraph chord,
 //          the macOS fallback for a New Window keydown delivered to the WebView,
-//          and the runtime gate for the Windows/Linux table (the e2e force seam overrides).
+//          the New Window only Settings listener, and the runtime platform gate (with an e2e force seam).
 //          Owns no commands, no stores, no Rust surface; chords already
 //          alive in the renderer (zoom trio, Ctrl+\ sidebar, palette)
 //          stay with their owners and are absent from the table.
@@ -33,7 +33,7 @@
 //   matchAccelerator - KeyboardEvent → table entry or null (guards and the
 //                      Ctrl+A input-surface carve-out inside).
 //   resolveEnabled - runtime platform gate (darwin → off; test seam honored).
-//   installWindowMenuAccelerators - platform-specific window capture listener + disposer.
+//   installWindowMenuAccelerators - platform-specific window capture listener and disposer, with a New Window only mode.
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
@@ -169,15 +169,20 @@ const dispatchAccelerator = (event, entry) => {
 
 const handleAcceleratorKeydown = (event) => dispatchAccelerator(event, matchAccelerator(event))
 
+const handleNewWindowKeydown = (event) => {
+  const entry = matchAccelerator(event)
+  if (entry?.commandId === 'file.new-window') dispatchAccelerator(event, entry)
+}
+
 const handleMacNewWindowKeydown = (event) => {
   if (event.code !== 'KeyN' || !event.metaKey || !event.shiftKey ||
       event.ctrlKey || event.altKey || event.repeat || event.isComposing) return
   dispatchAccelerator(event, TABLE_BY_CHORD.get('Ctrl+Shift+N'))
 }
 
-export const installWindowMenuAccelerators = () => {
+export const installWindowMenuAccelerators = ({ newWindowOnly = false } = {}) => {
   let handler
-  if (resolveEnabled()) handler = handleAcceleratorKeydown
+  if (resolveEnabled()) handler = newWindowOnly ? handleNewWindowKeydown : handleAcceleratorKeydown
   else if (rendererPlatform() === 'darwin') handler = handleMacNewWindowKeydown
   else return () => {}
   window.addEventListener('keydown', handler, true)
