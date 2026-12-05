@@ -157,7 +157,7 @@
             :aria-label="row.path"
             :aria-description="rowDescription(row)"
             :title="rowTitle(row)"
-            @click="pinnedStore.pinnedFiles.includes(row.path) && openPath(row.path)"
+            @click="pinnedStore.pinnedFiles.includes(row.path) && openPath(row.path, { source: 'pinned' })"
           >
             <span class="section-file-detail">
               <span class="section-file-name">{{ row.name }}</span>
@@ -232,6 +232,7 @@
 // END_MODULE_CONTRACT
 //
 // START_MODULE_MAP
+//   openPath - select a local tab or request an explicit native open with its row source.
 //   recentGroups - the visible foldable snapshot, separate from the latest dated list.
 //   refreshRecent - coalesce invalidations and reject obsolete responses.
 //   activateRecent - validate the captured target against current history before dispatch.
@@ -331,7 +332,7 @@ function isDirty(path) {
   return dirtyTabs.value.some((tab) => samePath(tab.pathname, path))
 }
 
-function openPath(path) {
+function openPath(path, options = {}) {
   if (isMissing(path)) return
   if (pathStatuses.value.get(path) === 'unavailable') {
     checkedStats.delete(path)
@@ -342,7 +343,7 @@ function openPath(path) {
     if (!isCurrent(path)) editorStore.UPDATE_CURRENT_FILE(openedTab)
     return
   }
-  window.electron.ipcRenderer.send('mt::open-file', path, {})
+  window.electron.ipcRenderer.send('mt::open-file', path, options)
 }
 
 function availabilityDescription(path) {
