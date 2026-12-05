@@ -33,6 +33,7 @@
 //   track_window - Release the registered lifetime on native destruction.
 //   apply_editor_chrome - Apply the shared platform editor title bar setup.
 //   create_editor_window - Build a reserved editor from the configured template.
+//   destroy_editor_window - Detach Linux menu state before retiring an editor window.
 //   OpenAdmission - Result of reserving a canonical document for delivery.
 //   OpenTicket - Native correlation token for an open request.
 //   OpenTicket::wire - Encode the opaque token carried by the IPC event.
@@ -1170,6 +1171,19 @@ pub(crate) fn apply_editor_chrome(window: &WebviewWindow) {
     crate::m058_window_effects::apply_editor_mica(window);
 }
 
+pub(crate) fn destroy_editor_window(window: &WebviewWindow) -> tauri::Result<()> {
+    #[cfg(target_os = "linux")]
+    {
+        // GTK keeps the attached menu items in the application menu cache.
+        // Detach while the native window is still valid so later popups can
+        // read labels from the surviving menu instances.
+        if let Err(error) = window.remove_menu() {
+            safe_eprintln!("[m001][editor_windows][BLOCK_DETACH_MENU_FAILED reason={error}]");
+        }
+    }
+    window.destroy()
+}
+
 // Keep the caller asynchronous. Windows cannot synchronously create a
 // WebView2 window inside a native menu, callback, or IPC handler.
 pub(crate) async fn create_editor_window(
@@ -1205,7 +1219,7 @@ pub(crate) async fn create_editor_window(
             let _ = window.hide_menu();
             if show_immediately {
                 if let Err(error) = window.show() {
-                    let _ = window.destroy();
+                    let _ = destroy_editor_window(&window);
                     return Err(error);
                 }
             }
@@ -1213,7 +1227,7 @@ pub(crate) async fn create_editor_window(
         })();
         if let Err(unclaimed) = complete.send(built) {
             if let Ok(window) = unclaimed {
-                let _ = window.destroy();
+                let _ = destroy_editor_window(&window);
             }
             let _ = build_app.state::<EditorWindows>().remove(&build_target);
         }
