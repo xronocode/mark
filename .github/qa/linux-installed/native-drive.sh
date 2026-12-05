@@ -47,11 +47,14 @@ find_menu_label() {
   for _ in $(seq 1 24); do
     import -window root "$tests/$receipt.png"
     tesseract "$tests/$receipt.png" stdout --psm 11 tsv >"$tests/$receipt.tsv" 2>"$tests/$receipt-ocr.log"
-    if python3 - "$tests/$receipt.tsv" "$label" "$origin_x" "$origin_y" <<'PY_MENU'
+    if python3 - "$tests/$receipt.tsv" "$label" "$origin_x" "$origin_y" \
+      "$tests/$receipt.png" "$tests/$receipt-cropped-label.txt" <<'PY_MENU'
 import csv
+from pathlib import Path
+import subprocess
 import sys
 
-origin_x, origin_y = map(int, sys.argv[3:])
+origin_x, origin_y = map(int, sys.argv[3:5])
 with open(sys.argv[1], encoding="utf-8", newline="") as stream:
     words = [
         row for row in csv.DictReader(stream, delimiter="\t")
@@ -72,6 +75,29 @@ for i in range(len(words) - len(target) + 1):
     first = part[0]
     found.append((int(first["left"]) + int(first["width"]) // 2,
                   int(first["top"]) + int(first["height"]) // 2))
+if not found and target == ['toggle', 'tab', 'bar']:
+    # The unchecked row can obscure the first word in a full-screen OCR scan.
+    # Use the two high-confidence words to locate and reread the whole label.
+    for tab, bar in zip(words, words[1:]):
+        if ([tab['text'].casefold(), bar['text'].casefold()] != ['tab', 'bar']
+                or min(float(row['conf']) for row in (tab, bar)) < 70
+                or abs(int(tab['top']) - int(bar['top'])) > 4
+                or not 0 < int(bar['left']) - int(tab['left']) < 45):
+            continue
+        left = max(0, int(tab['left']) - 50)
+        top = max(0, min(int(tab['top']), int(bar['top'])) - 6)
+        right = int(bar['left']) + int(bar['width']) + 8
+        width = right - left
+        crop = subprocess.check_output([
+            'convert', sys.argv[5], '-crop', f'{width}x20+{left}+{top}',
+            '+repage', '-filter', 'point', '-resize', '300%', '-colorspace', 'Gray', 'png:-',
+        ])
+        label = subprocess.check_output(
+            ['tesseract', 'stdin', 'stdout', '--psm', '7'], input=crop, stderr=subprocess.DEVNULL,
+        ).decode().strip()
+        if label.casefold().split() == target:
+            Path(sys.argv[6]).write_text(label + '\n')
+            found.append((left + width // 2, top + 10))
 if len(found) != 1:
     raise SystemExit(1)
 print(*found[0])
