@@ -1669,6 +1669,30 @@ mod open_ownership {
     }
 
     #[test]
+    fn save_picker_results_belong_to_the_newest_request_in_their_editor() {
+        let editors = EditorWindows::default();
+        let first = editors.register_primary().unwrap();
+        let second = editors.reserve_editor(None).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let older_path = directory.path().join("older.md");
+        let first_path = directory.path().join("first.md");
+        let second_path = directory.path().join("second.md");
+
+        assert!(editors.begin_save_picker(&first, "shared-tab", "old-request"));
+        assert!(editors.begin_save_picker(&first, "shared-tab", "shared-request"));
+        assert!(editors.begin_save_picker(&second, "shared-tab", "shared-request"));
+        assert!(!editors.settle_save_picker(&first, "shared-tab", "old-request", Some(older_path)));
+        assert!(editors.settle_save_picker(&first, "shared-tab", "shared-request", Some(first_path.clone())));
+        assert!(!editors.settle_save_picker(&first, "shared-tab", "shared-request", Some(second_path.clone())));
+        assert!(editors.settle_save_picker(&second, "shared-tab", "shared-request", None));
+        assert!(!editors.consume_save_target(&second, "shared-tab", "shared-request", &first_path));
+        assert!(!editors.consume_save_target(&first, "shared-tab", "shared-request", &second_path));
+        assert!(!editors.consume_save_target(&first, "shared-tab", "old-request", &first_path));
+        assert!(editors.consume_save_target(&first, "shared-tab", "shared-request", &first_path));
+        assert!(!editors.consume_save_target(&first, "shared-tab", "shared-request", &first_path));
+    }
+
+    #[test]
     fn a_path_mutation_excludes_competing_opens_and_refuses_ownership_of_children() {
         let editors = EditorWindows::default();
         let a = editors.register_primary().unwrap();
