@@ -1600,10 +1600,17 @@ mod workspace_leases {
 
         let at = search.insert(&a, "same-search").unwrap();
         let bt = search.insert(&b, "same-search").unwrap();
+        let other_search = search.insert(&a, "other-search").unwrap();
         assert!(search.insert(&a, "same-search").is_none());
         search.cancel(&a, "same-search");
         assert!(at.load(Ordering::SeqCst));
         assert!(!bt.load(Ordering::SeqCst));
+
+        search.remove(&a, "same-search");
+        assert!(!other_search.load(Ordering::SeqCst));
+        assert!(search.insert(&a, "other-search").is_none());
+        let new_a = search.insert(&a, "same-search").unwrap();
+        assert!(!new_a.load(Ordering::SeqCst));
 
         search.cancel_owner(&b);
         windows.remove(&b);

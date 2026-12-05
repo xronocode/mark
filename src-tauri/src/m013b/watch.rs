@@ -203,6 +203,8 @@ impl RegistryInner {
 pub struct WatchRegistry {
     inner: Mutex<RegistryInner>,
     counter: AtomicU64,
+    #[cfg(test)]
+    before_group_admission: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl Default for WatchRegistry {
@@ -210,6 +212,8 @@ impl Default for WatchRegistry {
         Self {
             inner: Mutex::new(RegistryInner::default()),
             counter: AtomicU64::new(1),
+            #[cfg(test)]
+            before_group_admission: None,
         }
     }
 }
@@ -300,6 +304,10 @@ impl WatchRegistry {
             // Leave the registry unlocked, and reuse any concurrent winner.
             drop(inner);
             let group = start_group(&key)?;
+            #[cfg(test)]
+            if let Some(before_admission) = &self.before_group_admission {
+                before_admission();
+            }
             inner = self.inner.lock().expect("WatchRegistry poisoned");
             if inner.groups.contains_key(&key) {
                 Some(group)
@@ -598,6 +606,51 @@ mod tests {
             "expected zero events after unsubscribe; got {}",
             post_events.len()
         );
+    }
+
+    #[test]
+    fn simultaneous_first_subscribers_keep_one_native_watch_group() {
+        use std::sync::Condvar;
+
+        let fixture = TempDir::new().unwrap();
+        let path = fixture.path();
+        let arrival = Arc::new((Mutex::new(0), Condvar::new()));
+        let registry = WatchRegistry {
+            before_group_admission: Some(Arc::new(move || {
+                let (arrivals, ready) = &*arrival;
+                let mut count = arrivals.lock().unwrap();
+                *count += 1;
+                ready.notify_all();
+                let (count, _) = ready
+                    .wait_timeout_while(count, Duration::from_secs(5), |count| *count < 2)
+                    .unwrap();
+                assert_eq!(*count, 2, "both native watchers must start before either is admitted");
+            })),
+            ..WatchRegistry::default()
+        };
+        let windows = EditorWindows::default();
+        let first = windows.register_primary().unwrap();
+        let second = windows.reserve_editor(None).unwrap();
+        let (first_sink, _first_events) = mpsc::channel();
+        let (second_sink, _second_events) = mpsc::channel();
+        let (first_id, second_id) = std::thread::scope(|workers| {
+            let first_add = workers.spawn(|| {
+                registry.add(&first, path, false, Arc::new(ChannelSink { tx: first_sink }))
+            });
+            let second_add = workers.spawn(|| {
+                registry.add(&second, path, false, Arc::new(ChannelSink { tx: second_sink }))
+            });
+            (first_add.join().unwrap().unwrap(), second_add.join().unwrap().unwrap())
+        });
+
+        assert_ne!(first_id, second_id);
+        assert_eq!(registry.group_count(), 1);
+        assert_eq!(registry.len_for_path(path), 2);
+        registry.remove(&first, &first_id);
+        assert_eq!(registry.group_count(), 1);
+        assert_eq!(registry.len_for_path(path), 1);
+        registry.remove(&second, &second_id);
+        assert_eq!(registry.group_count(), 0);
     }
 
     #[test]

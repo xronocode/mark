@@ -143,7 +143,10 @@
           <Criterion>Resolve the caller at the registered native filesystem entry points for reading, writing, listing and moving. Route the shared SecurityCtx through caller-owned scopes. Start a durable macOS bookmark security scope only when authorized acquisition succeeds and release it after the final owner. Test direct native entry points, independent grants on a shared root, failed acquisition and final-owner release.</Criterion>
           <Criterion>Use one shared-root and one disjoint-root fault fixture, including a late update, duplicated request ID, foreign cancellation, reused label and disappearance of the last subscriber. A private event addressed to A cannot be observed by B.</Criterion>
         </AcceptanceCriteria>
-        <Verification><Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m001_editor_windows::workspace_leases</Command></Verification>
+        <Verification>
+          <Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m001_editor_windows::workspace_leases</Command>
+          <Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m013b::watch::tests::simultaneous_first_subscribers_keep_one_native_watch_group</Command>
+        </Verification>
       </T-002>
       <T-003>
         <Title>Resolve file ownership, pending opens and path mutation reservations</Title>
