@@ -2,9 +2,79 @@ import path from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { invoke } from '@tauri-apps/api/core'
 import { useEditorStore } from '@/store/editor'
+import * as menuBridge from '@/menu-bridge'
+import { installWindowMenuAccelerators } from '@/services/windowMenuAccelerators'
 import { createDocumentOperations } from '@/util/documentOperations'
 import { setActivePinia } from 'pinia'
 import { setupTestPinia } from '../pinia'
+
+describe('New Window shortcut routing', () => {
+  it.each([
+    ['macOS', 'darwin', { metaKey: true }],
+    ['Windows', 'win32', { ctrlKey: true }]
+  ])('owns the New Window chord on %s and prevents the paragraph action', (_, platform, modifiers) => {
+    const previousPlatform = window.electron.process.platform
+    window.electron.process.platform = platform
+    const openWindow = vi.fn()
+    const find = vi.spyOn(menuBridge, 'findCommandInRegistry').mockReturnValue({
+      command: { execute: openWindow }, parent: null
+    })
+    const paragraph = vi.fn()
+    document.body.addEventListener('keydown', paragraph)
+    const uninstall = installWindowMenuAccelerators()
+    try {
+      const event = new KeyboardEvent('keydown', {
+        code: 'KeyN', shiftKey: true, bubbles: true, cancelable: true, ...modifiers
+      })
+      document.body.dispatchEvent(event)
+      expect(find).toHaveBeenCalledExactlyOnceWith('file.new-window')
+      expect(openWindow).toHaveBeenCalledOnce()
+      expect(paragraph).not.toHaveBeenCalled()
+      expect(event.defaultPrevented).toBe(true)
+
+      uninstall()
+      document.body.dispatchEvent(new KeyboardEvent('keydown', {
+        code: 'KeyN', shiftKey: true, bubbles: true, cancelable: true, ...modifiers
+      }))
+      expect(openWindow).toHaveBeenCalledOnce()
+      expect(paragraph).toHaveBeenCalledOnce()
+    } finally {
+      uninstall()
+      document.body.removeEventListener('keydown', paragraph)
+      find.mockRestore()
+      window.electron.process.platform = previousPlatform
+    }
+  })
+
+  it('leaves other macOS keys, repeat and composition with the editor', () => {
+    const previousPlatform = window.electron.process.platform
+    window.electron.process.platform = 'darwin'
+    const find = vi.spyOn(menuBridge, 'findCommandInRegistry')
+    const editor = vi.fn()
+    document.body.addEventListener('keydown', editor)
+    const uninstall = installWindowMenuAccelerators()
+    try {
+      const ignored = [
+        { code: 'KeyS' }, { metaKey: false }, { shiftKey: false },
+        { ctrlKey: true }, { altKey: true }, { repeat: true }, { isComposing: true }
+      ]
+      for (const variation of ignored) {
+        const event = new KeyboardEvent('keydown', {
+          code: 'KeyN', metaKey: true, shiftKey: true, bubbles: true, cancelable: true, ...variation
+        })
+        document.body.dispatchEvent(event)
+        expect(event.defaultPrevented).toBe(false)
+      }
+      expect(find).not.toHaveBeenCalled()
+      expect(editor).toHaveBeenCalledTimes(ignored.length)
+    } finally {
+      uninstall()
+      document.body.removeEventListener('keydown', editor)
+      find.mockRestore()
+      window.electron.process.platform = previousPlatform
+    }
+  })
+})
 
 function saveFixture() {
   const source = '/workspace/original.md'
