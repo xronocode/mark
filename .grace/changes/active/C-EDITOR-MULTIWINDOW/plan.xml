@@ -194,6 +194,7 @@
           <Criterion>File New Window is an application creation action when no editor remains and the app is still running, including a Settings-only state. macOS native application reopen creates Welcome when the editor registry has no live editor. On platforms where closing the last window exits the application, preserve the existing platform exit and ordinary relaunch behavior. Exercise these paths without treating Settings as an editor target.</Criterion>
         </AcceptanceCriteria>
         <Verification>
+          <Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m009_menu::tests::native_command_label_checks_blank_controls_and_unicode_length</Command>
           <Command budgetSeconds="120">node node_modules/vitest/vitest.mjs run tests/renderer/store/preferences-write-truth.test.js tests/renderer/store/pinned.test.js tests/renderer/commands/menu-consistency.test.js</Command>
           <Command budgetSeconds="90">npm run typecheck:ipc</Command>
           <Command budgetSeconds="180">npm run build</Command>

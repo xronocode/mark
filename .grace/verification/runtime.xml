@@ -2404,6 +2404,7 @@
       </Commands>
       <Scenarios>
         <Scenario>C-EDITOR-MULTIWINDOW T-006: the browser exercises the addressed menu listener, the New Window native invoke, Welcome in an independent renderer and the committed visibility readback across renderers without changing their current documents. Installed acceptance proves native menu focus and real window identities separately.</Scenario>
+        <Scenario>C-EDITOR-MULTIWINDOW T-006: the localized New Window and Open documents labels share validation. Blank and control-bearing labels are refused, and a Unicode label is accepted through 80 characters without treating bytes as characters.</Scenario>
         <Scenario>C-SIDEBAR-FILES-RECENTS T-050: sidebar and document-tab menus resolve built-in glyphs from opt-in public IDs and finite pin or lock state. Roles, separators and legacy text-only callers use their existing native paths.</Scenario>
         <Scenario>C-SIDEBAR-FILES-RECENTS T-050: an opted-in native glyph keeps its dimensions and alpha mask in light and dark mode, and switches foreground contrast with the theme.</Scenario>
         <scenario-metadata-t002-vm009>T-002: palette and native/bus format paths retain canonical text and dirty state; Unicode BOM variants are explicit, unavailable choices explain refusal, mixed source has no implied LF selection, and composition blocks before delay/palette/dispatch.</scenario-metadata-t002-vm009>
