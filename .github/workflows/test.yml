@@ -490,7 +490,7 @@ jobs:
               $preferencesPath = Join-Path $local 'Cache'
               New-Item -ItemType Directory -Path $preferencesPath -Force | Out-Null
               $sessionIds = @('00000000000000000000000000000001', '00000000000000000000000000000002')
-              $records = @(for ($index = 0; $index -lt $fixtures.Count; $index++) {
+              $records = @(for ($index = 0; $index -lt 1; $index++) {
                   @{
                       id = $sessionIds[$index]
                       focusOrder = 10 - $index
@@ -527,10 +527,21 @@ jobs:
               $result.appPid = $app.Id
               if (!$app.HasExited) { $result.appSession = $app.SessionId }
               Record-Result
-              $result.secondEditorLaunch = 'restored-profile'
-              $light = @(Await-Samples 2 'light' 2 150)
+              $primary = @(Await-Samples 1 'light' 1 90)
+              $primaryEditorHandle = [long]$primary[0].Handle
+              $verifiedEditorHandles = @($primaryEditorHandle)
+              $previousLightInvocations = Theme-Invocations 'light'
+              $result.secondEditorLaunch = 'explicit-new-window'
+              $quotedFixture = '"{0}"' -f $fixtures[1]
+              $forwarded = Start-Process -FilePath $binary -ArgumentList @('--new-window', $quotedFixture) -PassThru
+              $result.forwardedPid = $forwarded.Id
+              if (!$forwarded.WaitForExit(30000) -or $forwarded.ExitCode -ne 0 -or $app.HasExited) {
+                  throw 'The explicit request did not return to the owned running instance'
+              }
+              $result.forwardedExitCode = $forwarded.ExitCode
+              $light = @(Await-Samples 2 'light' ($previousLightInvocations + 1) 90)
               $verifiedEditorHandles = @($light.Handle)
-              $primaryEditorHandle = [long]$light[0].Handle
+              if ($verifiedEditorHandles -notcontains $primaryEditorHandle) { throw 'Original editor was replaced' }
               $deadline = [DateTime]::UtcNow.AddSeconds(45)
               do {
                   $nativeLog = Get-Content -LiteralPath (Join-Path $evidence 'native.err') -Raw
@@ -540,9 +551,12 @@ jobs:
                   if ($openedFixtures.Count -eq 2) { break }
                   Start-Sleep -Milliseconds 150
               } while ([DateTime]::UtcNow -lt $deadline)
-              if ($openedFixtures.Count -ne 2) { throw 'Saved session did not restore both local fixture files' }
+              if ($openedFixtures.Count -ne 2) { throw 'The two editors did not open both local fixture files' }
               if ((Theme-Invocations 'system') -lt 2) { throw 'Second independent editor is missing' }
-              $result.restoredFixtures = $openedFixtures
+              if ($nativeLog -notmatch '\[main\]\[single_instance\]\[BLOCK_FORWARDED') {
+                  throw 'The running instance did not receive the explicit editor request'
+              }
+              $result.openedFixtures = $openedFixtures
               $watchRoots = @($nativeLog -split '\r?\n' | Where-Object { $_ -match '^\[FsWatcher\]\[start\]\[BLOCK_REGISTER_NOTIFY ' })
               if ($watchRoots.Count -eq 0 -or @($watchRoots | Where-Object {
                   $_.IndexOf($evidence, [StringComparison]::OrdinalIgnoreCase) -ge 0
@@ -591,7 +605,11 @@ jobs:
                               $verifiedEditorHandles = @($primaryEditorHandle)
                           }
                       }
-                      $secondaryHandles = @($verifiedEditorHandles | Where-Object { $_ -ne $primaryEditorHandle })
+                      $visibleMicaHandles = @([MarkMicaWindows]::Backdrops($appOwner) |
+                          Where-Object { $_.HResult -eq 0 -and $_.Backdrop -eq 2 } |
+                          Select-Object -ExpandProperty Handle)
+                      $secondaryHandles = @(($verifiedEditorHandles + $visibleMicaHandles) |
+                          Where-Object { $_ -ne $primaryEditorHandle } | Sort-Object -Unique)
                       foreach ($handle in $secondaryHandles) {
                           if (!([MarkMicaWindows]::Owns($handle, $appOwner))) { throw "Verified secondary editor $handle disappeared before Close" }
                           if (!([MarkMicaWindows]::RequestClose($handle, $appOwner))) { throw "Native Close could not be routed to secondary editor $handle" }
