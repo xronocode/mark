@@ -1690,6 +1690,30 @@ mod tests {
     }
 
     #[test]
+    fn legacy_preference_merge_preserves_native_session_records_and_projection() {
+        let (_dir, prefs) = fresh_prefs();
+        let session_key = crate::m001_editor_sessions::SESSION_KEY;
+        let committed = [
+            (session_key, json!({ "version":1, "primary":"10", "records":[] })),
+            ("lastSessionTabs", json!(["/fixture/saved.md"])),
+            ("lastSessionActive", json!("/fixture/saved.md")),
+            ("lastSessionFolders", json!(["/fixture"])),
+            ("lastSessionFormats", json!([])),
+        ];
+        let mut payload = serde_json::Map::new();
+        for (key, value) in &committed {
+            prefs.set((*key).into(), value.clone()).unwrap();
+            payload.insert((*key).into(), json!({ "replacement": true }));
+        }
+        payload.insert("fontSize".into(), json!(15));
+        assert_eq!(merge_user_preference_inner(&prefs, &Value::Object(payload)), Some(1));
+        for (key, expected) in committed {
+            assert_eq!(prefs.get(key), Some(expected), "{key}");
+        }
+        assert_eq!(prefs.get("fontSize"), Some(json!(15)));
+    }
+
+    #[test]
     fn merge_user_preference_inner_unwraps_args_envelope() {
         let (_dir, prefs) = fresh_prefs();
         let payload = json!({ "args": [{ "k": "v" }] });
@@ -1784,6 +1808,34 @@ mod tests {
         assert!(events
             .iter()
             .any(|e| e.pointer("/change/name").and_then(|v| v.as_str()) == Some("nested.md")));
+    }
+
+    #[test]
+    fn retiring_a_project_walk_stops_before_the_next_sidebar_entry() {
+        use std::cell::Cell;
+
+        let dir = TempDir::new().unwrap();
+        for name in ["first.md", "next.md", "last.md"] {
+            std::fs::write(dir.path().join(name), "fixture").unwrap();
+        }
+
+        let active = Cell::new(false);
+        walk_and_emit_inner(dir.path(), || active.get(), |_| {
+            panic!("a retired walk must not publish sidebar entries");
+        }).unwrap();
+
+        active.set(true);
+        let mut first_run = Vec::new();
+        walk_and_emit_inner(dir.path(), || active.get(), |event| {
+            first_run.push(event);
+            active.set(false);
+        }).unwrap();
+        assert_eq!(first_run.len(), 1);
+
+        let mut replacement = Vec::new();
+        walk_and_emit_inner(dir.path(), || true, |event| replacement.push(event)).unwrap();
+        assert_eq!(replacement.len(), 3);
+        assert!(replacement.contains(&first_run[0]));
     }
 
     #[tokio::test]
