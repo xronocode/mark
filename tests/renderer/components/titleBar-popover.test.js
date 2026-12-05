@@ -439,6 +439,24 @@ describe('titleBar trim + document info popover (C-40 T-002)', () => {
       expect(wrapper.find('.doc-info-popover').exists()).toBe(false)
     })
 
+    it('ignores a delayed Copy path click after the active document becomes untitled', async () => {
+      const wrapper = mountBar()
+      await openPopover(wrapper)
+      const formerCopy = wrapper.findAll('.doc-info-action').find((action) => action.text() === 'Copy path')
+      expect(formerCopy).toBeTruthy()
+      writeClipboardTextMock.mockClear()
+
+      await wrapper.setProps({ pathname: '', filename: 'Untitled-1' })
+      await openPopover(wrapper)
+      expect(wrapper.findAll('.doc-info-action').some((action) => action.text() === 'Copy path')).toBe(false)
+      await formerCopy.trigger('click')
+      await flushPromises()
+
+      expect(writeClipboardTextMock).not.toHaveBeenCalled()
+      expect(wrapper.get('.doc-info-name').text()).toBe('Untitled-1')
+      expect(wrapper.get('.titlebar-title-btn').attributes('aria-expanded')).toBe('true')
+    })
+
     it.each([
       { outcome: 'successful', changeFile: true },
       { outcome: 'failed', changeFile: false }

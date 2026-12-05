@@ -64,6 +64,7 @@ const __editorStub: Record<string, any> = {
   APPLY_TAB_SAVE_FAILURE: vi.fn(),
   APPLY_SAVE_OUTCOME: vi.fn(),
   APPLY_BOOTSTRAP_EDITOR: vi.fn(),
+  APPLY_PREVIEW_MODE: vi.fn(),
   NEW_TAB_WITH_CONTENT: vi.fn(),
   NEW_UNTITLED_TAB: vi.fn(),
   FORCE_CLOSE_TAB: vi.fn(),
@@ -807,12 +808,30 @@ describe('bootstrap-ipc / setupIpcListeners', () => {
       }
     })
 
-    it('with no markdown content → NEW_UNTITLED_TAB({})', async () => {
+    it.each([undefined, ''])('opens an untitled tab for a missing or empty pathname (%s)', async pathname => {
       const { setupIpcListeners, handlers } = await freshBootstrap()
       await setupIpcListeners()
-      handlers.get('mt::open-new-tab')!({ payload: { options: {} } })
-      expect(__editorStub.NEW_UNTITLED_TAB).toHaveBeenCalledWith({})
+      await handlers.get('mt::open-new-tab')!({ payload: { pathname, options: {} } })
+      expect(__editorStub.NEW_UNTITLED_TAB).toHaveBeenCalledExactlyOnceWith({})
       expect(__editorStub.NEW_TAB_WITH_CONTENT).not.toHaveBeenCalled()
+    })
+
+    it('does not apply preview mode after the opened tab disappears', async () => {
+      const { setupIpcListeners, handlers } = await freshBootstrap()
+      await setupIpcListeners()
+      __prefsStub.previewModeOnFinderOpen = true
+      __editorStub.tabs = []
+      __editorStub.NEW_TAB_WITH_CONTENT.mockResolvedValueOnce(undefined)
+      try {
+        await handlers.get('mt::open-new-tab')!({
+          payload: { markdownDocument: { markdown: '# discarded' }, selected: false, previewMode: true }
+        })
+        expect(__editorStub.NEW_TAB_WITH_CONTENT).toHaveBeenCalledOnce()
+        expect(__editorStub.APPLY_PREVIEW_MODE).not.toHaveBeenCalled()
+      } finally {
+        delete __prefsStub.previewModeOnFinderOpen
+        delete __editorStub.tabs
+      }
     })
 
     it('ignores non-object payload', async () => {
