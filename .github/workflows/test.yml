@@ -245,7 +245,7 @@ jobs:
           if-no-files-found: error
 
   windows-installed-mica:
-    name: Windows 11 ARM host, x64 installed Mica (9d298d2e)
+    name: Windows 11 ARM host, x64 installed Mica (bdc1c6da)
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qa/mark-2.9.2-windows-11-graphics' && inputs.installed_mica
     runs-on: windows-11-arm
     timeout-minutes: 55
@@ -255,7 +255,7 @@ jobs:
       - name: Checkout the exact candidate
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: 9d298d2ead0db6ff3dcd54712daee426423d3f51
+          ref: bdc1c6da2ef3821d5f53d3e0d2af32f6ccc68e55
           path: candidate
           persist-credentials: false
       - name: Set up the pinned Node version
@@ -267,12 +267,12 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           Set-StrictMode -Version Latest
-          $revision = '9d298d2ead0db6ff3dcd54712daee426423d3f51'
-          $tree = '76b09e84b71b788d779075acc8ba1e5c9f4ea615'
+          $revision = 'bdc1c6da2ef3821d5f53d3e0d2af32f6ccc68e55'
+          $tree = 'd70714006b8efce5231a19cde20e6dfcf06267bc'
           $hostTriple = 'aarch64-pc-windows-msvc'
           $triple = 'x86_64-pc-windows-msvc'
-          $identity = 'com.xronocode.mark.qa.multiwindow.9d298d2e-mica-x64'
-          $root = Join-Path $env:RUNNER_TEMP 'mark-mica-9d298d2e'
+          $identity = 'com.xronocode.mark.qa.multiwindow.bdc1c6da-mica-x64'
+          $root = Join-Path $env:RUNNER_TEMP 'mark-mica-bdc1c6da'
           $evidence = Join-Path $root 'evidence'
           $fixtureRoot = Join-Path $root 'documents'
           $target = Join-Path $root 'target'
@@ -706,8 +706,8 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: windows-11-arm-host-x64-installed-mica-9d298d2e
-          path: ${{ runner.temp }}/mark-mica-9d298d2e/evidence
+          name: windows-11-arm-host-x64-installed-mica-bdc1c6da
+          path: ${{ runner.temp }}/mark-mica-bdc1c6da/evidence
           if-no-files-found: warn
 
   changes:
