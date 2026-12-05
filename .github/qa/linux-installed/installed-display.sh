@@ -2,8 +2,25 @@
 set -euo pipefail
 evidence=$1
 driver_path=$2
-test "$(ls /sys/class/net)" = lo
-test -z "$(ip route show)"
+trap 'printf "Installed UI setup stopped at line %s\n" "$LINENO" >&2' ERR
+# Netlink queries reflect the current network namespace. The system's
+# existing sysfs mount can still expose the host's interface names.
+ip -json link show >"$evidence/native-test-links.json"
+ip -json -4 route show table main >"$evidence/native-test-ipv4-routes.json"
+ip -json -6 route show table main >"$evidence/native-test-ipv6-routes.json"
+python3 - "$evidence" <<'PY_NETWORK'
+import json
+import pathlib
+import sys
+
+evidence = pathlib.Path(sys.argv[1])
+def read(name):
+    return json.loads((evidence / name).read_text())
+interfaces = read("native-test-links.json")
+assert [interface["ifname"] for interface in interfaces] == ["lo"], interfaces
+assert not read("native-test-ipv4-routes.json")
+assert not read("native-test-ipv6-routes.json")
+PY_NETWORK
 printf '{}\n' >"$evidence/native-test-network.json"
 profile=$(mktemp -d /tmp/mark-multiwindow.XXXXXX)
 export XDG_CONFIG_HOME="$profile/config" XDG_CACHE_HOME="$profile/cache" XDG_DATA_HOME="$profile/data"
