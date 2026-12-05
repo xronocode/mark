@@ -181,6 +181,22 @@ describe('titleBar trim + document info popover (C-40 T-002)', () => {
       expect(wrapper.find('.right-toolbar svg').exists()).toBe(true)
     })
 
+    it('passes the prior focus owner when the application menu gains keyboard focus', async () => {
+      const wrapper = mountBar()
+      const { usePreferencesStore } = await import('@/store/preferences')
+      usePreferencesStore().titleBarStyle = 'custom'
+      await flushPromises()
+      const previous = document.createElement('button')
+      bus.emit.mockClear()
+      try {
+        const menu = wrapper.get('.titlebar-nav-menu')
+        await menu.trigger('focus', { relatedTarget: previous })
+        expect(bus.emit).toHaveBeenCalledExactlyOnceWith('mt::application-menu-focus', previous)
+      } finally {
+        wrapper.unmount()
+      }
+    })
+
     it('the Files and TOC buttons, the breadcrumb and the word count are gone', () => {
       const wrapper = mountBar()
       expect(wrapper.findAll('.titlebar-nav-btn[title="Files"]').length).toBe(0)
@@ -641,6 +657,24 @@ describe('titleBar trim + document info popover (C-40 T-002)', () => {
       resolveFirst({ size: 1024 })
       await flushPromises()
       expect(wrapper.find('.doc-info-meta').text()).toContain('4.0 KB')
+    })
+
+    it('keeps the current disclosure usable when its own metadata request fails', async () => {
+      const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const failure = new Error('File metadata could not be read')
+      window.fileUtils.stat.mockRejectedValueOnce(failure)
+      const wrapper = mountBar()
+      try {
+        await openPopover(wrapper)
+
+        expect(wrapper.get('.doc-info-name').text()).toBe('notes.md')
+        expect(wrapper.get('.doc-info-meta').text()).not.toMatch(/KB|bytes/)
+        expect(warning).toHaveBeenCalledWith('[TitleBar][refreshDocInfo][BLOCK_DOC_INFO_STAT] failed=true', failure)
+        expect(wrapper.findAll('.doc-info-action').some((action) => action.text() === 'Copy path')).toBe(true)
+      } finally {
+        warning.mockRestore()
+        wrapper.unmount()
+      }
     })
 
     it('ignores a failed metadata request from a previous opening', async () => {
