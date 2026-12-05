@@ -245,7 +245,7 @@ jobs:
           if-no-files-found: error
 
   windows-installed-mica:
-    name: Windows 11 ARM host, x64 installed Mica (43ba0019)
+    name: Windows 11 ARM host, x64 installed Mica (5e9893e4)
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qa/mark-2.9.2-windows-11-graphics' && inputs.installed_mica
     runs-on: windows-11-arm
     timeout-minutes: 55
@@ -255,7 +255,7 @@ jobs:
       - name: Checkout the exact candidate
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: 43ba0019842c3f38f9ad64bf8938fcb59bc2403a
+          ref: 5e9893e4570d0748c69d44bfd96239833ba4d204
           path: candidate
           persist-credentials: false
       - name: Set up the pinned Node version
@@ -267,12 +267,12 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           Set-StrictMode -Version Latest
-          $revision = '43ba0019842c3f38f9ad64bf8938fcb59bc2403a'
-          $tree = '2c79adff1d60f14556efb0cda61c1adc3cfeb707'
+          $revision = '5e9893e4570d0748c69d44bfd96239833ba4d204'
+          $tree = '2c624402e3d110e45b7a0444f45a77b7c0f76b6a'
           $hostTriple = 'aarch64-pc-windows-msvc'
           $triple = 'x86_64-pc-windows-msvc'
-          $identity = 'com.xronocode.mark.qa.multiwindow.43ba0019-mica-x64'
-          $root = Join-Path $env:RUNNER_TEMP 'mark-mica-43ba0019'
+          $identity = 'com.xronocode.mark.qa.multiwindow.5e9893e4-mica-x64'
+          $root = Join-Path $env:RUNNER_TEMP 'mark-mica-5e9893e4'
           $evidence = Join-Path $root 'evidence'
           $fixtureRoot = Join-Path $root 'documents'
           $target = Join-Path $root 'target'
@@ -706,8 +706,8 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: windows-11-arm-host-x64-installed-mica-43ba0019
-          path: ${{ runner.temp }}/mark-mica-43ba0019/evidence
+          name: windows-11-arm-host-x64-installed-mica-5e9893e4
+          path: ${{ runner.temp }}/mark-mica-5e9893e4/evidence
           if-no-files-found: warn
 
   changes:
