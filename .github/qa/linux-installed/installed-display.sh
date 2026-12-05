@@ -27,6 +27,8 @@ export XDG_CONFIG_HOME="$profile/config" XDG_CACHE_HOME="$profile/cache" XDG_DAT
 export XDG_STATE_HOME="$profile/state" XDG_RUNTIME_DIR="$profile/runtime"
 mkdir -m 700 "$XDG_RUNTIME_DIR"
 export LLVM_PROFILE_FILE="$evidence"/native-%m-%p.profraw
+export NO_AT_BRIDGE=0
+export QA_DRIVER_DIR="$(dirname "$driver_path")"
 openbox >"$evidence"/openbox.log 2>&1 &
 manager=$!
 app=''

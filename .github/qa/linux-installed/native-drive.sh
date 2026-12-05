@@ -116,6 +116,31 @@ if not found and target == ['toggle', 'tab', 'bar']:
         if label.casefold().split() == target:
             Path(sys.argv[6]).write_text(label + '\n')
             found.append((left + width // 2, top + 10))
+if not found and target == ['toggle', 'tab', 'bar'] and Path(sys.argv[5]).name.startswith('toolbar-'):
+    sidebar_rows = []
+    documents_rows = []
+    for first, next_word in zip(words, words[1:]):
+        pair = (first['text'].casefold(), next_word['text'].casefold())
+        if abs(int(first['top']) - int(next_word['top'])) > 4:
+            continue
+        if pair == ('toggle', 'sidebar'):
+            sidebar_rows.append(first)
+        if pair == ('open', 'documents'):
+            documents_rows.append(first)
+    neighbors = []
+    for sidebar in sidebar_rows:
+        for documents in documents_rows:
+            x = int(sidebar['left'])
+            y = int(sidebar['top'])
+            gap = int(documents['top']) - y
+            if abs(x - int(documents['left'])) <= 5 and 43 <= gap <= 59:
+                neighbors.append((x+20, y+gap//2+4, x, y, int(documents['left']), int(documents['top'])))
+    if len(neighbors) == 1:
+        x,y,sx,sy,dx,dy = neighbors[0]
+        Path(sys.argv[7]).write_text(
+            f'Toggle Sidebar {sx} {sy} -> Toggle Tab Bar row {x} {y} -> Open documents {dx} {dy}\n'
+        )
+        found.append((x,y))
 if len(found) != 1:
     raise SystemExit(1)
 print(*found[0])
@@ -162,16 +187,22 @@ xdotool mousemove --window "$first" 50 75 click 3
 find_menu_label 'Add to Pinned' context-menu-after-unpin > "$tests/unpin-result-position.txt"
 xdotool key Escape
 sleep .4
+capture_menu_tree() {
+  timeout 5 /usr/bin/python3 "$QA_DRIVER_DIR/capture-native-menu-tree.py" \
+    "$owner" "$tests/$1-accessibility.json" >"$tests/$1-accessibility.log" 2>&1 || true
+}
 toolbar_view_toggle() {
   local phase=$1 view toggle
   xdotool windowactivate --sync "$first" mousemove --window "$first" 29 41 click 1
   view=$(find_menu_label View "toolbar-$phase-view")
   local vx vy
   read -r vx vy <<<"$view"
+  capture_menu_tree "toolbar-$phase-view"
   xdotool mousemove "$vx" "$vy"
   toggle=$(find_menu_label 'Toggle Tab Bar' "toolbar-$phase-toggle")
   local tx ty
   read -r tx ty <<<"$toggle"
+  capture_menu_tree "toolbar-$phase-toggle"
   xdotool mousemove "$tx" "$ty" click 1
   if [[ $phase == hide ]]; then
     checked=false
