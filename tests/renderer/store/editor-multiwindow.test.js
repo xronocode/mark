@@ -1,5 +1,7 @@
 import path from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { invoke } from '@tauri-apps/api/core'
+import { useEditorStore } from '@/store/editor'
 import { createDocumentOperations } from '@/util/documentOperations'
 import { setActivePinia } from 'pinia'
 import { setupTestPinia } from '../pinia'
@@ -131,8 +133,6 @@ describe('Save As document ownership', () => {
 describe('App Quit preparation', () => {
   it('keeps the native window editable if the application Quit request rejects', async () => {
     setActivePinia(setupTestPinia())
-    const { useEditorStore } = await import('@/store/editor')
-    const { invoke } = await import('@tauri-apps/api/core')
     const editor = useEditorStore()
     editor.nativeSessionRole = 'primary'
     editor.tabs = [{ id: 'local', documentToken: 'draft', markdown: '# keep this draft', locked: false, isSaved: false }]
@@ -172,8 +172,6 @@ describe('App Quit preparation', () => {
 
   it('unlocks an approved window on the matching rollback and preserves its draft', async () => {
     setActivePinia(setupTestPinia())
-    const { useEditorStore } = await import('@/store/editor')
-    const { invoke } = await import('@tauri-apps/api/core')
     const editor = useEditorStore()
     const snapshot = {
       tabs: ['/workspace/file.md'], active: '/workspace/file.md', folders: [],
@@ -206,8 +204,6 @@ describe('App Quit preparation', () => {
 
   it('ignores duplicate prepares and refuses to commit Quit while a file is opening', async () => {
     setActivePinia(setupTestPinia())
-    const { useEditorStore } = await import('@/store/editor')
-    const { invoke } = await import('@tauri-apps/api/core')
     const editor = useEditorStore()
     editor.tabs = [{ id: 'a', pathname: '/workspace/file.md', markdown: '# draft', locked: false }]
     editor._opensInFlight = 1
@@ -234,8 +230,6 @@ describe('App Quit preparation', () => {
 
   it('restores editability when native Quit approval and the refusal response both fail', async () => {
     setActivePinia(setupTestPinia())
-    const { useEditorStore } = await import('@/store/editor')
-    const { invoke } = await import('@tauri-apps/api/core')
     const editor = useEditorStore()
     const pathname = '/workspace/file.md'
     const snapshot = { tabs: [pathname], active: pathname, folders: [], formats: [{ pathname, dirty: false }] }
@@ -264,8 +258,6 @@ describe('App Quit preparation', () => {
 
   it('ignores a stale approval after the coordinator cancels Quit', async () => {
     setActivePinia(setupTestPinia())
-    const { useEditorStore } = await import('@/store/editor')
-    const { invoke } = await import('@tauri-apps/api/core')
     const editor = useEditorStore()
     editor.REQUEST_DOCUMENT_OPERATION = vi.fn(async request => {
       expect(request.isCurrent()).toBe(true)
@@ -349,8 +341,6 @@ describe('App Quit preparation', () => {
 describe('Native window close requests', () => {
   it('returns the matching request token when an approved close reaches native code', async () => {
     setActivePinia(setupTestPinia())
-    const { useEditorStore } = await import('@/store/editor')
-    const { invoke } = await import('@tauri-apps/api/core')
     const editor = useEditorStore()
     editor.REQUEST_DOCUMENT_OPERATION = vi.fn(async request => {
       await request.commit()
@@ -366,8 +356,6 @@ describe('Native window close requests', () => {
 
   it('keeps a declined close local and sends the refusal for the same native request', async () => {
     setActivePinia(setupTestPinia())
-    const { useEditorStore } = await import('@/store/editor')
-    const { invoke } = await import('@tauri-apps/api/core')
     const editor = useEditorStore()
     editor.tabs = [{ id: 'a', markdown: '# keep this draft', isSaved: false, locked: false }]
     editor.REQUEST_DOCUMENT_OPERATION = vi.fn(async () => ({ status: 'cancelled' }))
@@ -393,9 +381,7 @@ describe('Native editor session recovery', () => {
   it('stores the local session through the native snapshot transport', async () => {
     const pinia = setupTestPinia()
     setActivePinia(pinia)
-    const { useEditorStore } = await import('@/store/editor')
     const { useProjectStore } = await import('@/store/project')
-    const { invoke } = await import('@tauri-apps/api/core')
     const editor = useEditorStore()
     const savedFormat = { encoding: 'utf8', isBom: false, lineEnding: 'lf', finalNewline: 3 }
     const formatState = { encoding: { encoding: 'utf8', isBom: false }, lineEnding: 'lf', trimTrailingNewline: 3, savedFormat }
@@ -425,9 +411,7 @@ describe('Native editor session recovery', () => {
 
   it('offers the native paths on a primary launch with automatic restore disabled', async () => {
     setActivePinia(setupTestPinia())
-    const { useEditorStore } = await import('@/store/editor')
     const { usePreferencesStore } = await import('@/store/preferences')
-    const { invoke } = await import('@tauri-apps/api/core')
     const editor = useEditorStore()
     editor.nativeSessionRole = 'primary'
     usePreferencesStore().restoreSessionOnLaunch = false
@@ -446,8 +430,6 @@ describe('Native editor session recovery', () => {
 
   it('keeps Last session available for a retry after native restore fails', async () => {
     setActivePinia(setupTestPinia())
-    const { useEditorStore } = await import('@/store/editor')
-    const { invoke } = await import('@tauri-apps/api/core')
     const editor = useEditorStore()
     editor.nativeSessionRole = 'primary'
     const offer = { tabs: ['/workspace/primary.md', '/workspace/secondary.md'] }
@@ -472,9 +454,7 @@ describe('Native editor session recovery', () => {
 
   it('leaves the Welcome offer unchanged when native restore has no surviving paths', async () => {
     setActivePinia(setupTestPinia())
-    const { useEditorStore } = await import('@/store/editor')
     const { usePreferencesStore } = await import('@/store/preferences')
-    const { invoke } = await import('@tauri-apps/api/core')
     const editor = useEditorStore()
     editor.nativeSessionRole = 'primary'
     usePreferencesStore().restoreSessionOnLaunch = false
@@ -500,10 +480,8 @@ describe('Native editor session recovery', () => {
 describe('Native tab ownership across repeated opens and close', () => {
   it('adopts the Save As destination through the native transition before updating the tab', async () => {
     setActivePinia(setupTestPinia())
-    const { useEditorStore } = await import('@/store/editor')
     const { createDocumentState } = await import('@/store/help')
     const { ipcDocumentSave } = await import('@/ipc/runtime/documentSave')
-    const { invoke } = await import('@tauri-apps/api/core')
     const editor = useEditorStore()
     const source = '/workspace/original.md'
     const destination = '/workspace/copy.md'
@@ -545,7 +523,6 @@ describe('Native tab ownership across repeated opens and close', () => {
 
   it('updates an already owned tab ticket while leaving its draft and the active tab intact', async () => {
     setActivePinia(setupTestPinia())
-    const { useEditorStore } = await import('@/store/editor')
     const editor = useEditorStore()
     const savedPath = '/workspace/buffer.md'
     const current = { id: 'current', pathname: '/workspace/current.md', markdown: '# current', isSaved: true }
@@ -569,8 +546,6 @@ describe('Native tab ownership across repeated opens and close', () => {
 
   it('releases the ticket of a closed tab without reopening it when native release rejects', async () => {
     setActivePinia(setupTestPinia())
-    const { useEditorStore } = await import('@/store/editor')
-    const { invoke } = await import('@tauri-apps/api/core')
     const editor = useEditorStore()
     const current = { id: 'current', pathname: '/workspace/current.md', markdown: '# keep active', isSaved: true }
     const owned = { id: 'owned', pathname: '/workspace/buffer.md', markdown: '# closed', isSaved: true, nativeOpenTicket: 'owned-ticket' }
@@ -610,7 +585,6 @@ describe('Workspace watcher lifetime during editor teardown', () => {
     ['modify with a late missing-file result', 'modify', false]
   ])('ignores %s from a previously closed root', async (_, kind, resolves) => {
     setActivePinia(setupTestPinia())
-    const { useEditorStore } = await import('@/store/editor')
     const { useProjectStore } = await import('@/store/project')
     const { ipcFs, ipcWatch } = await import('@/ipc/runtime')
     const editor = useEditorStore()
@@ -659,10 +633,8 @@ describe('Workspace watcher lifetime during editor teardown', () => {
 
   it('keeps the workspace and its draft unchanged while the native editor is closing', async () => {
     setActivePinia(setupTestPinia())
-    const { useEditorStore } = await import('@/store/editor')
     const { useProjectStore } = await import('@/store/project')
     const { ipcWatch } = await import('@/ipc/runtime')
-    const { invoke } = await import('@tauri-apps/api/core')
     const editor = useEditorStore()
     const project = useProjectStore()
     const root = path.resolve('/workspace', 'current-root')
@@ -740,7 +712,6 @@ describe('Workspace watcher lifetime during editor teardown', () => {
     ['a path that now names a directory', true, true]
   ])('handles a remove event for %s without deleting the tree entry', async (_, pathIsDirectory, unlinkTab) => {
     setActivePinia(setupTestPinia())
-    const { useEditorStore } = await import('@/store/editor')
     const { useProjectStore } = await import('@/store/project')
     const { ipcFs, ipcWatch } = await import('@/ipc/runtime')
     const editor = useEditorStore()
@@ -777,7 +748,6 @@ describe('Standalone file watcher reconciliation', () => {
   it('keeps the open file after an inaccessible stat and still handles a later confirmed removal', async () => {
     setActivePinia(setupTestPinia())
     window.path = path
-    const { useEditorStore } = await import('@/store/editor')
     const { ipcFs, ipcWatch } = await import('@/ipc/runtime')
     const editor = useEditorStore()
     const pathname = path.resolve('/workspace', 'standalone.md')
