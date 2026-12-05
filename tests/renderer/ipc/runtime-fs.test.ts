@@ -7,6 +7,7 @@
 
 import { invoke as tauriInvoke } from '@tauri-apps/api/core'
 import { ipcFs, isMissingPathError } from '@/ipc/runtime/fs'
+import { statFileExists } from '@/util/filePositionStore'
 
 // Mock vue
 vi.mock('vue', () => ({ onUnmounted: vi.fn() }))
@@ -72,6 +73,26 @@ describe('ipcFs', () => {
     ])('classifies the stat rejection after IPC normalization (%s)', async (error, missing) => {
       vi.mocked(tauriInvoke).mockRejectedValueOnce(error)
       await expect(ipcFs.stat('/tmp/doc.md').catch(isMissingPathError)).resolves.toBe(missing)
+    })
+
+    it('preserves missing and unverified verdicts through the real stat adapter', async () => {
+      const original = window.fileUtils
+      window.fileUtils = { ...original, stat: ipcFs.stat }
+      try {
+        vi.mocked(tauriInvoke).mockRejectedValueOnce({
+          code: 'MT_FS_NOT_FOUND',
+          message: 'File no longer exists'
+        })
+        await expect(statFileExists('/tmp/missing.md')).resolves.toBe(false)
+
+        vi.mocked(tauriInvoke).mockRejectedValueOnce({
+          code: 'MT_FS_PATH_DENIED',
+          message: 'No such file or directory'
+        })
+        await expect(statFileExists('/tmp/unverified.md')).resolves.toBeUndefined()
+      } finally {
+        window.fileUtils = original
+      }
     })
   })
 

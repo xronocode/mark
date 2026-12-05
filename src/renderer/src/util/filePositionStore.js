@@ -238,8 +238,10 @@ export const statFileExists = async (pathname) => {
   let info
   try {
     info = await stat(pathname)
-  } catch (e) {
-    const code = String((e && (e.code || e.id || e.message)) || e || '')
+  } catch (error) {
+    // ipcInvoke keeps the native filesystem rejection as the cause.
+    const rejection = error?.cause ?? error
+    const code = String((rejection && (rejection.code || rejection.id || rejection.message)) || rejection || '')
     return code.includes(STAT_NOT_FOUND_HINT) ? false : undefined
   }
   if (!info) return undefined
