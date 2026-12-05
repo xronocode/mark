@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest'
+import path from 'node:path'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createDocumentOperations } from '@/util/documentOperations'
 import { setActivePinia } from 'pinia'
 import { setupTestPinia } from '../pinia'
@@ -438,6 +439,10 @@ describe('Native editor session recovery', () => {
 })
 
 describe('Workspace watcher lifetime during editor teardown', () => {
+  beforeEach(() => {
+    window.path = path
+  })
+
   it.each([
     ['create with a late success', 'create', true],
     ['modify with a late success', 'modify', true],
@@ -449,9 +454,9 @@ describe('Workspace watcher lifetime during editor teardown', () => {
     const { ipcFs, ipcWatch } = await import('@/ipc/runtime')
     const editor = useEditorStore()
     const project = useProjectStore()
-    const root = '/workspace/owned-root'
-    const pathname = root + '/open.md'
-    const latePath = root + '/created-after-reopen.md'
+    const root = path.resolve('/workspace', 'owned-root')
+    const pathname = path.join(root, 'open.md')
+    const latePath = path.join(root, 'created-after-reopen.md')
     editor.tabs = [{ id: 'local', pathname, markdown: '# local draft', isSaved: false }]
     const listener = vi.spyOn(ipcWatch, 'subscribe').mockImplementation(async () => vi.fn())
     let settleStat
@@ -478,7 +483,9 @@ describe('Workspace watcher lifetime during editor teardown', () => {
       expect(editor.tabs[0]).toMatchObject({ markdown: '# local draft', isSaved: false })
 
       await newListener({ kind: 'create', paths: [latePath] })
-      expect(treeEvent).toHaveBeenCalledWith('add', expect.objectContaining({ pathname: latePath }))
+      expect(treeEvent).toHaveBeenCalledWith('add', expect.objectContaining({
+        pathname: latePath, name: 'created-after-reopen.md'
+      }))
       expect(project.projectTrees.map(tree => tree.pathname)).toEqual([root])
     } finally {
       await project.CLOSE_PROJECT(root)
@@ -497,9 +504,9 @@ describe('Workspace watcher lifetime during editor teardown', () => {
     const { invoke } = await import('@tauri-apps/api/core')
     const editor = useEditorStore()
     const project = useProjectStore()
-    const root = '/workspace/current-root'
-    const nextRoot = '/workspace/other-root'
-    const draft = { id: 'draft', pathname: root + '/local.md', markdown: '# own draft', isSaved: false }
+    const root = path.resolve('/workspace', 'current-root')
+    const nextRoot = path.resolve('/workspace', 'other-root')
+    const draft = { id: 'draft', pathname: path.join(root, 'local.md'), markdown: '# own draft', isSaved: false }
     editor.tabs = [draft]
     const release = vi.fn()
     const listener = vi.spyOn(ipcWatch, 'subscribe').mockResolvedValue(release)
@@ -533,8 +540,8 @@ describe('Workspace watcher lifetime during editor teardown', () => {
     const { useProjectStore } = await import('@/store/project')
     const { ipcFs, ipcWatch } = await import('@/ipc/runtime')
     const project = useProjectStore()
-    const root = '/workspace/reopened-root'
-    const pathname = root + '/next.md'
+    const root = path.resolve('/workspace', 'reopened-root')
+    const pathname = path.join(root, 'next.md')
     const failure = new Error('retired subscription failed')
     let rejectRetired
     const pending = new Promise((_resolve, reject) => { rejectRetired = reject })
@@ -577,8 +584,8 @@ describe('Workspace watcher lifetime during editor teardown', () => {
     const { ipcFs, ipcWatch } = await import('@/ipc/runtime')
     const editor = useEditorStore()
     const project = useProjectStore()
-    const root = '/workspace/reconcile-root'
-    const pathname = root + '/open.md'
+    const root = path.resolve('/workspace', 'reconcile-root')
+    const pathname = path.join(root, 'open.md')
     editor.tabs = [{ id: 'local', pathname, markdown: '# keep this draft', isSaved: false }]
     const subscribe = vi.spyOn(ipcWatch, 'subscribe').mockResolvedValue(vi.fn())
     const stat = vi.spyOn(ipcFs, 'stat')
@@ -590,6 +597,7 @@ describe('Workspace watcher lifetime during editor teardown', () => {
       project.ADD_PROJECT(root)
       await subscribe.mock.calls[0][1]({ kind: 'remove', paths: [pathname] })
 
+      expect(stat).toHaveBeenCalledExactlyOnceWith(pathname)
       expect(treeEvent).not.toHaveBeenCalled()
       if (unlinkTab) expect(fileChange).toHaveBeenCalledExactlyOnceWith('unlink', { pathname })
       else expect(fileChange).not.toHaveBeenCalled()

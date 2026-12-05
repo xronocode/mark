@@ -35,6 +35,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { createI18n } from 'vue-i18n'
 import { useEditorStore } from '@/store/editor'
+import { useLayoutStore } from '@/store/layout'
 import { usePinnedStore } from '@/store/pinned'
 import FileSections from '@/components/sideBar/fileSections.vue'
 import english from '../../../../static/locales/en.json'
@@ -245,6 +246,23 @@ describe('components/sideBar/fileSections.vue', () => {
     expect(pinnedList).toEqual([tab.pathname])
     expect(pane('pinned').find('.section-pin-current').exists()).toBe(false)
     expect(document.activeElement).toBe(row(tab.pathname, 'pinned').get('.section-open').element)
+  })
+
+  it('updates the empty Pinned instructions when the tab strip is shown or hidden', async () => {
+    pinnedList = []
+    await mountSections('pinned')
+    const layout = useLayoutStore()
+    const instructions = pane('pinned').get('.section-empty p')
+    expect(instructions.text()).toContain('document info')
+
+    layout.showTabBar = true
+    await flushPromises()
+    expect(instructions.text()).toContain('Drag a saved Markdown tab')
+
+    layout.showTabBar = false
+    await flushPromises()
+    expect(instructions.text()).toContain('document info')
+    expect(invoke.mock.calls.filter(([command]) => command === 'mt_prefs_mutate_pin')).toHaveLength(0)
   })
 
   it('does not pin a different document when the active tab changes during a press', async () => {
@@ -681,6 +699,26 @@ describe('components/sideBar/fileSections.vue', () => {
     removed.element.blur()
     await flushPromises()
     expect(names()).toEqual(['y-second.md'])
+  })
+
+  it('removes only the Recent entry whose remove control received the pointer press', async () => {
+    await mountSections()
+    const newest = row('/tmp/z-newest.md').get('.section-remove').element
+    const second = row('/tmp/y-second.md').get('.section-remove').element
+    const press = target => target.dispatchEvent(new MouseEvent('pointerdown', { button: 0, bubbles: true }))
+    const release = target => target.dispatchEvent(new MouseEvent('click', { button: 0, detail: 1, bubbles: true }))
+
+    press(newest)
+    release(second)
+    await flushPromises()
+    expect(invoke.mock.calls.filter(([command]) => command === 'mt_recent_remove')).toHaveLength(0)
+
+    press(second)
+    release(second)
+    await flushPromises()
+    expect(invoke.mock.calls.filter(([command]) => command === 'mt_recent_remove'))
+      .toEqual([['mt_recent_remove', { path: '/tmp/y-second.md' }]])
+    expect(names()).toEqual(['z-newest.md'])
   })
 
   it('keeps the day label while focused, then updates at local midnight without reading history again', async () => {
@@ -1236,6 +1274,21 @@ describe('components/sideBar/fileSections.vue', () => {
     expect(document.activeElement).toBe(trigger.element)
   })
 
+  it('dismisses pinned actions when the pane scrolls without mutating pinned files', async () => {
+    await mountSections('pinned')
+    const panel = pane('pinned')
+    const trigger = row('/tmp/pin-b.md', 'pinned').get('.section-row-actions')
+    await trigger.trigger('click')
+    expect(trigger.attributes('aria-expanded')).toBe('true')
+
+    await panel.trigger('scroll')
+
+    expect(panel.find('[role="menu"]').exists()).toBe(false)
+    expect(trigger.attributes('aria-expanded')).toBe('false')
+    expect(names('pinned')).toEqual(['pin-a.md', 'pin-b.md', 'pin-gone.md'])
+    expect(invoke.mock.calls.filter(([command]) => command === 'mt_prefs_mutate_pin')).toHaveLength(0)
+  })
+
   it('retries a refused pin write against the committed order', async () => {
     await mountSections('pinned')
     failPinWrite = true
@@ -1300,6 +1353,10 @@ describe('components/sideBar/fileSections.vue', () => {
     await second.trigger('dragover', { dataTransfer })
     expect(dataTransfer.dropEffect).toBe('move')
     await first.trigger('drop')
+
+    await first.trigger('dragstart', { dataTransfer })
+    await first.trigger('dragend', { dataTransfer })
+    await second.trigger('drop', { clientY: 1 })
 
     await first.get('.section-row-actions').trigger('dragstart', { dataTransfer })
     await second.trigger('drop')
