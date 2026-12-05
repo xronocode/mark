@@ -215,8 +215,7 @@ const layoutStore = useLayoutStore()
 const recentlyClosedStore = useRecentlyClosedStore()
 
 const pinnedStore = usePinnedStore()
-const { currentFile } = storeToRefs(editorStore)
-const tabs = computed(() => editorStore.displayedTabs ?? editorStore.tabs)
+const { currentFile, displayedTabs: tabs } = storeToRefs(editorStore)
 
 const strip = ref(null)
 const overflowButton = ref(null)
