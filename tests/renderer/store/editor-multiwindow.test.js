@@ -797,9 +797,10 @@ describe('Workspace watcher lifetime during editor teardown', () => {
   })
 
   it.each([
-    ['a temporarily inaccessible file', false, false],
-    ['a path that now names a directory', true, true]
-  ])('handles a remove event for %s without deleting the tree entry', async (_, pathIsDirectory, unlinkTab) => {
+    ['a temporarily inaccessible file', false, false, { code: 'MT_FS_PERMISSION' }],
+    ['a stat rejection without an error payload', false, false, null],
+    ['a path that now names a directory', true, true, undefined]
+  ])('handles a remove event for %s without deleting the tree entry', async (_, pathIsDirectory, unlinkTab, error) => {
     setActivePinia(setupTestPinia())
     const { useProjectStore } = await import('@/store/project')
     const { ipcFs, ipcWatch } = await import('@/ipc/runtime')
@@ -811,7 +812,7 @@ describe('Workspace watcher lifetime during editor teardown', () => {
     const subscribe = vi.spyOn(ipcWatch, 'subscribe').mockResolvedValue(vi.fn())
     const stat = vi.spyOn(ipcFs, 'stat')
     if (pathIsDirectory) stat.mockResolvedValueOnce({ isFile: false, isDirectory: true })
-    else stat.mockRejectedValueOnce({ code: 'MT_FS_PERMISSION' })
+    else stat.mockRejectedValueOnce(error)
     const fileChange = vi.spyOn(editor, 'APPLY_FILE_CHANGE').mockImplementation(() => {})
     const treeEvent = vi.spyOn(project, '_processTreeEvent')
     try {
