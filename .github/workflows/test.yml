@@ -284,6 +284,7 @@ jobs:
           $roaming = Join-Path $env:APPDATA $identity
           $app = $null
           $forward = $null
+          $documentForward = $null
           $primaryEditorHandle = [long]0
           $verifiedEditorHandles = @()
           $observedReadiness = Join-Path $evidence 'native-readiness.jsonl'
@@ -316,6 +317,8 @@ jobs:
               [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
               [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint owner);
               [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr window, uint message, IntPtr first, IntPtr second);
+              [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+              public static long ForegroundHandle() { return GetForegroundWindow().ToInt64(); }
               [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out int value, int size);
               public sealed class Sample {
                   public long Handle { get; set; }
@@ -514,15 +517,33 @@ jobs:
               $first = @(Await-Samples 1 'light' 1 120)
               $primaryEditorHandle = $first[0].Handle
               $verifiedEditorHandles = @($primaryEditorHandle)
-              $forward = Start-Process -FilePath $binary -ArgumentList '--new-window', ('"' + $fixtures[1] + '"') -PassThru
+              $forward = Start-Process -FilePath $binary -ArgumentList '--new-window' -PassThru
               $result.forwardedPid = $forward.Id
-              if (!$forward.WaitForExit(40000) -or $forward.ExitCode -ne 0) { throw 'Opening Secondary.md in the running app failed' }
-              $light = @(Await-Samples 2 'light' 2)
+              $result.secondEditorLaunch = 'visible-welcome'
+              if (!$forward.WaitForExit(40000) -or $forward.ExitCode -ne 0) { throw 'Opening a visible Welcome in the running app failed' }
+              $light = @(Await-Samples 2 'light' 2 120)
               $verifiedEditorHandles = @($light.Handle)
-              $nativeLog = Get-Content -LiteralPath (Join-Path $evidence 'native.err') -Raw
+              $secondaryHandle = @($light.Handle | Where-Object { $_ -ne $primaryEditorHandle })
+              if ($secondaryHandle.Count -ne 1) { throw 'Visible Welcome did not create a distinct editor' }
+              $until = [DateTime]::UtcNow.AddSeconds(15)
+              while ([MarkMicaWindows]::ForegroundHandle() -ne $secondaryHandle[0] -and [DateTime]::UtcNow -lt $until) {
+                  Start-Sleep -Milliseconds 150
+              }
+              if ([MarkMicaWindows]::ForegroundHandle() -ne $secondaryHandle[0]) { throw 'The new Welcome did not gain native focus' }
+              $result.secondaryFocusBeforeDocumentOpen = $secondaryHandle[0]
+              $documentForward = Start-Process -FilePath $binary -ArgumentList ('"' + $fixtures[1] + '"') -PassThru
+              $result.documentForwardPid = $documentForward.Id
+              if (!$documentForward.WaitForExit(40000) -or $documentForward.ExitCode -ne 0) { throw 'Ordinary file open into the focused Welcome failed' }
+              $deadline = [DateTime]::UtcNow.AddSeconds(40)
+              do {
+                  $nativeLog = Get-Content -LiteralPath (Join-Path $evidence 'native.err') -Raw
+                  if ($nativeLog -match 'BLOCK_OPENED path=.*Secondary[.]md') { break }
+                  Start-Sleep -Milliseconds 150
+              } while ([DateTime]::UtcNow -lt $deadline)
               if ($nativeLog -notmatch 'BLOCK_OPENED path=.*Primary[.]md' -or $nativeLog -notmatch 'BLOCK_OPENED path=.*Secondary[.]md') {
                   throw 'Both candidate fixture files were not opened'
               }
+              if ([MarkMicaWindows]::ForegroundHandle() -ne $secondaryHandle[0]) { throw 'The ordinary file open did not keep focus in the second editor' }
               if ((Theme-Invocations 'system') -lt 2 -or $first[0].Handle -notin $light.Handle) { throw 'Second independent editor is missing' }
               $watchRoots = @($nativeLog -split '\r?\n' | Where-Object { $_ -match '^\[FsWatcher\]\[start\]\[BLOCK_REGISTER_NOTIFY ' })
               if ($watchRoots.Count -eq 0 -or @($watchRoots | Where-Object {
@@ -561,11 +582,13 @@ jobs:
               throw
           } finally {
               $failures = [System.Collections.Generic.List[string]]::new()
-              if ($forward -and !$forward.HasExited) {
-                  try {
-                      [void]$forward.CloseMainWindow()
-                      if (!$forward.WaitForExit(5000)) { throw "Forwarding process remained active: $($forward.Id)" }
-                  } catch { $failures.Add($_.Exception.Message) }
+              foreach ($client in @($forward, $documentForward)) {
+                  if ($client -and !$client.HasExited) {
+                      try {
+                          [void]$client.CloseMainWindow()
+                          if (!$client.WaitForExit(5000)) { throw "Forwarding process remained active: $($client.Id)" }
+                      } catch { $failures.Add($_.Exception.Message) }
+                  }
               }
               if ($app -and !$app.HasExited) {
                   try {
@@ -642,7 +665,7 @@ jobs:
                       if ($result.status -eq 'passed') { $failures.Add($_.Exception.Message) }
                   }
               }
-              if ((!$app -or $app.HasExited) -and (!$forward -or $forward.HasExited)) {
+              if ((!$app -or $app.HasExited) -and (!$forward -or $forward.HasExited) -and (!$documentForward -or $documentForward.HasExited)) {
                   $uninstaller = Join-Path $installed 'uninstall.exe'
                   if (Test-Path -LiteralPath $uninstaller) {
                       try {
