@@ -1,0 +1,76 @@
+{
+  "revision": "1510675111353ada7c997a890335b38528b2ff91",
+  "tree": "e9cac4c6d1440eeaa41d2c21cb187b4dbcafb06a",
+  "candidateCaptureSha256": "df1313c139099de0ea7ebf9c402376d36e300d4278465f5cf0be7ccd81ccbee7",
+  "profile": {
+    "editorSessionsV1": {
+      "primary": "0123456789abcdef0123456789abcdef",
+      "records": [
+        {
+          "focusOrder": 2,
+          "id": "0123456789abcdef0123456789abcdef",
+          "snapshot": {
+            "active": "fixture:Primary.md",
+            "folders": [],
+            "formats": [
+              {
+                "dirty": false,
+                "format": {
+                  "encoding": "utf8",
+                  "finalNewline": 3,
+                  "isBom": false,
+                  "lineEnding": "lf"
+                },
+                "pathname": "fixture:Primary.md"
+              }
+            ],
+            "tabs": [
+              "fixture:Primary.md"
+            ]
+          }
+        },
+        {
+          "focusOrder": 1,
+          "id": "47d7842bd5699b796eacb4706c86d650",
+          "snapshot": {
+            "active": "fixture:Secondary.md",
+            "folders": [],
+            "formats": [
+              {
+                "dirty": false,
+                "format": {
+                  "encoding": "utf8",
+                  "finalNewline": 3,
+                  "isBom": false,
+                  "lineEnding": "lf"
+                },
+                "pathname": "fixture:Secondary.md"
+              }
+            ],
+            "tabs": [
+              "fixture:Secondary.md"
+            ]
+          }
+        }
+      ],
+      "version": 1
+    },
+    "lastSessionTabs": [
+      "fixture:Primary.md"
+    ],
+    "lastSessionActive": "fixture:Primary.md",
+    "lastSessionFolders": [],
+    "lastSessionFormats": [
+      {
+        "dirty": false,
+        "format": {
+          "encoding": "utf8",
+          "finalNewline": 3,
+          "isBom": false,
+          "lineEnding": "lf"
+        },
+        "pathname": "fixture:Primary.md"
+      }
+    ]
+  }
+}
