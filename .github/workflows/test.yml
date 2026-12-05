@@ -283,9 +283,6 @@ jobs:
           $local = Join-Path $env:LOCALAPPDATA $identity
           $roaming = Join-Path $env:APPDATA $identity
           $app = $null
-          $rendererTrace = $null
-          $traceStop = Join-Path $root 'renderer-trace.stop'
-          $traceScript = Join-Path $root 'renderer-trace.mjs'
           $primaryEditorHandle = [long]0
           $verifiedEditorHandles = @()
           $observedReadiness = Join-Path $evidence 'native-readiness.jsonl'
@@ -493,7 +490,7 @@ jobs:
               $preferencesPath = Join-Path $local 'Cache'
               New-Item -ItemType Directory -Path $preferencesPath -Force | Out-Null
               $sessionIds = @('00000000000000000000000000000001', '00000000000000000000000000000002')
-              $records = @(for ($index = 0; $index -lt $fixtures.Count; $index++) {
+              $records = @(for ($index = 0; $index -lt 1; $index++) {
                   @{
                       id = $sessionIds[$index]
                       focusOrder = 10 - $index
@@ -526,112 +523,33 @@ jobs:
                   RedirectStandardOutput = Join-Path $evidence 'native.out'
                   RedirectStandardError = Join-Path $evidence 'native.err'
               }
-              $port = 19378
-              $traceLog = Join-Path $evidence 'renderer-trace.jsonl'
-              @'
-          import { appendFileSync, existsSync } from 'node:fs'
-          import { setTimeout as delay } from 'node:timers/promises'
-
-          const [port, outfile, stopFile] = process.argv.slice(2)
-          const sockets = new Map()
-          const epoch = performance.now()
-          const record = (type, details) => appendFileSync(outfile, JSON.stringify({
-            type, elapsedMs: Math.round(performance.now() - epoch), ...details,
-          }) + '\n')
-          const snapshot = `JSON.stringify({
-            label: window.__TAURI_INTERNALS__?.metadata?.currentWindow?.label ?? null,
-            readyState: document.readyState,
-            visibility: document.visibilityState,
-            vueMounted: Boolean(document.querySelector('#app')?.__vue_app__),
-            hasFocus: document.hasFocus(),
-            navigation: Math.round(performance.now()),
-          })`
-
-          function connect(target) {
-            const id = target.id
-            const url = new URL(target.webSocketDebuggerUrl)
-            if (!['127.0.0.1', 'localhost'].includes(url.hostname) || url.port !== port) {
-              throw new Error('Unexpected WebView debugger endpoint')
-            }
-            const socket = new WebSocket(url)
-            const state = { socket, pending: false, last: null }
-            sockets.set(id, state)
-            socket.addEventListener('open', () => {
-              record('target', { id, url: target.url })
-              socket.send(JSON.stringify({ id: 1, method: 'Runtime.enable' }))
-            })
-            socket.addEventListener('message', ({ data }) => {
-              const event = JSON.parse(String(data))
-              if (event.id === 2) {
-                state.pending = false
-                const result = event.result?.result?.value
-                if (!result) return
-                const value = JSON.parse(result)
-                const identity = JSON.stringify({ ...value, navigation: undefined })
-                if (identity !== state.last) {
-                  record('state', { id, ...value })
-                  state.last = identity
-                }
-              }
-              if (event.method === 'Runtime.consoleAPICalled') {
-                const text = event.params.args.map(arg => arg.value ?? arg.description ?? '').join(' ')
-                if (/\[boot\]|BLOCK_.*(IPC|TABS|MICA|DRAIN)|setupIpcListeners failed|security|denied/i.test(text) ||
-                    ['warning', 'error'].includes(event.params.type)) {
-                  record('console', { id, level: event.params.type, text: text.slice(0, 1200) })
-                }
-              }
-              if (event.method === 'Runtime.exceptionThrown') {
-                const detail = event.params.exceptionDetails
-                record('exception', { id, text: detail.exception?.description?.slice(0, 1600) ?? detail.text })
-              }
-            })
-            socket.addEventListener('error', () => record('socketError', { id }))
-            socket.addEventListener('close', () => {
-              record('closed', { id })
-              sockets.delete(id)
-            })
-          }
-
-          record('start', {})
-          try {
-            while (!existsSync(stopFile) && performance.now() - epoch < 215000) {
-              try {
-                const response = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(450) })
-                if (response.ok) {
-                  for (const target of await response.json()) {
-                    if (target.type !== 'page' || !target.webSocketDebuggerUrl) continue
-                    if (!sockets.has(target.id)) connect(target)
-                  }
-                }
-              } catch (error) {
-                if (error.message === 'Unexpected WebView debugger endpoint') throw error
-                // The loop starts before WebView exists and outlives its last target.
-              }
-              for (const state of sockets.values()) {
-                if (state.socket.readyState !== WebSocket.OPEN || state.pending) continue
-                state.pending = true
-                state.socket.send(JSON.stringify({ id: 2, method: 'Runtime.evaluate',
-                  params: { expression: snapshot, returnByValue: true } }))
-              }
-              await delay(180)
-            }
-          } finally {
-            for (const { socket } of sockets.values()) socket.close()
-            record('stop', {})
-          }
-          '@ | Set-Content -LiteralPath $traceScript -Encoding utf8
-              $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-address=127.0.0.1 --remote-debugging-port=$port"
-              $traceArguments = @('"{0}"' -f $traceScript; "$port"; '"{0}"' -f $traceLog; '"{0}"' -f $traceStop)
-              $rendererTrace = Start-Process -FilePath (Get-Command node.exe).Source -ArgumentList $traceArguments -PassThru -NoNewWindow -RedirectStandardError (Join-Path $evidence 'renderer-trace.err') -RedirectStandardOutput (Join-Path $evidence 'renderer-trace.out')
-              $result.rendererTracePid = $rendererTrace.Id
               $app = Start-Process @start
               $result.appPid = $app.Id
               if (!$app.HasExited) { $result.appSession = $app.SessionId }
               Record-Result
-              $result.secondEditorLaunch = 'restored-profile'
-              $light = @(Await-Samples 2 'light' 2 150)
+              $primary = @(Await-Samples 1 'light' 1 90)
+              $primaryEditorHandle = [long]$primary[0].Handle
+              $verifiedEditorHandles = @($primaryEditorHandle)
+              $previousLightInvocations = Theme-Invocations 'light'
+              $result.secondEditorLaunch = 'visible-welcome'
+              $forwarded = Start-Process -FilePath $binary -ArgumentList '--new-window' -PassThru
+              $result.forwardedPid = $forwarded.Id
+              if (!$forwarded.WaitForExit(30000) -or $forwarded.ExitCode -ne 0 -or $app.HasExited) {
+                  throw 'The explicit request did not return to the owned running instance'
+              }
+              $result.forwardedExitCode = $forwarded.ExitCode
+              $light = @(Await-Samples 2 'light' ($previousLightInvocations + 1) 90)
               $verifiedEditorHandles = @($light.Handle)
-              $primaryEditorHandle = [long]$light[0].Handle
+              if ($verifiedEditorHandles -notcontains $primaryEditorHandle) { throw 'Original editor was replaced' }
+              $result.visibleWelcomeHandles = @($verifiedEditorHandles)
+              $result.visibleWelcomeConfirmed = $true
+              Record-Result
+              $quotedFixture = '"{0}"' -f $fixtures[1]
+              $documentDispatch = Start-Process -FilePath $binary -ArgumentList $quotedFixture -PassThru
+              if (!$documentDispatch.WaitForExit(30000) -or $documentDispatch.ExitCode -ne 0 -or $app.HasExited) {
+                  throw 'The normal document request did not return to the owned running instance'
+              }
+              $result.documentDispatchExitCode = $documentDispatch.ExitCode
               $deadline = [DateTime]::UtcNow.AddSeconds(45)
               do {
                   $nativeLog = Get-Content -LiteralPath (Join-Path $evidence 'native.err') -Raw
@@ -641,9 +559,12 @@ jobs:
                   if ($openedFixtures.Count -eq 2) { break }
                   Start-Sleep -Milliseconds 150
               } while ([DateTime]::UtcNow -lt $deadline)
-              if ($openedFixtures.Count -ne 2) { throw 'Saved session did not restore both local fixture files' }
+              if ($openedFixtures.Count -ne 2) { throw 'The two editors did not open both local fixture files' }
               if ((Theme-Invocations 'system') -lt 2) { throw 'Second independent editor is missing' }
-              $result.restoredFixtures = $openedFixtures
+              if ([regex]::Matches($nativeLog, '\[main\]\[single_instance\]\[BLOCK_FORWARDED').Count -ne 2) {
+                  throw 'The running instance did not receive the explicit editor request'
+              }
+              $result.openedFixtures = $openedFixtures
               $watchRoots = @($nativeLog -split '\r?\n' | Where-Object { $_ -match '^\[FsWatcher\]\[start\]\[BLOCK_REGISTER_NOTIFY ' })
               if ($watchRoots.Count -eq 0 -or @($watchRoots | Where-Object {
                   $_.IndexOf($evidence, [StringComparison]::OrdinalIgnoreCase) -ge 0
@@ -681,17 +602,6 @@ jobs:
               throw
           } finally {
               $failures = [System.Collections.Generic.List[string]]::new()
-              if ($rendererTrace) {
-                  try {
-                      Set-Content -LiteralPath $traceStop -Value 'stop'
-                      if (!$rendererTrace.WaitForExit(10000) -or $rendererTrace.ExitCode -ne 0) {
-                          throw 'The owned renderer trace did not exit normally'
-                      }
-                      $result.rendererTraceExited = $true
-                  } catch {
-                      $failures.Add($_.Exception.Message)
-                  }
-              }
               if ($app -and !$app.HasExited) {
                   try {
                       $closed = [System.Collections.Generic.List[long]]::new()
@@ -703,7 +613,11 @@ jobs:
                               $verifiedEditorHandles = @($primaryEditorHandle)
                           }
                       }
-                      $secondaryHandles = @($verifiedEditorHandles | Where-Object { $_ -ne $primaryEditorHandle })
+                      $visibleMicaHandles = @([MarkMicaWindows]::Backdrops($appOwner) |
+                          Where-Object { $_.HResult -eq 0 -and $_.Backdrop -eq 2 } |
+                          Select-Object -ExpandProperty Handle)
+                      $secondaryHandles = @(($verifiedEditorHandles + $visibleMicaHandles) |
+                          Where-Object { $_ -ne $primaryEditorHandle } | Sort-Object -Unique)
                       foreach ($handle in $secondaryHandles) {
                           if (!([MarkMicaWindows]::Owns($handle, $appOwner))) { throw "Verified secondary editor $handle disappeared before Close" }
                           if (!([MarkMicaWindows]::RequestClose($handle, $appOwner))) { throw "Native Close could not be routed to secondary editor $handle" }
@@ -775,7 +689,7 @@ jobs:
                           if ($uninstall.ExitCode -ne 0) { throw "Uninstall failed with $($uninstall.ExitCode)" }
                       } catch { $failures.Add($_.Exception.Message) }
                   }
-                  foreach ($path in @($installed, $local, $roaming, $payload, $target, $installer, $fixtureRoot, $uia, $traceScript, $traceStop)) {
+                  foreach ($path in @($installed, $local, $roaming, $payload, $target, $installer, $fixtureRoot, $uia)) {
                       try {
                           if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
                           if (Test-Path -LiteralPath $path) { throw "QA artifact survived at $path" }
