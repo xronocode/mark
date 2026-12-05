@@ -1114,6 +1114,41 @@ mod close_quit {
     }
 
     #[test]
+    fn quit_refuses_a_new_editor_outside_its_snapshot_and_blocks_admission_after_sealing() {
+        let windows = EditorWindows::default();
+        let primary = windows.register_primary().unwrap();
+        windows.mark_ready(&primary);
+        let before = windows.quit_participants().unwrap();
+
+        let newcomer = windows.reserve_editor(None).unwrap();
+        assert!(windows.quit_participants().is_none());
+        windows.mark_ready(&newcomer);
+        assert!(windows.freeze_quit_editor(&primary));
+        assert_eq!(
+            windows.commit_quit(&before, |_| panic!("unexpected persistence")).unwrap_err(),
+            "MT_EDITOR_QUIT_STALE"
+        );
+        windows.unfreeze_editor(&primary);
+
+        let current = windows.quit_participants().unwrap();
+        assert_eq!(current.len(), 2);
+        for target in &current {
+            assert!(windows.freeze_quit_editor(target));
+        }
+        windows.commit_quit(&current, |ids| {
+            assert_eq!(ids.len(), 2);
+            Ok(())
+        }).unwrap();
+        assert!(windows.reserve_editor(None).is_none());
+        assert!(windows.quit_participants().is_none());
+        let directory = tempfile::tempdir().unwrap();
+        assert_eq!(
+            windows.reserve_open(&newcomer, directory.path().join("after-quit.md")),
+            Err("MT_EDITOR_QUIT_FROZEN")
+        );
+    }
+
+    #[test]
     fn quit_refuses_a_replaced_participant_and_seals_only_the_current_frozen_editors() {
         let windows = EditorWindows::default();
         let old = windows.register_primary().unwrap();
@@ -1599,6 +1634,34 @@ mod open_ownership {
             editors.reserve_open(&main, path),
             Ok(OpenAdmission::Deliver(_))
         ));
+    }
+
+    #[test]
+    fn rejects_save_reservations_for_a_different_path_or_a_retired_window() {
+        let editors = EditorWindows::default();
+        let primary = editors.register_primary().unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let intended = directory.path().join("intended.md");
+        let unrelated = directory.path().join("unrelated.md");
+
+        let write = editors.reserve_save_target(&primary, None, &intended).unwrap();
+        assert_eq!(
+            write.prepare_saved_document(&primary, &unrelated, None),
+            Err("MT_DOCUMENT_INVALID_PATH")
+        );
+        assert_eq!(editors.adopted_owner(&unrelated), None);
+        editors.remove(&primary);
+        assert_eq!(
+            write.prepare_saved_document(&primary, &intended, None),
+            Err("MT_EDITOR_UNAVAILABLE")
+        );
+        drop(write);
+
+        let replacement = editors.register_primary().unwrap();
+        let actual = editors.reserve_save_target(&replacement, None, &intended).unwrap();
+        let ticket = actual.prepare_saved_document(&replacement, &intended, None).unwrap().unwrap();
+        assert!(editors.commit_adoption(&replacement, &ticket.wire()));
+        assert_eq!(editors.adopted_owner(&intended), Some(replacement));
     }
 
     #[test]
