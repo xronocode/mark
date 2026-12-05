@@ -117,8 +117,8 @@ export const usePinnedStore = defineStore('pinned', {
       let invalidated = false
       // Keep observing through a failed write while Retry owns the intent.
       // A path that leaves and returns must not revive that old action.
-      const stop = watch(isCurrent, (current) => {
-        if (!current) invalidated = true
+      const stop = watch(() => Boolean(isCurrent()), () => {
+        invalidated = true
       }, { flush: 'sync', once: true })
       pinGuardStops.set(this, stop)
       const releaseGuard = () => {

@@ -1,10 +1,10 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Locator } from '@playwright/test'
 import { installTauriShim } from './fixtures/tauri-shim'
-import { bootEditor } from './fixtures/helpers'
+import { bootEditor, openFileTab } from './fixtures/helpers'
 
 // START_MODULE_CONTRACT
 //   PURPOSE: Verify the editor tab strip at Welcome and after opening documents.
-//   SCOPE: Initial visibility, the stored hide choice, and exactly one new tab per activation.
+//   SCOPE: Initial visibility, the stored hide choice, exactly one new tab per activation, and focus handoff between overflow and document disclosure.
 //   DEPENDS: Built renderer, Playwright, canonical Tauri shim.
 //   LINKS: .grace/changes/active/C-EDITOR-TAB-STRIP-DEFAULT/plan.xml.
 //   ROLE: TEST
@@ -82,4 +82,36 @@ test.describe('editor-tab-strip', () => {
     expect(await page.evaluate(() => (window as any).__invokeLog
       .filter((command: string) => command === 'mt_recent_add' || command === 'mt_prefs_mutate_pin'))).toEqual([])
   })
+
+  for (const input of ['pointer', 'keyboard'] as const) {
+    test(`overflow and the title disclosure take turns owning focus with ${input}`, async ({ page }) => {
+      await installTauriShim(page)
+      await bootEditor(page, { sideBarVisibility: false })
+      for (let index = 1; index <= 8; index++) {
+        await openFileTab(page, `/tmp/mark-e2e/long-document-${index}-for-overflow.md`, `# Document ${index}`)
+      }
+      const overflow = page.locator('.open-documents-toggle')
+      const title = page.locator('.titlebar-title-btn')
+      const details = page.locator('.doc-info-popover')
+      const list = page.locator('#editor-open-documents')
+      const activate = (button: Locator) => input === 'pointer' ? button.click() : button.press('Enter')
+
+      await expect(overflow).toBeVisible()
+      await activate(overflow)
+      await expect(list).toBeVisible()
+      await expect(details).toBeHidden()
+
+      await activate(title)
+      await expect(details).toBeVisible()
+      await expect(list).toBeHidden()
+
+      await activate(overflow)
+      await expect(list).toBeVisible()
+      await expect(details).toBeHidden()
+
+      await page.keyboard.press('Escape')
+      await expect(list).toBeHidden()
+      await expect(overflow).toBeFocused()
+    })
+  }
 })

@@ -657,14 +657,13 @@ onMounted(() => {
         pinned: pinnedStore.isPinned(item.pathname)
       }]))
     }
+    const { id, snapshot } = dragSource
     pinDrag.start(tab, () => drake.cancel(true))
     stopDragValidation?.()
     stopDragValidation = watch([
       () => pinnedStore.pinnedFiles.slice(),
       () => editorStore.tabs.map((item) => [item, item.pathname])
     ], () => {
-      if (!dragSource) return
-      const { id, snapshot } = dragSource
       if (!unchangedDragTab(snapshot, id) ||
           (dragDestination && !unchangedDragTab(snapshot, dragDestination.toId))) pinDrag.cancel()
     }, { flush: 'sync' })
