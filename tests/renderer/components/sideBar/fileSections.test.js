@@ -626,6 +626,33 @@ describe('components/sideBar/fileSections.vue', () => {
     expect(pending).toHaveLength(2)
   })
 
+  it('rechecks a visible pin after a successful document open supersedes its pending stat', async () => {
+    const path = '/tmp/pin-a.md'
+    let rejectOldStat
+    const oldStat = new Promise((_, reject) => { rejectOldStat = reject })
+    invoke.mockImplementation((command, args) => {
+      if (command !== 'mt_fs_stat' || args.path !== path) return invokeFixture(command, args)
+      const reads = statReads().filter(([, options]) => options.path === path)
+      return reads.length === 1 ? oldStat : Promise.reject(NOT_FOUND)
+    })
+
+    await mountSections('pinned')
+    expect(statReads().filter(([, args]) => args.path === path)).toHaveLength(1)
+    // A successful file open publishes this availability update through the pin store.
+    usePinnedStore().SET_PATH_AVAILABILITY(path, 'present')
+    rejectOldStat(NOT_FOUND)
+    await flushPromises()
+    expect(row(path, 'pinned').get('.section-open').attributes('aria-disabled')).toBeUndefined()
+    expect(usePinnedStore().isKnownMissing(path)).toBe(false)
+
+    await wrapper.setProps({ activePane: 'files' })
+    await wrapper.setProps({ activePane: 'pinned' })
+    await flushPromises()
+    expect(statReads().filter(([, args]) => args.path === path)).toHaveLength(2)
+    expect(row(path, 'pinned').get('.section-open').attributes('aria-disabled')).toBe('true')
+    expect(usePinnedStore().isKnownMissing(path)).toBe(true)
+  })
+
   it('checks preloaded pins only when visible and starts at most four stats at once', async () => {
     pinnedList = Array.from({ length: 6 }, (_, index) => `/tmp/pin-${index}.md`)
     const pending = new Map()
