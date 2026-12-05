@@ -65,7 +65,7 @@ use crate::m001_lifecycle::{CloseState, CloseStateMachine};
 use crate::m013b::state::{GrantKind, SecurityCtx};
 use std::path::Path;
 use std::sync::Mutex;
-use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
 
 /// Process-global Mutex around the main window's CloseStateMachine.
 /// Wrapped so Tauri's `manage()` accepts it as a managed-state type.
