@@ -39,7 +39,7 @@
         <Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m001_editor_</Command>
       </MustPassCommand>
       <MustPassCommand>
-        <Command budgetSeconds="120">node node_modules/vitest/vitest.mjs run tests/renderer/store/editor-multiwindow.test.js tests/renderer/store/session-restore.test.js tests/renderer/store/preferences-write-truth.test.js tests/renderer/store/pinned.test.js tests/renderer/ipc/contract-listener.test.ts tests/renderer/ipc/contract-correlated.test.ts tests/renderer/commands/menu-consistency.test.js src/renderer/__tests__/bootstrap-ipc.test.js src/renderer/__tests__/pending_opens_invariants.test.js tests/renderer/bookmark-persistence-warning.test.js tests/renderer/bootstrap-ipc.test.ts tests/renderer/store/bootstrap-ipc-coverage.test.js</Command>
+        <Command budgetSeconds="120">node node_modules/vitest/vitest.mjs run tests/renderer/store/editor-multiwindow.test.js tests/renderer/store/session-restore.test.js tests/renderer/store/preferences-write-truth.test.js tests/renderer/store/pinned.test.js tests/renderer/ipc/contract-listener.test.ts tests/renderer/ipc/contract-correlated.test.ts tests/renderer/commands/menu-consistency.test.js src/renderer/__tests__/bootstrap-ipc.test.js src/renderer/__tests__/pending_opens_invariants.test.js tests/renderer/bookmark-persistence-warning.test.js tests/renderer/bootstrap-ipc.test.ts tests/renderer/store/bootstrap-ipc-coverage.test.js tests/renderer/pages/app-deep.test.js</Command>
       </MustPassCommand>
     </TargetAssertions>
     <DurableScope>
@@ -94,6 +94,7 @@
       <Glob>static/locales/*.json</Glob>
       <File>test/fixtures/ipc-channels/tauri.v2.json</File>
       <File>tests/renderer/store/editor-multiwindow.test.js</File>
+      <File>tests/renderer/pages/app-deep.test.js</File>
       <File>tests/renderer/store/session-restore.test.js</File>
       <File>tests/renderer/store/preferences-write-truth.test.js</File>
       <File>tests/renderer/store/pinned.test.js</File>
