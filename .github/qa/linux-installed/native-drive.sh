@@ -55,7 +55,7 @@ origin_x, origin_y = map(int, sys.argv[3:])
 with open(sys.argv[1], encoding="utf-8", newline="") as stream:
     words = [
         row for row in csv.DictReader(stream, delimiter="\t")
-        if row["level"] == "5" and row["text"] and float(row["conf"]) >= 30
+        if row["level"] == "5" and row["text"] and float(row["conf"]) >= 10
         and origin_x - 8 <= int(row["left"]) <= origin_x + 640
         and origin_y + 5 <= int(row["top"]) <= origin_y + 345
     ]
@@ -66,6 +66,8 @@ for i in range(len(words) - len(target) + 1):
     if [row["text"].casefold() for row in part] != target:
         continue
     if max(int(row["top"]) for row in part) - min(int(row["top"]) for row in part) > 10:
+        continue
+    if sum(float(row["conf"]) for row in part) / len(part) < 60:
         continue
     first = part[0]
     found.append((int(first["left"]) + int(first["width"]) // 2,
