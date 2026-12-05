@@ -46,6 +46,25 @@ describe('New Window shortcut routing', () => {
     }
   })
 
+  it('leaves New Window untouched until the renderer knows its platform', () => {
+    const previousPlatform = window.electron.process.platform
+    window.electron.process.platform = ''
+    const find = vi.spyOn(menuBridge, 'findCommandInRegistry')
+    const uninstall = installWindowMenuAccelerators()
+    try {
+      const event = new KeyboardEvent('keydown', {
+        code: 'KeyN', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true
+      })
+      document.body.dispatchEvent(event)
+      expect(find).not.toHaveBeenCalled()
+      expect(event.defaultPrevented).toBe(false)
+    } finally {
+      uninstall()
+      find.mockRestore()
+      window.electron.process.platform = previousPlatform
+    }
+  })
+
   it('leaves other macOS keys, repeat and composition with the editor', () => {
     const previousPlatform = window.electron.process.platform
     window.electron.process.platform = 'darwin'
