@@ -274,6 +274,7 @@ jobs:
           $identity = 'com.xronocode.mark.qa.multiwindow.1b283f5e-mica-x64'
           $root = Join-Path $env:RUNNER_TEMP 'mark-mica-1b283f5e'
           $evidence = Join-Path $root 'evidence'
+          $fixtureRoot = Join-Path $root 'documents'
           $target = Join-Path $root 'target'
           $installed = Join-Path $root 'installed'
           $payload = Join-Path $root 'payload'
@@ -480,9 +481,13 @@ jobs:
                   throw 'Installed x64 binary did not contain Mica coverage mappings'
               }
               $result.mappedMicaLines = $mappedFiles[0].summary.lines.count
-              $fixtures = @(@('Primary.md', 'Secondary.md') | ForEach-Object { Join-Path $evidence $_ })
+              New-Item -ItemType Directory -Path $fixtureRoot | Out-Null
+              $fixtures = @(@('Primary.md', 'Secondary.md') | ForEach-Object { Join-Path $fixtureRoot $_ })
+              $result.fixtureDirectory = $fixtureRoot
+              $result.diagnosticDirectory = $evidence
               foreach ($fixture in $fixtures) { Set-Content -LiteralPath $fixture -Value "# $([IO.Path]::GetFileNameWithoutExtension($fixture)) Mica QA" }
               $fixtureDigests = @($fixtures | ForEach-Object { Digest $_ })
+              $result.fixtureSha256 = $fixtureDigests
               $preferencesPath = Join-Path $local 'Cache'
               New-Item -ItemType Directory -Path $preferencesPath -Force | Out-Null
               @{ language = 'en'; theme = 'paper'; lightModeTheme = 'paper'; darkModeTheme = 'ink'; followSystemTheme = $false; autoCheckUpdates = $false; restoreSessionOnLaunch = $false } |
@@ -519,6 +524,14 @@ jobs:
                   throw 'Both candidate fixture files were not opened'
               }
               if ((Theme-Invocations 'system') -lt 2 -or $first[0].Handle -notin $light.Handle) { throw 'Second independent editor is missing' }
+              $watchRoots = @($nativeLog -split '\r?\n' | Where-Object { $_ -match '^\[FsWatcher\]\[start\]\[BLOCK_REGISTER_NOTIFY ' })
+              if ($watchRoots.Count -eq 0 -or @($watchRoots | Where-Object {
+                  $_.IndexOf($evidence, [StringComparison]::OrdinalIgnoreCase) -ge 0
+              }).Count -ne 0) { throw 'Document watcher must stay outside actively written test diagnostics' }
+              if (@($watchRoots | Where-Object { $_.IndexOf($fixtureRoot, [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count -eq 0) {
+                  throw 'Document watcher did not register the isolated fixture directory'
+              }
+              $result.fixtureWatchIsolated = $true
               $keep = $first[0].Handle
               $beforeDark = Theme-Invocations 'dark'
               Invoke-Theme $keep 'Theme: Light'
@@ -599,7 +612,7 @@ jobs:
                       }
                   }
               }
-              if ($app -and $app.HasExited -and $result.status -eq 'passed') {
+              if ($app -and $app.HasExited -and $result['normalApplicationExit'] -eq $true) {
                   try {
                       $applicationProfile = Join-Path $evidence "mark-$($app.Id).profraw"
                       if (!(Test-Path -LiteralPath $applicationProfile -PathType Leaf) -or
@@ -623,7 +636,11 @@ jobs:
                               Set-Content -LiteralPath $report -Encoding utf8
                           if ($LASTEXITCODE -ne 0 -or (Get-Item -LiteralPath $report).Length -eq 0) { throw "LLVM $format export failed" }
                       }
-                  } catch { $failures.Add($_.Exception.Message) }
+                      $result.coverageCaptured = $true
+                  } catch {
+                      $result.coverageFailure = $_.Exception.Message
+                      if ($result.status -eq 'passed') { $failures.Add($_.Exception.Message) }
+                  }
               }
               if ((!$app -or $app.HasExited) -and (!$forward -or $forward.HasExited)) {
                   $uninstaller = Join-Path $installed 'uninstall.exe'
@@ -633,7 +650,7 @@ jobs:
                           if ($uninstall.ExitCode -ne 0) { throw "Uninstall failed with $($uninstall.ExitCode)" }
                       } catch { $failures.Add($_.Exception.Message) }
                   }
-                  foreach ($path in @($installed, $local, $roaming, $payload, $target, $installer)) {
+                  foreach ($path in @($installed, $local, $roaming, $payload, $target, $installer, $fixtureRoot)) {
                       try {
                           if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
                           if (Test-Path -LiteralPath $path) { throw "QA artifact survived at $path" }
