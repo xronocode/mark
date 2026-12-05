@@ -367,7 +367,7 @@ impl EditorSessions {
         if tabs + restored_folders == 0 {
             if created {
                 if let Some(window) = app.get_webview_window(target.label()) {
-                    let _ = window.destroy();
+                    let _ = crate::m001_editor_windows::destroy_editor_window(&window);
                 }
             }
             return None;

@@ -562,7 +562,7 @@ pub async fn mt_close_window(
             advance_to_destroy(&sm_state);
         }
         safe_eprintln!("[m001][save_close][BLOCK_DESTROY_WINDOW label={}]", window.label());
-        window.destroy().map_err(|error| error.to_string())
+        crate::m001_editor_windows::destroy_editor_window(&window).map_err(|error| error.to_string())
     })();
     if result.is_err() {
         editors.unfreeze_editor(&target);

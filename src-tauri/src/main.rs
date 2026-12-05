@@ -467,7 +467,7 @@ async fn open_cli_window(app: tauri::AppHandle, files: Vec<LaunchOpen>) -> Resul
             Ok(editor) if editors.await_ready(&editor).await => created = Some(editor),
             Ok(editor) => {
                 if let Some(window) = app.get_webview_window(editor.label()) {
-                    let _ = window.destroy();
+                    let _ = m001_editor_windows::destroy_editor_window(&window);
                 }
                 failure = Some("MT_EDITOR_UNAVAILABLE".into());
             }
@@ -498,7 +498,7 @@ async fn open_cli_window(app: tauri::AppHandle, files: Vec<LaunchOpen>) -> Resul
             if has_local_selection {
                 let _ = window.show();
             } else {
-                let _ = window.destroy();
+                let _ = m001_editor_windows::destroy_editor_window(&window);
             }
         }
     }
