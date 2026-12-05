@@ -1084,6 +1084,78 @@ mod close_quit {
         windows.mark_ready(&replacement);
         assert!(!windows.settle_window_close(&replacement, &late));
     }
+
+    #[test]
+    fn expired_close_requests_do_not_block_quit_or_authorize_destruction() {
+        let windows = EditorWindows::default();
+        let main = windows.register_primary().unwrap();
+        let peer = windows.reserve_editor(None).unwrap();
+        windows.mark_ready(&main);
+        assert!(windows.quit_participants().is_none());
+        windows.mark_ready(&peer);
+
+        let request = windows.begin_window_close(&main).unwrap();
+        assert!(windows.quit_participants().is_none());
+        assert!(!windows.freeze_quit_editor(&main));
+        windows.lock().windows.get_mut(main.label()).unwrap()
+            .closing.as_mut().unwrap().expires = std::time::Instant::now();
+
+        assert_eq!(windows.quit_participants().unwrap().len(), 2);
+        assert!(!windows.settle_window_close(&main, "invalid-token"));
+        assert!(!windows.settle_window_close(&main, &request));
+        assert!(windows.freeze_quit_editor(&main));
+        assert!(windows.begin_window_close(&main).is_none());
+        assert!(windows.begin_window_close(&peer).is_some());
+        assert!(windows.session_writer_identity(&main).is_none());
+        assert!(windows.session_writer_identity(&peer).is_some());
+        assert!(windows.reserve_editor(None).is_none());
+        windows.unfreeze_editor(&main);
+        assert!(windows.session_writer_identity(&main).is_some());
+    }
+
+    #[test]
+    fn quit_refuses_a_replaced_participant_and_seals_only_the_current_frozen_editors() {
+        let windows = EditorWindows::default();
+        let old = windows.register_primary().unwrap();
+        let peer = windows.reserve_editor(None).unwrap();
+        windows.mark_ready(&old);
+        windows.mark_ready(&peer);
+        let stale_order = windows.quit_participants().unwrap();
+        windows.remove(&old);
+        let primary = windows.register_primary().unwrap();
+        windows.mark_ready(&primary);
+        windows.record_focus(&peer);
+        let current_order = windows.quit_participants().unwrap();
+        assert_eq!(current_order, [peer.clone(), primary.clone()]);
+
+        assert!(!windows.freeze_quit_editor(&old));
+        assert!(windows.freeze_quit_editor(&peer));
+        assert_eq!(
+            windows.commit_quit(&current_order, |_| panic!("unprepared participant")).unwrap_err(),
+            "MT_EDITOR_QUIT_STALE"
+        );
+        assert!(windows.freeze_quit_editor(&primary));
+        assert_eq!(
+            windows.commit_quit(&stale_order, |_| panic!("stale participant")).unwrap_err(),
+            "MT_EDITOR_QUIT_STALE"
+        );
+        assert!(windows.quit_participants().is_none());
+
+        let peer_id = windows.session_identity(&peer).unwrap().0;
+        let primary_id = windows.session_identity(&primary).unwrap().0;
+        windows.commit_quit(&current_order, |identities| {
+            assert_eq!(identities, [(peer_id, 2), (primary_id, 1)]);
+            Ok(())
+        }).unwrap();
+
+        assert!(!windows.freeze_quit_editor(&peer));
+        assert!(windows.begin_window_close(&primary).is_none());
+        assert!(windows.session_writer_identity(&peer).is_none());
+        assert_eq!(
+            windows.commit_quit(&current_order, |_| panic!("Quit already sealed")).unwrap_err(),
+            "MT_EDITOR_QUIT_STALE"
+        );
+    }
 }
 
 #[cfg(test)]
