@@ -724,6 +724,57 @@ mod tests {
     }
 
     #[test]
+    fn quitting_without_open_editors_preserves_the_previous_session_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("prefs.json");
+        let prefs = PrefsState::from_path(file.clone());
+        let windows = EditorWindows::default();
+        let editor = windows.register_primary().unwrap();
+        let sessions = EditorSessions::default();
+        let saved = path(dir.path(), "saved.md");
+        sessions.commit(&prefs, &windows, &editor, 1, snapshot(&saved)).unwrap();
+        let bytes = std::fs::read(&file).unwrap();
+        windows.remove(&editor);
+
+        let participants = windows.quit_participants().unwrap();
+        assert!(participants.is_empty());
+        sessions.commit_app_quit(&prefs, &windows, &participants, Vec::new()).unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), bytes);
+        assert_eq!(prefs.get(TABS), Some(json!([saved])));
+    }
+
+    #[test]
+    fn quitting_with_only_a_secondary_editor_projects_its_saved_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let prefs = PrefsState::from_path(dir.path().join("prefs.json"));
+        let windows = EditorWindows::default();
+        let primary = windows.register_primary().unwrap();
+        let secondary = windows.reserve_editor(None).unwrap();
+        windows.mark_ready(&secondary);
+        let secondary_id = format!("{:032x}", windows.session_identity(&secondary).unwrap().0);
+        let legacy = path(dir.path(), "legacy.md");
+        let current = path(dir.path(), "secondary.md");
+        prefs.set_many(snapshot(&legacy).legacy_projection()).unwrap();
+        windows.remove(&primary);
+
+        let sessions = EditorSessions::default();
+        assert_eq!(
+            sessions.commit_app_quit(&prefs, &windows, &[secondary.clone()], Vec::new()).unwrap_err(),
+            "MT_EDITOR_SESSION_INVALID"
+        );
+        assert!(prefs.get(SESSION_KEY).is_none());
+        assert_eq!(prefs.get(TABS), Some(json!([legacy])));
+
+        assert!(windows.freeze_quit_editor(&secondary));
+        sessions.commit_app_quit(&prefs, &windows, &[secondary], vec![snapshot(&current)]).unwrap();
+        let profile = SessionProfile::decode(&prefs.get(SESSION_KEY).unwrap()).unwrap();
+        assert_eq!(profile.primary, secondary_id);
+        assert_eq!(profile.records.len(), 1);
+        assert_eq!(profile.records[0].snapshot.active, Some(current.clone()));
+        assert_eq!(prefs.get(TABS), Some(json!([current])));
+    }
+
+    #[test]
     fn final_quit_write_failure_keeps_the_previous_generation_and_allows_retry() {
         let dir = tempfile::tempdir().unwrap();
         let profile = dir.path().join("profile");
