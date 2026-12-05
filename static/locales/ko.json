@@ -1314,6 +1314,7 @@
     "copyright": "Copyright © Jocs 2017+, tkaixiang 2024+, xronocode 2026+"
   },
   "workspace": {
+    "fileOwnedByAnotherEditor": "이 작업의 영향을 받는 파일이 다른 창에 열려 있습니다. 해당 창에서 파일을 닫은 다음 다시 시도하세요.",
     "bookmarkPersistenceFailedTitle": "파일 접근 권한을 저장하지 못했습니다",
     "bookmarkPersistenceFailedMessage": "지금은 작업을 계속할 수 있습니다. Mark를 다시 시작하면 이 파일이나 폴더를 다시 선택해야 할 수 있습니다. 디스크 여유 공간과 쓰기 권한을 확인한 다음 다시 선택하여 접근 권한을 저장하세요.",
     "chooser": {

@@ -83,6 +83,9 @@ vi.mock('@/util/pageWidthStore', () => ({
 }))
 
 import notice from '@/services/notification'
+import bus from '@/bus'
+import { IpcError, IpcErrorCode } from '@/ipc/contract'
+import { rename } from '@/util/fileSystem'
 import { moveTableLayoutsEntry } from '@/util/tableLayoutStore'
 import { moveFilePositionsEntry } from '@/util/filePositionStore'
 import { movePageWidthEntry } from '@/util/pageWidthStore'
@@ -181,6 +184,52 @@ describe('store/project.js moveItem (C-SIDEBAR-MOVE-FILE)', () => {
     expect(moveTableLayoutsEntry).not.toHaveBeenCalled()
     expect(store.clipboard).toEqual({ type: 'cut', src: '/root/a/one.md' })
     expect(notice.notify).toHaveBeenCalled()
+  })
+
+  const ownershipRefusal = { code: 'MT_DOCUMENT_PATH_OWNED', message: 'MT_DOCUMENT_PATH_OWNED' }
+
+  it('explains an ownership refusal after a sidebar move without migrating any state', async () => {
+    fileUtils.move.mockRejectedValueOnce(new IpcError(
+      IpcErrorCode.UNKNOWN_COMMAND, '[object Object]', 'mt::fs::move', ownershipRefusal
+    ))
+
+    expect(await store.moveItem('/root/a/one.md', '/root/b')).toBe(false)
+
+    expect(notice.notify).toHaveBeenCalledOnce()
+    expect(notice.notify).toHaveBeenCalledWith(expect.objectContaining({
+      message: 'workspace.fileOwnedByAnotherEditor'
+    }))
+    expect(moveTableLayoutsEntry).not.toHaveBeenCalled()
+  })
+
+  it('explains why an open file in another editor cannot be renamed', async () => {
+    store.renameCache = '/root/a/one.md'
+    vi.mocked(rename).mockRejectedValueOnce(new IpcError(
+      IpcErrorCode.UNKNOWN_COMMAND, '[object Object]', 'mt::fs::move', ownershipRefusal
+    ))
+
+    await store.RENAME_IN_SIDEBAR('renamed.md')
+
+    expect(rename).toHaveBeenCalledWith('/root/a/one.md', '/root/a/renamed.md')
+    expect(notice.notify).toHaveBeenCalledOnce()
+    expect(notice.notify).toHaveBeenCalledWith(expect.objectContaining({
+      message: 'workspace.fileOwnedByAnotherEditor'
+    }))
+  })
+
+  it('explains a raw ownership refusal when moving a file to the trash', async () => {
+    store.activeItem = { pathname: '/root/a/one.md' }
+    vi.mocked(window.electron.ipcRenderer.invoke).mockRejectedValueOnce(ownershipRefusal)
+    store.LISTEN_FOR_SIDEBAR_CONTEXT_MENU()
+    const [, remove] = vi.mocked(bus.on).mock.calls.findLast(([event]) => event === 'SIDEBAR::remove')
+
+    remove()
+    await vi.waitFor(() => expect(notice.notify).toHaveBeenCalledOnce())
+
+    expect(window.electron.ipcRenderer.invoke).toHaveBeenCalledWith('mt::fs-trash-item', '/root/a/one.md')
+    expect(notice.notify).toHaveBeenCalledWith(expect.objectContaining({
+      message: 'workspace.fileOwnedByAnotherEditor'
+    }))
   })
 
   it('clears the clipboard when the moved file was its source', async () => {
