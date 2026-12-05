@@ -19,6 +19,7 @@
       <Command>cargo test --manifest-path src-tauri/Cargo.toml --bin mark link_click_</Command>
       </Commands>
       <Scenarios>
+        <Scenario>C-EDITOR-MULTIWINDOW T-001: assert the default and emulated readiness budgets, missing acknowledgement, immediate ready delivery, and replacement of a pending lifetime. On installed Windows verify the observed limit, real second-window session restoration and bytes on ARM64 with x64 Mark, plus the existing Windows x64 bootstrap timeout and teardown.</Scenario>
         <Scenario>C-EDITOR-MULTIWINDOW T-005: installed macOS verifies the system AppKit Quit path with two dirty editors. An active Close prevents Quit. Duplicate system requests share one prompt, Cancel keeps both drafts, and a subsequent Save and Discard writes only the selected document before exit.</Scenario>
         <Scenario>C-EDITOR-MULTIWINDOW AC-MW-08: the native registry test round-trips a private event payload through the JSON data argument. Renderer tests exercise local search and watch delivery and disposal. Installed tests require that concurrent searches and watchers in separate native editors receive their own results.</Scenario>
         <Scenario>C-EDITOR-MULTIWINDOW T-005: native tests exercise duplicate Quit, mismatched and stale replies, cancellation after an earlier approval, deferred external input, frozen ownership and a single durable two-editor profile. A failed profile update retains the previous generation, and closing an editor retires its saved record and rejects a late autosave.</Scenario>
@@ -38,6 +39,7 @@
       <scenario-security-stabilization-001>C-SEC-AUDIT-FIXES: The registered compatibility link command is fenced before opener access; link_click_refuses_bare_command, link_click_refuses_prefixed_command, link_click_opens_document_sibling, link_click_refuses_escape_from_document_dir and link_click_http_unchanged exercise the real validation seam in m_v1_compat.rs.</scenario-security-stabilization-001>
       </Scenarios>
       <Markers>
+        <Marker>[m001][lifecycle][BLOCK_EDITOR_READY_WAIT]</Marker>
         <Marker>[m001][lifecycle][BLOCK_OS_QUIT_INTERCEPTED]</Marker>
         <Marker>[v1_compat][link][BLOCK_LINK_DOCUMENT_TAB]</Marker>
         <Marker>[TauriShell][main][BLOCK_BUILD_APP]</Marker>

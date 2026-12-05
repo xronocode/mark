@@ -85,3 +85,10 @@ On the installed macOS build at `9e40f6a44e04a16ba67d57eb61bed4812342d1f6`, the 
 The installed macOS package at `c202547f7a3ebbb4d5733a4bcfd4b643f51744fa` recorded a physical Close on a newly created second editor while a native View preference was being committed. The preference reached disk and updated the menu. The Close did not destroy the editor and subsequent Quit attempts returned `MT_EDITOR_QUIT_BUSY` until the request expired. Invoking native Quit after expiration closed both windows. The original fixture hashes matched after exit.
 
 The renderer had reported readiness through the pending-open drain before the app shell registered its Close listener. The regression test sends a scoped Close with a correlated request token as the readiness invoke begins. The pre-change test delivered zero callbacks. The revised bootstrap waits for the editor's targeted listener registration before invoking the drain. Settings still has no Close listener. The corresponding installed retest is pending.
+
+
+## Native editor readiness under Windows emulation
+
+The installed x64 build on Windows 11 ARM64 timed out on the hidden second editor when the readiness limit was eight seconds. In the diagnostic package, changing that one limit to 150 seconds restored both saved files, preserved their bytes and passed both native DWM theme transitions. In the first theme sampling phase the primary renderer applied its theme at 71.222 seconds, the second HWND appeared in the native sample at 76.083 seconds and the second renderer applied its theme at 154.096 seconds. The diagnostic binary was removed after native Quit. This evidence supports a scoped production correction. The installed acceptance runs use a separate, unmodified candidate checkout.
+
+The production wait keeps the normal eight-second limit and uses 150 seconds only for an x64 Windows build running on a native ARM64 host through emulation. The pending outcome records elapsed time and the limit. The window must still acknowledge readiness under the original lifetime. The Windows platform and installed checks remain open until rerun on the candidate.
