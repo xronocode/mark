@@ -987,6 +987,43 @@ test.describe('sidebar tree screenshots (C-51)', () => {
   }
 })
 
+test('resizes Files across multiple pointer moves without starting a file drag', async ({ page }) => {
+  await page.setViewportSize({ width: 1050, height: 620 })
+  await bootTree(page, baseState())
+  for (let i = 0; i < 30; i++) {
+    await emitAdd(page, ROOT + '/resize-file-' + i + '.md', true)
+  }
+  const sidebar = page.locator('.side-bar')
+  await expect(sidebar.locator('.side-bar-file', { hasText: 'resize-file-29.md' })).toBeVisible()
+  const divider = sidebar.locator('.drag-bar')
+  const box = await divider.boundingBox()
+  if (!box) throw new Error('The sidebar resize divider is unavailable')
+  const initialWidth = await sidebar.evaluate(panel => panel.getBoundingClientRect().width)
+  const dragStarts = await page.evaluateHandle(() => {
+    const targets: string[] = []
+    document.addEventListener('dragstart', event => {
+      targets.push((event.target as HTMLElement).className)
+    }, { capture: true })
+    return targets
+  })
+
+  const x = box.x + box.width / 2
+  const y = box.y + box.height / 2
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  try {
+    for (let offset = 8; offset <= 64; offset += 8) {
+      await page.mouse.move(x + offset, y)
+      await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())))
+    }
+  } finally {
+    await page.mouse.up()
+  }
+  expect(await dragStarts.jsonValue()).toEqual([])
+  await expect.poll(() => sidebar.evaluate(panel => panel.getBoundingClientRect().width))
+    .toBe(initialWidth + 64)
+})
+
 test('Files restores the same expanded tree after pane and sidebar visibility changes', async ({ page }) => {
   await page.setViewportSize({ width: 600, height: 400 })
   await bootTree(page, baseState())
