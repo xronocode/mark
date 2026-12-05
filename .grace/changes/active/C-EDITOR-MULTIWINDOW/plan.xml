@@ -87,6 +87,8 @@
       <File>src/renderer/src/store/preferences.js</File>
       <File>src/renderer/src/store/pinned.js</File>
       <File>src/renderer/src/store/recentlyClosed.js</File>
+      <File>src/renderer/src/util/filePositionStore.js</File>
+      <File>tests/renderer/ipc/runtime-fs.test.ts</File>
       <File>src/renderer/src/util/documentOperations.js</File>
       <File>src/renderer/src/util/menuChecks.js</File>
       <Glob>src/renderer/src/ipc/contract/*.ts</Glob>
@@ -158,7 +160,10 @@
           <Criterion>Test remote-owned trash through an explicit ownership refusal before route execution. Where a native mutation route already exists, prove the same operation succeeds for an authorized eligible path. For a host where desktop trash is unavailable, record that baseline limitation and assert the distinct owner-conflict verdict separately from the existing unsupported-operation result.</Criterion>
           <Criterion>Keep Recently Closed history with its owning editor. Consume successful reopens and confirmed-missing entries, with the existing missing notice. Retain unverified, denied or transient failures. Reopen Closed Tab selects the current document owner. Reopen All resolves the full batch in recorded strip order and selects the rightmost successful was-active entry or, when none succeeds, the last successful entry. Apply that selection once to its actual owner.</Criterion>
         </AcceptanceCriteria>
-        <Verification><Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m001_editor_windows::open_ownership</Command></Verification>
+        <Verification>
+          <Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m001_editor_windows::open_ownership</Command>
+          <Command budgetSeconds="120">node node_modules/vitest/vitest.mjs run tests/renderer/ipc/runtime-fs.test.ts tests/renderer/util/file-position-store.test.js tests/renderer/store/recently-closed.test.js</Command>
+        </Verification>
       </T-003>
       <T-004>
         <Title>Store per-editor sessions in the native atomic preference transaction</Title>
