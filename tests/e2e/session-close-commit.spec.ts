@@ -18,9 +18,7 @@
 //          Tauri IPC, no network, no real window destroy automation).
 //   HARNESS: installTauriShim + __mockInvoke per-test overrides; the
 //          window-close path is driven through the REAL renderer close
-//          channel — app.vue registers LISTEN_FOR_CLOSE on the
-//          'mt::ask-for-close' electron bridge (window.electron.ipcRenderer.on
-//          → Tauri listen), and the spec fires it with the shim's
+//          channel registered in bootstrap-ipc.js. The spec fires it with the shim's
 //          __emitFakeEvent('mt::ask-for-close'). Ordering evidence reads
 //          the shim's __invokeLog (every invoke command is appended in
 //          call order); the settlement sentinel is pushed by the injected

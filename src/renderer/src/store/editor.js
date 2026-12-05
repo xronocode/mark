@@ -1173,24 +1173,22 @@ export const useEditorStore = defineStore('editor', {
       }
     },
 
-    LISTEN_FOR_CLOSE() {
-      window.electron.ipcRenderer.on('mt::ask-for-close', async (_event, payload) => {
-        const request = payload?.request
-        let completed = false
-        try {
-          const outcome = await this.REQUEST_DOCUMENT_OPERATION({
-            kind: 'window-close',
-            commit: () => this._commitDocumentWindow('mt_close_window', request ? { request } : undefined)
+    async APPLY_WINDOW_CLOSE(payload) {
+      const request = payload?.request
+      let completed = false
+      try {
+        const outcome = await this.REQUEST_DOCUMENT_OPERATION({
+          kind: 'window-close',
+          commit: () => this._commitDocumentWindow('mt_close_window', request ? { request } : undefined)
+        })
+        completed = outcome?.status === 'completed'
+      } finally {
+        if (request && !completed) {
+          await invokeDocumentCommand('mt_cancel_window_close', { request }).catch(error => {
+            console.warn('[EditorStore][windowClose][BLOCK_CANCEL_FAILED]', error)
           })
-          completed = outcome?.status === 'completed'
-        } finally {
-          if (request && !completed) {
-            await invokeDocumentCommand('mt_cancel_window_close', { request }).catch(error => {
-              console.warn('[EditorStore][windowClose][BLOCK_CANCEL_FAILED]', error)
-            })
-          }
         }
-      })
+      }
     },
 
     ASK_FOR_SAVE_ALL(closeTabs) {

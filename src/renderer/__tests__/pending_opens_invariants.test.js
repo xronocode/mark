@@ -321,8 +321,8 @@ describe('V-M-025 trace-invariants (log-grep parser)', () => {
   })
 
   it.each([
-    ['main', 17],
-    ['editor-1234', 16],
+    ['main', 18],
+    ['editor-1234', 17],
     ['settings', 10]
   ])('LISTENERS_READY matches all %s registrations (count=%i)', async (windowLabel, expectedCount) => {
     const { trace, handlers, invoke } = await runBootstrapWithTrace({ drainPaths: [], windowLabel })

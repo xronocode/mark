@@ -131,12 +131,12 @@ function captureLogs() {
 // ─── test suite ────────────────────────────────────────────────────
 
 describe('bootstrap-ipc / setupIpcListeners (M-025 reorder)', () => {
-  it('registers all 17 main listeners, emits LISTENERS_READY then DRAIN_INVOKED', async () => {
+  it('registers all 18 main listeners, emits LISTENERS_READY then DRAIN_INVOKED', async () => {
     const { setupIpcListeners, handlers } = await freshBootstrap()
     const cap = captureLogs()
     await setupIpcListeners()
 
-    expect(handlers.size).toBe(17)
+    expect(handlers.size).toBe(18)
     const channels = Array.from(handlers.keys()).sort()
     expect(channels).toEqual(
       [
@@ -150,6 +150,7 @@ describe('bootstrap-ipc / setupIpcListeners (M-025 reorder)', () => {
         'mt::bootstrap-editor',
         'mt::open-new-tab',
         'mt::restore-editor-folders',
+        'mt::ask-for-close',
         'mt::prepare-app-quit',
         'mt::cancel-app-quit',
         'mt::open-file-failed',

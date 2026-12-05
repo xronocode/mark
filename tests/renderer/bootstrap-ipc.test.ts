@@ -22,14 +22,7 @@
  *     `vi.resetModules()` so `installed` flag resets between tests
  *     since bootstrap-ipc.js holds it as module-level state).
  *
- * NOTE on editor.js#LISTEN_FOR_CLOSE coverage:
- *   `mt::ask-for-close` is registered inside editor.js (not
- *   bootstrap-ipc.js) via `window.electron.ipcRenderer.on(...)`. Wave-1
- *   already covers registration; the dialog flow uses ElMessageBox which
- *   we already mock. Driving confirm/cancel/close outcomes lives in the
- *   editor test surface — added at the end of this file as a focused
- *   companion suite that re-mounts editor with three ElMessageBox
- *   resolutions to exercise the three branches in lines 464–505.
+ * Native Close state transitions are covered by the editor store tests.
  */
 
 // ─── per-file mocks ────────────────────────────────────────────────
@@ -72,6 +65,7 @@ const __editorStub: Record<string, any> = {
   END_BOOT_PHASE: vi.fn(),
   UPDATE_CURRENT_FILE: vi.fn(),
   PREPARE_APP_QUIT: vi.fn(),
+  APPLY_WINDOW_CLOSE: vi.fn(),
   CANCEL_APP_QUIT: vi.fn(),
   _notifyFileOpenError: vi.fn()
 }
@@ -149,11 +143,11 @@ describe('bootstrap-ipc / setupIpcListeners', () => {
     // and matches the Wave-1 idiom.
   })
 
-  it('registers all 17 listeners and logs the BLOCK_ALL_LISTENERS marker', async () => {
+  it('registers all 18 listeners and logs the BLOCK_ALL_LISTENERS marker', async () => {
     const { setupIpcListeners, handlers } = await freshBootstrap()
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
     await setupIpcListeners()
-    expect(handlers.size).toBe(17)
+    expect(handlers.size).toBe(18)
     const channels = Array.from(handlers.keys()).sort()
     expect(channels).toEqual(
       [
@@ -167,6 +161,7 @@ describe('bootstrap-ipc / setupIpcListeners', () => {
         'mt::bootstrap-editor',
         'mt::open-new-tab',
         'mt::restore-editor-folders',
+        'mt::ask-for-close',
         'mt::prepare-app-quit',
         'mt::cancel-app-quit',
         'mt::open-file-failed',
@@ -178,6 +173,26 @@ describe('bootstrap-ipc / setupIpcListeners', () => {
     )
     expect(log).toHaveBeenCalledWith('[boot][ipc][BLOCK_ALL_LISTENERS_REGISTERED]')
     log.mockRestore()
+  })
+
+  it('can handle a native Close as soon as the editor tells native it is ready', async () => {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const { setupIpcListeners, handlers, listen } = await freshBootstrap()
+    const payload = { request: 'close-during-boot' }
+    invoke.mockImplementation(async (command: string) => {
+      if (command === 'mt_drain_pending_opens') {
+        handlers.get('mt::ask-for-close')?.({ payload })
+      }
+      return []
+    })
+
+    try {
+      await setupIpcListeners()
+      expect(listen).not.toHaveBeenCalledWith('mt::ask-for-close', expect.any(Function))
+      expect(__editorStub.APPLY_WINDOW_CLOSE).toHaveBeenCalledExactlyOnceWith(payload)
+    } finally {
+      invoke.mockReset()
+    }
   })
 
   it('recovers queued bookmark failures after pending opens and consumes live wakeups', async () => {
@@ -206,6 +221,7 @@ describe('bootstrap-ipc / setupIpcListeners', () => {
       const { setupIpcListeners, handlers } = await freshBootstrap()
       await setupIpcListeners()
       expect(handlers.has('mt::bookmark-persistence-warning')).toBe(false)
+      expect(handlers.has('mt::ask-for-close')).toBe(false)
       expect(handlers.has('mt::prepare-app-quit')).toBe(false)
       expect(handlers.has('mt::cancel-app-quit')).toBe(false)
       expect(handlers.has('mt::restore-editor-folders')).toBe(false)
@@ -868,38 +884,7 @@ describe('bootstrap-ipc / setupIpcListeners', () => {
   })
 })
 
-// ─── editor.js#LISTEN_FOR_CLOSE companion suite ───────────────────
-//
-// Drives the three ElMessageBox outcomes (confirm-with-named, confirm-
-// without-named, cancel/Don't Save, close X) that flow through
-// `mt::ask-for-close`. This listener is registered inside editor.js
-// itself but uses the same `bootstrap-ipc`-style event boundary, so
-// covering it here keeps the integration-flow tests in one file.
-//
-// Wave-1 already verified the listener registration; here we drive the
-// dialog branches by mocking ElMessageBox.confirm to resolve / reject.
-
-describe('editor.LISTEN_FOR_CLOSE — dialog flow', () => {
-  // The editor store is heavyweight (49KB + muya); we re-use the same
-  // mock surface that `tests/renderer/store/editor.test.ts` set up. To
-  // avoid duplicating ~80 lines of mock plumbing, we do a focused mount
-  // here that inherits the global `vi.mock` registry — vitest hoists
-  // these per-file, so we re-declare the minimum needed.
-
-  // NOTE: implementing all three branches end-to-end here would require
-  // re-mocking commands/notification/i18n/sibling-stores in this same
-  // file. That conflicts with the bootstrap-ipc mocks above (different
-  // store stubs, different bus). Phase-6 e2e is the right home for the
-  // full dialog flow against real Element Plus + real stores.
-  //
-  // In the meantime, Wave-1 already asserts:
-  //   1. listener registers on mt::ask-for-close (editor.test.ts:705).
-  //   2. CLOSE_UNSAVED_TAB / ASK_FOR_SAVE_ALL exercise the same
-  //      ElMessageBox.confirm reject paths (covered in editor.test.ts).
-  // So branch coverage of LISTEN_FOR_CLOSE's 3 outcomes is reachable
-  // through the existing CLOSE_UNSAVED_TAB tests. Leaving an explicit
-  // marker so a future agent who finds this test file knows where to
-  // pick up.
+describe('Native Close dialog flow', () => {
   it.todo('confirm with named tabs → mt::save-and-close-tabs + mt::close-window (Phase-6 e2e)')
   it.todo("cancel ('Don't Save') → mt::close-window directly (Phase-6 e2e)")
   it.todo('close (X / Escape) → no IPC, window stays open (Phase-6 e2e)')

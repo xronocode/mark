@@ -22,6 +22,7 @@
 //            retained as migration provenance.
 //
 // CHANGE_SUMMARY:
+//   - 2026-12-05 C-EDITOR-MULTIWINDOW: register native Close before reporting editor readiness.
 //   - 2026-11-15 C-BOOKMARK-PERSISTENCE-DURABILITY: queued permission warnings
 //     recover after pending opens and on content-free live wakeups.
 //   - 2026-11-11 C-METADATA-SAVE-SAFETY: shared strict-open refusal notification;
@@ -254,6 +255,10 @@ const setupIpcListenersImpl = async () => {
       if (event?.payload) editorStore.APPLY_BOOTSTRAP_EDITOR(event.payload)
     }),
     ...(isEditor ? [
+      // Native Close can arrive as soon as the pending-open handshake marks this editor ready.
+      listenEditorEvent('mt::ask-for-close', (event) => {
+        void editorStore.APPLY_WINDOW_CLOSE(event?.payload)
+      }),
       listenEditorEvent('mt::prepare-app-quit', (event) => {
         void editorStore.PREPARE_APP_QUIT(event?.payload?.request)
       }),
