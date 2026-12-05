@@ -444,12 +444,8 @@ function groupRecent(entries) {
       fullDate: date ? timestamp.format(date) : ''
     })
   }
-  return [...groups.values()].sort((a, b) => {
-    if (a.day === b.day) return 0
-    if (a.day === 'unknown') return 1
-    if (b.day === 'unknown') return -1
-    return b.day - a.day
-  })
+  const dayOrder = (day) => day === 'unknown' ? Number.MIN_SAFE_INTEGER : day
+  return [...groups.values()].sort((a, b) => dayOrder(b.day) - dayOrder(a.day))
 }
 
 let midnightTimer

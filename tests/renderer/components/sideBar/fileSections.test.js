@@ -728,6 +728,36 @@ describe('components/sideBar/fileSections.vue', () => {
     expect(usePinnedStore().isKnownMissing(path)).toBe(true)
   })
 
+  it('does not start a queued stat for a pin removed as a previous slot opens', async () => {
+    const paths = Array.from({ length: 5 }, (_, index) => `/tmp/queued-${index}.md`)
+    pinnedList = [...paths]
+    await mountSections('files')
+
+    const pinned = usePinnedStore()
+    const active = new Map()
+    const check = vi.spyOn(pinned, 'CHECK_PATH_AVAILABILITY').mockImplementation((path) => {
+      const result = Promise.withResolvers()
+      active.set(path, result)
+      return result.promise
+    })
+    try {
+      await wrapper.setProps({ activePane: 'pinned' })
+      await flushPromises()
+      expect(check.mock.calls.map(([path]) => path)).toEqual(paths.slice(0, 4))
+
+      active.get(paths[0]).resolve('present')
+      pinned.pinnedFiles = paths.slice(0, 4)
+      await flushPromises()
+
+      expect(check.mock.calls.map(([path]) => path)).toEqual(paths.slice(0, 4))
+      expect(names('pinned')).toEqual(['queued-0.md', 'queued-1.md', 'queued-2.md', 'queued-3.md'])
+    } finally {
+      for (const { resolve } of active.values()) resolve('present')
+      await flushPromises()
+      check.mockRestore()
+    }
+  })
+
   it('checks preloaded pins only when visible and starts at most four stats at once', async () => {
     pinnedList = Array.from({ length: 6 }, (_, index) => `/tmp/pin-${index}.md`)
     const pending = new Map()
