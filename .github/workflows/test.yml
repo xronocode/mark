@@ -75,6 +75,11 @@ on:
   pull_request:
     branches: [main, integ/techdebt]
   workflow_dispatch:
+    inputs:
+      installed_mica:
+        description: Run the installed Windows 11 Mica candidate test on the dedicated QA branch
+        type: boolean
+        default: false
 
 concurrency:
   group: test-${{ github.ref }}
@@ -132,6 +137,349 @@ jobs:
               dwmComposition = $dwm
               canAttemptInstalledMica = $micaBuild -and $interactive -and $dwmStatus -eq 0 -and $dwm
           } | ConvertTo-Json -Depth 4
+
+  windows-installed-mica:
+    name: Windows 11 ARM installed Mica (1b283f5e)
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qa/mark-2.9.2-windows-11-graphics' && inputs.installed_mica
+    runs-on: windows-11-arm
+    timeout-minutes: 55
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout the exact candidate
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: 1b283f5e7e6408f17ec842760f28fe998c3c9ebc
+          path: candidate
+          persist-credentials: false
+      - name: Set up the pinned Node version
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: candidate/.nvmrc
+      - name: Build, install and verify Mica in two native editors
+        shell: pwsh
+        run: |
+          @'
+          import assert from 'node:assert/strict'
+          import { execFile } from 'node:child_process'
+          import { readFile, writeFile } from 'node:fs/promises'
+          import { join, win32 } from 'node:path'
+          import { setTimeout as delay } from 'node:timers/promises'
+          import { promisify } from 'node:util'
+
+          const run = promisify(execFile)
+          const [mode, binary, evidence, port] = process.argv.slice(2)
+          assert.ok(['measure', 'quit'].includes(mode) && binary && evidence && /^\d+$/.test(port))
+          const discover = async () => {
+            const response = await fetch('http://127.0.0.1:' + port + '/json/list', { signal: AbortSignal.timeout(1000) })
+            return (await response.json()).filter(page => page.type === 'page' && page.webSocketDebuggerUrl)
+          }
+
+          async function until(probe, description) {
+            const deadline = Date.now() + 30000
+            let lastError
+            while (Date.now() < deadline) {
+              try {
+                const result = await probe()
+                if (result) return result
+              } catch (error) {
+                lastError = error
+              }
+              await delay(200)
+            }
+            throw new Error(description, { cause: lastError })
+          }
+
+          function cdp(page, method, params) {
+            return new Promise((resolve, reject) => {
+              const socket = new WebSocket(page.webSocketDebuggerUrl)
+              const finish = (error, result) => {
+                clearTimeout(timer)
+                socket.close()
+                if (error) reject(error)
+                else resolve(result)
+              }
+              const timer = setTimeout(() => finish(new Error(method + ' timed out')), 4000)
+              socket.addEventListener('error', () => finish(new Error(method + ' connection failed')), { once: true })
+              socket.addEventListener('close', () => finish(new Error(method + ' connection closed')), { once: true })
+              socket.addEventListener('open', () => socket.send(JSON.stringify({ id: 1, method, params })), { once: true })
+              socket.addEventListener('message', ({ data }) => {
+                const response = JSON.parse(data)
+                if (response.id !== 1) return
+                if (response.error) finish(new Error(JSON.stringify(response.error)))
+                else finish(null, response.result)
+              })
+            })
+          }
+
+          async function evaluate(page, expression) {
+            const reply = await cdp(page, 'Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
+            if (reply.exceptionDetails) throw new Error(JSON.stringify(reply.exceptionDetails))
+            return reply.result.value
+          }
+
+          const read = page => evaluate(page, `(async () => {
+            const bridge = window.__TAURI_INTERNALS__
+            const stores = document.querySelector('#app')?.__vue_app__?.config.globalProperties.$pinia?._s
+            const path = stores?.get('editor')?.currentFile?.pathname
+            if (!bridge || !path) return null
+            const { mica } = await bridge.invoke('mt_window_effects_state')
+            return {
+              label: bridge.metadata.currentWindow.label,
+              path,
+              activeClass: document.documentElement.classList.contains('mica-active'),
+              mica,
+              theme: stores.get('preferences')?.theme
+            }
+          })()`)
+
+          async function readyEditor(filename) {
+            for (const page of await discover()) {
+              const state = await read(page).catch(() => null)
+              if (state?.path && win32.basename(state.path) === filename && state.activeClass && state.mica) {
+                return { page, state }
+              }
+            }
+            return null
+          }
+
+          if (mode === 'quit') {
+            const page = await until(async () => (await discover())[0], 'No WebView was available for normal Quit')
+            // Dispatch without awaiting the IPC response. Normal Quit can close the socket before the response.
+            await evaluate(page, `(() => {
+              setTimeout(() => window.__TAURI_INTERNALS__.invoke('mt_app_quit'), 100)
+              return true
+            })()`)
+          } else {
+            const primary = await until(() => readyEditor('Primary.md'), 'Primary editor did not enable Mica')
+            await run(binary, ['--new-window', join(evidence, 'Secondary.md')], { timeout: 15000, windowsHide: true })
+            const secondary = await until(() => readyEditor('Secondary.md'), 'Secondary editor did not enable Mica')
+            assert.notEqual(primary.state.label, secondary.state.label)
+            assert.notEqual(primary.page.id, secondary.page.id)
+
+            const nativeLog = join(evidence, 'native.err')
+            const countTint = async tint => (await readFile(nativeLog, 'utf8')).split('BLOCK_MICA_APPLIED theme=' + tint + ']').length - 1
+            await until(async () => (await countTint('system')) >= 2, 'Both native boot Mica applications were not logged')
+
+            const transitions = []
+            for (const { page } of [primary, secondary]) {
+              for (const [theme, tint] of [['ink', 'dark'], ['paper', 'light']]) {
+                const prior = await countTint(tint)
+                await evaluate(page, `(() => {
+                  const stores = document.querySelector('#app').__vue_app__.config.globalProperties.$pinia._s
+                  stores.get('preferences').theme = ${JSON.stringify(theme)}
+                })()`)
+                const observed = await until(async () => {
+                  const state = await read(page)
+                  return state?.theme === theme && state.mica && state.activeClass && (await countTint(tint)) > prior && state
+                }, 'The renderer theme watcher did not apply ' + tint + ' Mica')
+                transitions.push({ ...observed, tint })
+              }
+            }
+
+            await writeFile(join(evidence, 'renderer-mica.json'), JSON.stringify({
+              initial: [primary.state, secondary.state], transitions, bootApplications: await countTint('system')
+            }, null, 2) + '\n')
+          }
+          '@ | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'mark-mica-smoke.mjs') -Encoding utf8
+          $ErrorActionPreference = 'Stop'
+          Set-StrictMode -Version Latest
+          $revision = '1b283f5e7e6408f17ec842760f28fe998c3c9ebc'
+          $tree = 'fa4e564e318ca86d1dbc4f982a921b8122fd0e68'
+          $triple = 'aarch64-pc-windows-msvc'
+          $identity = 'com.xronocode.mark.qa.multiwindow.1b283f5e-mica-arm64'
+          $root = Join-Path $env:RUNNER_TEMP 'mark-mica-1b283f5e'
+          $evidence = Join-Path $root 'evidence'
+          $target = Join-Path $root 'target'
+          $installed = Join-Path $root 'installed'
+          $payload = Join-Path $root 'payload'
+          $installer = Join-Path $root 'mark-mica-installer.exe'
+          $binary = Join-Path $installed 'mark.exe'
+          $local = Join-Path $env:LOCALAPPDATA $identity
+          $roaming = Join-Path $env:APPDATA $identity
+          $smoke = Join-Path $env:RUNNER_TEMP 'mark-mica-smoke.mjs'
+          $port = '19342'
+          $app = $null
+          foreach ($path in @($root, $local, $roaming)) {
+              if (Test-Path -LiteralPath $path) { throw "Unexpected preexisting QA path $path" }
+          }
+          New-Item -ItemType Directory -Path $evidence -Force | Out-Null
+          $result = [ordered]@{
+              revision = $revision; tree = $tree; architecture = $env:PROCESSOR_ARCHITECTURE
+              identity = $identity; status = 'failed'; cleanup = $false
+              installer = $installer; binary = $binary
+              build = (Get-CimInstance Win32_OperatingSystem).BuildNumber
+          }
+          function Record-Result {
+              $result | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $evidence 'artifact.json') -Encoding utf8
+          }
+          function Digest([string]$Path) {
+              (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+          }
+
+          try {
+              Set-Location -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'candidate')
+              if ((git rev-parse HEAD) -ne $revision -or (git rev-parse 'HEAD^{tree}') -ne $tree) { throw 'Unexpected candidate checkout' }
+              $session = (Get-Process -Id $PID).SessionId
+              if ($env:PROCESSOR_ARCHITECTURE -ne 'ARM64' -or [int]$result.build -lt 22621 -or $session -eq 0) {
+                  throw 'Installed Mica requires an interactive Windows 11 ARM64 runner'
+              }
+              $env:RUSTUP_TOOLCHAIN = "nightly-2026-10-07-$triple"
+              rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --component llvm-tools-preview
+              if ($LASTEXITCODE -ne 0) { throw 'Coverage toolchain installation failed' }
+              $version = @(rustc -vV)
+              if ($version -notcontains 'commit-hash: 8d1a76430406c877b35d0b627e7f796dcf0dfeca') { throw 'Coverage toolchain revision drifted' }
+              $version | Set-Content -LiteralPath (Join-Path $evidence 'coverage-toolchain.txt')
+              $env:RUSTFLAGS = '-C instrument-coverage -Z coverage-options=branch -C llvm-args=-runtime-counter-relocation'
+              $env:CARGO_PROFILE_RELEASE_STRIP = 'none'
+              $env:LLVM_PROFILE_FILE = Join-Path $root 'build-%m-%p.profraw'
+              $env:CARGO_TARGET_DIR = $target
+              $config = Join-Path $root 'qa-bundle.json'
+              @{
+                  productName = 'Mark Windows 11 Mica Acceptance QA'; identifier = $identity
+                  bundle = @{ createUpdaterArtifacts = $false; targets = @('nsis'); fileAssociations = @() }
+              } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $config -Encoding ascii
+              npm.cmd ci --no-audit --no-fund
+              if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
+              npm.cmd run tauri -- build --no-sign --target $triple --config $config -- --locked
+              if ($LASTEXITCODE -ne 0) { throw 'NSIS build failed' }
+              $release = Join-Path $target "$triple\release"
+              $bundles = @(Get-ChildItem -LiteralPath (Join-Path $release 'bundle\nsis') -Filter '*.exe' -File)
+              if ($bundles.Count -ne 1) { throw 'Expected exactly one QA installer' }
+              Move-Item -LiteralPath $bundles[0].FullName -Destination $installer
+              $result.buildBinarySha256 = Digest (Join-Path $release 'mark.exe')
+              $result.installerSha256 = Digest $installer
+              7z.exe x $installer "-o$payload" '-r' '-i!mark.exe'
+              if ($LASTEXITCODE -ne 0) { throw 'Could not verify the installer payload' }
+              $embedded = @(Get-ChildItem -LiteralPath $payload -Filter 'mark.exe' -Recurse -File)
+              if ($embedded.Count -ne 1) { throw 'Expected one embedded mark.exe' }
+              $result.embeddedBinarySha256 = Digest $embedded[0].FullName
+              Remove-Item -LiteralPath $payload -Recurse -Force
+              Record-Result
+
+              $setup = Start-Process -FilePath $installer -ArgumentList '/S', "/D=$installed" -PassThru -Wait
+              $result.installerPid = $setup.Id
+              if ($setup.ExitCode -ne 0) { throw "Installer failed with $($setup.ExitCode)" }
+              $result.installedBinarySha256 = Digest $binary
+              if ($result.installedBinarySha256 -ne $result.embeddedBinarySha256) { throw 'Installed payload digest drifted' }
+              $fixtures = @(@('Primary.md', 'Secondary.md') | ForEach-Object { Join-Path $evidence $_ })
+              foreach ($fixture in $fixtures) { Set-Content -LiteralPath $fixture -Value "# $([IO.Path]::GetFileNameWithoutExtension($fixture)) Mica QA" }
+              $fixtureDigests = @($fixtures | ForEach-Object { Digest $_ })
+              $preferencesPath = Join-Path $local 'Cache'
+              New-Item -ItemType Directory -Path $preferencesPath -Force | Out-Null
+              @{ language = 'en'; theme = 'paper'; followSystemTheme = $false; autoUpdate = $false; restoreSessionOnLaunch = $false } |
+                  ConvertTo-Json | Set-Content -LiteralPath (Join-Path $preferencesPath 'preferences.json') -Encoding ascii
+              $env:LLVM_PROFILE_FILE = Join-Path $evidence 'mark-%p%c.profraw'
+              $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$port --remote-debugging-address=127.0.0.1"
+              $start = @{
+                  FilePath = $binary; ArgumentList = ('"' + $fixtures[0] + '"'); PassThru = $true
+                  RedirectStandardOutput = Join-Path $evidence 'native.out'
+                  RedirectStandardError = Join-Path $evidence 'native.err'
+              }
+              $app = Start-Process @start
+              $result.appPid = $app.Id
+              Record-Result
+              node.exe $smoke measure $binary $evidence $port
+              if ($LASTEXITCODE -ne 0) { throw 'Installed renderer Mica assertions failed' }
+
+              Add-Type @'
+          using System;
+          using System.Collections.Generic;
+          using System.Runtime.InteropServices;
+          public static class MarkMicaWindows {
+              private delegate bool VisitWindow(IntPtr window, IntPtr data);
+              [DllImport("user32.dll")] private static extern bool EnumWindows(VisitWindow visit, IntPtr data);
+              [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+              [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint owner);
+              [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out int value, int size);
+              public sealed class Sample {
+                  public long Handle { get; set; }
+                  public int HResult { get; set; }
+                  public int Backdrop { get; set; }
+              }
+              public static Sample[] Backdrops(uint pid) {
+                  var samples = new List<Sample>();
+                  EnumWindows((window, data) => {
+                      uint owner;
+                      GetWindowThreadProcessId(window, out owner);
+                      if (owner == pid && IsWindowVisible(window)) {
+                          int backdrop;
+                          int result = DwmGetWindowAttribute(window, 38, out backdrop, sizeof(int));
+                          samples.Add(new Sample { Handle = window.ToInt64(), HResult = result, Backdrop = backdrop });
+                      }
+                      return true;
+                  }, IntPtr.Zero);
+                  return samples.ToArray();
+              }
+          }
+          '@
+              $result.nativeWindows = @([MarkMicaWindows]::Backdrops([uint32]$app.Id))
+              $micaWindows = @($result.nativeWindows | Where-Object { $_.HResult -eq 0 -and $_.Backdrop -eq 2 })
+              if ($micaWindows.Count -ne 2) { throw 'Expected two visible editor HWNDs with native Mica backdrops' }
+              if ((@($fixtures | ForEach-Object { Digest $_ }) -join ',') -ne ($fixtureDigests -join ',')) { throw 'Fixture bytes changed' }
+              $result.status = 'passed'
+          } catch {
+              $result.failure = $_.Exception.Message
+              throw
+          } finally {
+              $failures = [System.Collections.Generic.List[string]]::new()
+              if ($app -and !$app.HasExited) {
+                  try {
+                      node.exe $smoke quit $binary $evidence $port
+                      if ($LASTEXITCODE -ne 0 -or !$app.WaitForExit(20000)) { throw 'Normal application Quit failed' }
+                  } catch {
+                      $failures.Add($_.Exception.Message)
+                      if (!$app.HasExited) {
+                          [void]$app.CloseMainWindow()
+                          [void]$app.WaitForExit(5000)
+                      }
+                  }
+              }
+              if ($app -and $app.HasExited -and $result.status -eq 'passed') {
+                  try {
+                      $raw = @(Get-ChildItem -LiteralPath $evidence -Filter '*.profraw' -File | Where-Object Length -gt 0)
+                      if (!$raw.Count) { throw 'Installed application emitted no LLVM profile' }
+                      $llvm = Join-Path ((rustc --print sysroot).Trim()) "lib\rustlib\$triple\bin"
+                      $profile = Join-Path $evidence 'native.profdata'
+                      & (Join-Path $llvm 'llvm-profdata.exe') merge -sparse @($raw.FullName) -o $profile
+                      if ($LASTEXITCODE -ne 0) { throw 'LLVM profile merge failed' }
+                      foreach ($format in @('text', 'lcov')) {
+                          $suffix = if ($format -eq 'text') { 'json' } else { 'lcov' }
+                          $report = Join-Path $evidence "native-gui-coverage.$suffix"
+                          & (Join-Path $llvm 'llvm-cov.exe') export $binary "-instr-profile=$profile" "-format=$format" |
+                              Set-Content -LiteralPath $report -Encoding utf8
+                          if ($LASTEXITCODE -ne 0 -or (Get-Item -LiteralPath $report).Length -eq 0) { throw "LLVM $format export failed" }
+                      }
+                  } catch { $failures.Add($_.Exception.Message) }
+              }
+              if (!$app -or $app.HasExited) {
+                  $uninstaller = Join-Path $installed 'uninstall.exe'
+                  if (Test-Path -LiteralPath $uninstaller) {
+                      try {
+                          $uninstall = Start-Process -FilePath $uninstaller -ArgumentList '/S' -PassThru -Wait
+                          if ($uninstall.ExitCode -ne 0) { throw "Uninstall failed with $($uninstall.ExitCode)" }
+                      } catch { $failures.Add($_.Exception.Message) }
+                  }
+                  foreach ($path in @($installed, $local, $roaming, $payload, $target, $installer)) {
+                      try {
+                          if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
+                          if (Test-Path -LiteralPath $path) { throw "QA artifact survived at $path" }
+                      } catch { $failures.Add($_.Exception.Message) }
+                  }
+              } else { $failures.Add("Owned QA process remains active: $($app.Id), $binary") }
+              $result.cleanup = $failures.Count -eq 0
+              $result.cleanupErrors = @($failures.ToArray())
+              if (!$result.cleanup) { $result.status = 'failed' }
+              Record-Result
+              if (!$result.cleanup) { throw ($failures -join [Environment]::NewLine) }
+          }
+      - name: Preserve installed Mica evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: windows-11-arm-installed-mica-1b283f5e
+          path: ${{ runner.temp }}/mark-mica-1b283f5e/evidence
+          if-no-files-found: warn
 
   changes:
     name: change classification
