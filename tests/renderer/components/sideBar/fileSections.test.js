@@ -248,6 +248,44 @@ describe('components/sideBar/fileSections.vue', () => {
     expect(document.activeElement).toBe(row(tab.pathname, 'pinned').get('.section-open').element)
   })
 
+  it('ignores a Pin press queued just as the only document becomes ineligible', async () => {
+    pinnedList = []
+    await mountSections('pinned')
+    const editor = useEditorStore()
+    editor.tabs = [{ id: 'first', pathname: '/tmp/first.md' }]
+    editor.currentFile = editor.tabs[0]
+    await flushPromises()
+    const button = pane('pinned').get('.section-pin-current')
+
+    editor.tabs[0].pathname = ''
+    button.element.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    button.element.click()
+    await flushPromises()
+
+    expect(pane('pinned').find('.section-pin-current').exists()).toBe(false)
+    expect(invoke.mock.calls.filter(([command]) => command === 'mt_prefs_mutate_pin')).toHaveLength(0)
+  })
+
+  it('leaves focus alone when the window blurs before handing off from the empty Pinned action', async () => {
+    pinnedList = []
+    await mountSections('pinned')
+    const editor = useEditorStore()
+    editor.tabs = [{ id: 'first', pathname: '/tmp/first.md' }]
+    editor.currentFile = editor.tabs[0]
+    await flushPromises()
+    const button = pane('pinned').get('.section-pin-current')
+    button.element.focus()
+
+    usePinnedStore().pinnedFiles = ['/tmp/remote.md']
+    await wrapper.vm.$nextTick()
+    window.dispatchEvent(new Event('blur'))
+    await flushPromises()
+
+    expect(pane('pinned').find('.section-pin-current').exists()).toBe(false)
+    expect(document.activeElement).toBe(document.body)
+    expect(row('/tmp/remote.md', 'pinned').get('.section-open').element).not.toBe(document.activeElement)
+  })
+
   it('updates the empty Pinned instructions when the tab strip is shown or hidden', async () => {
     pinnedList = []
     await mountSections('pinned')
@@ -930,6 +968,30 @@ describe('components/sideBar/fileSections.vue', () => {
     await flushPromises()
     expect(names()).toEqual(['y-second.md'])
     expect(row(survivor).get('.section-remove').attributes('aria-disabled')).toBeUndefined()
+  })
+
+  it('ignores a queued Clear recent click after its window lost focus', async () => {
+    await mountSections()
+    const clear = pane().get('.section-action')
+    window.dispatchEvent(new Event('blur'))
+    clear.element.click()
+    await flushPromises()
+
+    expect(names()).toEqual(['z-newest.md', 'y-second.md'])
+    expect(invoke.mock.calls.filter(([command]) => command === 'mt_recent_clear')).toHaveLength(0)
+  })
+
+  it('leaves focus alone when remote pin removal lands in an inactive window', async () => {
+    await mountSections('pinned')
+    row('/tmp/pin-a.md', 'pinned').get('.section-open').element.focus()
+
+    window.dispatchEvent(new Event('blur'))
+    usePinnedStore().pinnedFiles = ['/tmp/pin-b.md']
+    await flushPromises()
+
+    expect(names('pinned')).toEqual(['pin-b.md'])
+    expect(document.activeElement).toBe(document.body)
+    expect(row('/tmp/pin-b.md', 'pinned').get('.section-open').element).not.toBe(document.activeElement)
   })
 
   it('reconciles a removal that finishes after leaving Recent without stealing focus', async () => {
