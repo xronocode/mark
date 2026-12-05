@@ -102,6 +102,22 @@ describe('tabs/appearance — C-38 T-004 content', () => {
     ])
   })
 
+  it.each([
+    ['preferences.appearance.window.showEditorTabs', 'tabBarVisibility'],
+    ['sideBar.panes.showRecentTab', 'showRecentTab']
+  ])('routes a click on %s to its persisted visibility preference', async (label, type) => {
+    store[type] = true
+    const save = vi.spyOn(store, 'SET_SINGLE_PREFERENCE').mockResolvedValue(true)
+    wrapper = mount(AppearanceTab, { global: { stubs: { ...globalStubs, bool: false } } })
+    const toggle = wrapper.get(`[role="switch"][aria-label="${label}"]`)
+    expect(toggle.attributes('aria-checked')).toBe('true')
+
+    await toggle.trigger('click')
+
+    expect(toggle.attributes('aria-checked')).toBe('false')
+    expect(save).toHaveBeenCalledExactlyOnceWith({ type, value: false })
+  })
+
   it('passes the "Unlimited" placeholder and the width help to the field', () => {
     wrapper = mountTab()
     const widthRow = wrapper.findAllComponents('.row-stub').find((c) => c.props('description') === 'preferences.appearance.text.lineWidth')
