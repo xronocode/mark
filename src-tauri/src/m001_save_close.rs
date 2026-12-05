@@ -1101,6 +1101,85 @@ mod tests {
     }
 
     #[test]
+    fn quit_rollback_releases_an_approval_that_the_coordinator_can_no_longer_receive() {
+        let windows = EditorWindows::default();
+        let primary = windows.register_primary().unwrap();
+        windows.mark_ready(&primary);
+        let quit = AppQuit::default();
+        let (token, _) = quit.begin().unwrap();
+        let response = quit.expect_editor(&token, primary.clone()).unwrap();
+        drop(response);
+
+        assert!(!quit.respond(&windows, &primary, &token, Some(Default::default())));
+        assert_eq!(
+            quit.commit("stale-token", || panic!("stale Quit must never persist")).unwrap_err(),
+            "MT_EDITOR_QUIT_CANCELLED"
+        );
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("after-rollback.md");
+        assert_eq!(windows.reserve_open(&primary, path.clone()).unwrap_err(), "MT_EDITOR_QUIT_FROZEN");
+        assert!(quit.abort(&windows, &token, || {}).is_empty());
+        assert!(windows.reserve_open(&primary, path).is_ok());
+        assert!(quit.expect_editor(&token, primary.clone()).is_none());
+        assert!(!quit.respond(&windows, &primary, &token, None));
+    }
+
+    #[test]
+    fn only_primary_saves_an_existing_document_without_an_explicit_grant() {
+        let editors = EditorWindows::default();
+        let primary = editors.register_primary().unwrap();
+        let secondary = editors.reserve_editor(None).unwrap();
+        let security = SecurityCtx::default();
+        security.register_editor(&primary);
+        security.register_editor(&secondary);
+        let dir = TempDir::new().unwrap();
+        let sandbox = dir.path().canonicalize().unwrap();
+        let primary_path = sandbox.join("primary.md");
+        let secondary_path = sandbox.join("secondary.md");
+        security.set_sandbox(sandbox);
+        std::fs::write(&primary_path, "primary before").unwrap();
+        std::fs::write(&secondary_path, "secondary before").unwrap();
+        let primary_pathname = primary_path.to_str().unwrap();
+        let secondary_pathname = secondary_path.to_str().unwrap();
+
+        assert!(security.authorize(&primary, &primary_path, "test-save").is_err());
+        let mut primary_request = snapshot_request(&primary_path);
+        primary_request.source_path = primary_pathname.into();
+        let reply = write_owned_document_snapshot(&editors, &security, &primary, primary_request).unwrap();
+        assert_eq!(reply.pathname, primary_pathname);
+        assert_eq!(std::fs::read_to_string(&primary_path).unwrap(), "fresh\n");
+        let ticket = reply.open_ticket.unwrap();
+        assert_eq!(
+            save_to_owned_path(
+                &editors, &security, &primary, "primary", primary_pathname, "too early", false
+            ).unwrap_err(),
+            "MT_DOCUMENT_PATH_OWNED"
+        );
+        assert_eq!(std::fs::read_to_string(&primary_path).unwrap(), "fresh\n");
+        assert!(editors.commit_adoption(&primary, &ticket));
+        let reply = save_to_owned_path(
+            &editors, &security, &primary, "primary", primary_pathname, "legacy saved", false
+        ).unwrap().unwrap();
+        assert_eq!(reply.pathname, primary_pathname);
+        assert_eq!(std::fs::read_to_string(primary_path).unwrap(), "legacy saved");
+
+        let mut secondary_request = snapshot_request(&secondary_path);
+        secondary_request.source_path = secondary_pathname.into();
+        let denied = security.authorize(&secondary, &secondary_path, "test-save").err().unwrap().code;
+        assert_eq!(
+            write_owned_document_snapshot(&editors, &security, &secondary, secondary_request).unwrap_err(),
+            denied
+        );
+        assert_eq!(
+            save_to_owned_path(
+                &editors, &security, &secondary, "secondary", secondary_pathname, "rejected", false
+            ).unwrap_err(),
+            denied
+        );
+        assert_eq!(std::fs::read_to_string(secondary_path).unwrap(), "secondary before");
+    }
+
+    #[test]
     fn legacy_save_routes_respect_native_ownership_under_a_shared_grant() {
         use crate::m001_editor_windows::OpenAdmission;
 
