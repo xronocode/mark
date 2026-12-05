@@ -74,6 +74,11 @@ on:
   pull_request:
     branches: [main, integ/techdebt]
   workflow_dispatch:
+    inputs:
+      installed_linux_arm64:
+        description: Verify the installed ARM64 candidate on Linux
+        type: boolean
+        default: false
 
 concurrency:
   group: test-${{ github.ref }}
@@ -87,7 +92,50 @@ permissions:
   pull-requests: read
 
 jobs:
+  linux-installed-arm64:
+    name: Linux ARM64 installed candidate
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qa/mark-2.9.2-linux-arm64' && inputs.installed_linux_arm64
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - name: Check out QA recipe
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Check out candidate
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: bdc1c6da2ef3821d5f53d3e0d2af32f6ccc68e55
+          path: candidate
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: candidate/.nvmrc
+      - name: Install Rust coverage tools
+        working-directory: candidate
+        run: rustup component add llvm-tools-preview
+      - name: Install Linux build and native UI dependencies
+        run: |
+          sudo apt-get update -o Acquire::Retries=3
+          sudo apt-get install -y --no-install-recommends -o Acquire::Retries=3 \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
+            libayatana-appindicator3-dev librsvg2-dev patchelf build-essential pkg-config \
+            dbus-daemon xvfb xauth openbox xdotool wmctrl imagemagick
+      - name: Build and exercise the installed candidate
+        working-directory: candidate
+        run: bash "$GITHUB_WORKSPACE/.github/qa/linux-installed/hosted-linux.sh" "$GITHUB_WORKSPACE/.github/qa/linux-installed" "$RUNNER_TEMP/mark-linux-installed-evidence"
+      - name: Upload test receipts and coverage
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: linux-arm64-installed-bdc1c6da
+          path: ${{ runner.temp }}/mark-linux-installed-evidence
+          if-no-files-found: warn
+          retention-days: 7
+
   changes:
+    if: github.event_name != 'workflow_dispatch' || !inputs.installed_linux_arm64
     name: change classification
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -113,7 +161,8 @@ jobs:
   renderer-unit:
     name: renderer unit (${{ matrix.os }})
     needs: [changes]
-    if: github.event_name != 'pull_request' || needs.changes.outputs.docs_only != 'true'
+    if: (github.event_name != 'workflow_dispatch' || !inputs.installed_linux_arm64) &&
+      (github.event_name != 'pull_request' || needs.changes.outputs.docs_only != 'true')
     strategy:
       fail-fast: false
       matrix:
@@ -169,7 +218,8 @@ jobs:
   backend-unit:
     name: backend unit (${{ matrix.os }})
     needs: [changes]
-    if: github.event_name != 'pull_request' || needs.changes.outputs.docs_only != 'true'
+    if: (github.event_name != 'workflow_dispatch' || !inputs.installed_linux_arm64) &&
+      (github.event_name != 'pull_request' || needs.changes.outputs.docs_only != 'true')
     strategy:
       fail-fast: false
       matrix:
@@ -277,7 +327,8 @@ jobs:
   renderer-e2e:
     name: renderer e2e playwright (macos-15)
     needs: [changes]
-    if: github.event_name != 'pull_request' || needs.changes.outputs.docs_only != 'true'
+    if: (github.event_name != 'workflow_dispatch' || !inputs.installed_linux_arm64) &&
+      (github.event_name != 'pull_request' || needs.changes.outputs.docs_only != 'true')
     runs-on: macos-15
     # C-LARGE-DOC-STAGE-0: raised from 25 — the webkit-perf characterization
     # oracles add ~5 minutes of WebKit suites; the first full green run took
@@ -372,7 +423,8 @@ jobs:
   quicklook-native:
     name: QuickLook native boundary (macos-15)
     needs: [changes]
-    if: github.event_name != 'pull_request' || needs.changes.outputs.docs_only != 'true'
+    if: (github.event_name != 'workflow_dispatch' || !inputs.installed_linux_arm64) &&
+      (github.event_name != 'pull_request' || needs.changes.outputs.docs_only != 'true')
     runs-on: macos-15
     timeout-minutes: 5
     permissions:
@@ -403,7 +455,7 @@ jobs:
     name: status check
     needs: [changes, renderer-unit, backend-unit, renderer-e2e, quicklook-native]
     runs-on: ubuntu-latest
-    if: always()
+    if: always() && (github.event_name != 'workflow_dispatch' || !inputs.installed_linux_arm64)
     steps:
       - name: aggregate
         run: |

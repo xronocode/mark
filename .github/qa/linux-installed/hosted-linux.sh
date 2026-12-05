@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+set -euo pipefail
+recipe=$1
+evidence=$2
+revision=bdc1c6da2ef3821d5f53d3e0d2af32f6ccc68e55
+tree=d70714006b8efce5231a19cde20e6dfcf06267bc
+test "$(git rev-parse HEAD)" = "$revision"
+test "$(git rev-parse 'HEAD^{tree}')" = "$tree"
+test -z "$(git status --porcelain)"
+test "$(uname -m)" = aarch64
+mkdir "$evidence"
+printf '%s\n' "$revision" "$tree" >"$evidence/source.txt"
+rustc -vV >"$evidence/toolchain.txt"
+bundle_dir=$(mktemp -d "${RUNNER_TEMP:?}/mark-bundle.XXXXXX")
+package="$bundle_dir/mark-installed-candidate.deb"
+installed=0
+package_name=mark
+cleanup() {
+  local rc=$?
+  trap - EXIT
+  if [[ $installed == 1 ]]; then
+    # Redirect output as the owning runner user.
+    # shellcheck disable=SC2024
+    sudo dpkg --purge "$package_name" >>"$evidence/cleanup-package.log" 2>&1 || rc=1
+  fi
+  rm -rf -- "$bundle_dir" "$CARGO_TARGET_DIR"
+  if [[ -e /usr/bin/mark || -e $bundle_dir || -e $CARGO_TARGET_DIR ]]; then rc=1; fi
+  printf '%s\n' "$rc" >"$evidence/exit.txt"
+  exit "$rc"
+}
+export CARGO_TARGET_DIR="$bundle_dir/target"
+trap cleanup EXIT
+test ! -e /usr/bin/mark
+sha256sum Cargo.lock >"$evidence/Cargo.lock.sha256"
+npm ci --no-audit --no-fund
+cargo fetch --locked --target aarch64-unknown-linux-gnu
+export CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1
+export RUSTFLAGS='-C instrument-coverage -Z coverage-options=branch'
+export CARGO_BUILD_JOBS=3 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0
+npm run tauri build -- --debug --bundles deb --config '{"bundle":{"createUpdaterArtifacts":false}}' -- --locked
+sha256sum --check "$evidence/Cargo.lock.sha256"
+mapfile -t bundles < <(find "$CARGO_TARGET_DIR" -name '*.deb' -type f)
+test "${#bundles[@]}" = 1
+mv -- "${bundles[0]}" "$package"
+test "$(dpkg-deb -f "$package" Architecture)" = arm64
+sha256sum "$package" >"$evidence/package.sha256"
+package_name=$(dpkg-deb -f "$package" Package)
+test "$package_name" = mark
+if dpkg-query -s "$package_name" >/dev/null 2>&1; then
+  echo "Package already present on the QA runner" >&2
+  exit 1
+fi
+installed=1
+sudo dpkg -i "$package"
+sudo unshare --net --fork -- runuser -u "$(id -un)" -- dbus-run-session -- \
+  xvfb-run -a -s '-screen 0 1280x900x24' bash "$recipe/installed-display.sh" "$evidence" "$recipe/native-drive.sh"
+embedded=$(dpkg-deb --fsys-tarfile "$package" | tar --extract --to-stdout ./usr/bin/mark | sha256sum | cut -d' ' -f1)
+test "$(cut -d' ' -f1 "$evidence/binary.sha256")" = "$embedded"
+sha256sum --check "$evidence/package.sha256"
+llvm="$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | awk '/^host:/ {print $2}')/bin"
+"$llvm/llvm-profdata" merge -sparse "$evidence/"*.profraw -o "$evidence/native.profdata"
+"$llvm/llvm-cov" export /usr/bin/mark -instr-profile="$evidence/native.profdata" >"$evidence/native-gui.json"
