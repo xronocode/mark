@@ -111,7 +111,7 @@ toolbar_view_toggle() {
   local vx vy
   read -r vx vy <<<"$view"
   xdotool mousemove "$vx" "$vy"
-  toggle=$(find_menu_label 'Show Tab Bar' "toolbar-$phase-toggle")
+  toggle=$(find_menu_label 'Toggle Tab Bar' "toolbar-$phase-toggle")
   local tx ty
   read -r tx ty <<<"$toggle"
   xdotool mousemove "$tx" "$ty" click 1
@@ -131,7 +131,7 @@ toolbar_view_toggle() {
 }
 toolbar_view_toggle hide
 toolbar_view_toggle show
-printf 'Toolbar native app menu selected View -> Show Tab Bar in both directions.\n' >"$tests/toolbar-app-menu-result.txt"
+printf 'Toolbar native app menu selected View -> Toggle Tab Bar in both directions.\n' >"$tests/toolbar-app-menu-result.txt"
 xdotool windowactivate --sync "$first" key --clearmodifiers ctrl+q
 for _ in $(seq 1 20); do
   kill -0 "$owner" 2>/dev/null || exit 0
