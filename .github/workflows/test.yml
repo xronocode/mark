@@ -245,7 +245,7 @@ jobs:
           if-no-files-found: error
 
   windows-installed-mica:
-    name: Windows 11 ARM installed Mica (1b283f5e)
+    name: Windows 11 ARM host, x64 installed Mica (1b283f5e)
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qa/mark-2.9.2-windows-11-graphics' && inputs.installed_mica
     runs-on: windows-11-arm
     timeout-minutes: 55
@@ -269,8 +269,9 @@ jobs:
           Set-StrictMode -Version Latest
           $revision = '1b283f5e7e6408f17ec842760f28fe998c3c9ebc'
           $tree = 'fa4e564e318ca86d1dbc4f982a921b8122fd0e68'
-          $triple = 'aarch64-pc-windows-msvc'
-          $identity = 'com.xronocode.mark.qa.multiwindow.1b283f5e-mica-arm64'
+          $hostTriple = 'aarch64-pc-windows-msvc'
+          $triple = 'x86_64-pc-windows-msvc'
+          $identity = 'com.xronocode.mark.qa.multiwindow.1b283f5e-mica-x64'
           $root = Join-Path $env:RUNNER_TEMP 'mark-mica-1b283f5e'
           $evidence = Join-Path $root 'evidence'
           $target = Join-Path $root 'target'
@@ -293,7 +294,8 @@ jobs:
               identity = $identity; status = 'failed'; cleanup = $false
               installer = $installer; binary = $binary
               build = (Get-CimInstance Win32_OperatingSystem).BuildNumber
-              profileWriteMode = 'on-exit'
+              profileWriteMode = 'continuous'
+              targetTriple = $triple; compilerHost = $hostTriple
           }
           function Record-Result {
               $result | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $evidence 'artifact.json') -Encoding utf8
@@ -407,13 +409,15 @@ jobs:
               if ($env:PROCESSOR_ARCHITECTURE -ne 'ARM64' -or [int]$result.build -lt 22621 -or $session -eq 0) {
                   throw 'Installed Mica requires an interactive Windows 11 ARM64 runner'
               }
-              $env:RUSTUP_TOOLCHAIN = "nightly-2026-10-07-$triple"
+              $env:RUSTUP_TOOLCHAIN = "nightly-2026-10-07-$hostTriple"
               rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --component llvm-tools-preview
               if ($LASTEXITCODE -ne 0) { throw 'Coverage toolchain installation failed' }
+              rustup target add $triple --toolchain $env:RUSTUP_TOOLCHAIN
+              if ($LASTEXITCODE -ne 0) { throw 'Coverage target installation failed' }
               $version = @(rustc -vV)
               if ($version -notcontains 'commit-hash: 8d1a76430406c877b35d0b627e7f796dcf0dfeca') { throw 'Coverage toolchain revision drifted' }
               $version | Set-Content -LiteralPath (Join-Path $evidence 'coverage-toolchain.txt')
-              $env:RUSTFLAGS = '-C instrument-coverage -Z coverage-options=branch'
+              $env:RUSTFLAGS = '-C instrument-coverage -Z coverage-options=branch -C llvm-args=-runtime-counter-relocation'
               $env:CARGO_PROFILE_RELEASE_STRIP = 'none'
               $env:LLVM_PROFILE_FILE = Join-Path $root 'build-%m-%p.profraw'
               $env:CARGO_TARGET_DIR = $target
@@ -445,6 +449,24 @@ jobs:
               if ($setup.ExitCode -ne 0) { throw "Installer failed with $($setup.ExitCode)" }
               $result.installedBinarySha256 = Digest $binary
               if ($result.installedBinarySha256 -ne $result.embeddedBinarySha256) { throw 'Installed payload digest drifted' }
+              $image = [IO.File]::OpenRead($binary)
+              try {
+                  $reader = [IO.BinaryReader]::new($image)
+                  [void]$image.Seek(0x3c, [IO.SeekOrigin]::Begin)
+                  [void]$image.Seek($reader.ReadUInt32(), [IO.SeekOrigin]::Begin)
+                  if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne 0x8664) {
+                      throw 'Installed binary did not have the expected x64 PE machine type'
+                  }
+                  $result.installedPeMachine = '0x8664'
+              } finally { $image.Dispose() }
+              $llvm = Join-Path ((rustc --print sysroot).Trim()) "lib\rustlib\$hostTriple\bin"
+              $mapping = (& (Join-Path $llvm 'llvm-cov.exe') export $binary '-empty-profile' '-summary-only') | ConvertFrom-Json
+              if ($LASTEXITCODE -ne 0) { throw 'Installed x64 binary coverage mapping is unreadable' }
+              $mappedFiles = @($mapping.data.files | Where-Object { $_.filename.Replace('\','/').EndsWith('/src-tauri/src/m058_window_effects.rs') })
+              if ($mappedFiles.Count -ne 1 -or $mappedFiles[0].summary.lines.count -lt 1) {
+                  throw 'Installed x64 binary did not contain Mica coverage mappings'
+              }
+              $result.mappedMicaLines = $mappedFiles[0].summary.lines.count
               $fixtures = @(@('Primary.md', 'Secondary.md') | ForEach-Object { Join-Path $evidence $_ })
               foreach ($fixture in $fixtures) { Set-Content -LiteralPath $fixture -Value "# $([IO.Path]::GetFileNameWithoutExtension($fixture)) Mica QA" }
               $fixtureDigests = @($fixtures | ForEach-Object { Digest $_ })
@@ -452,7 +474,7 @@ jobs:
               New-Item -ItemType Directory -Path $preferencesPath -Force | Out-Null
               @{ language = 'en'; theme = 'paper'; lightModeTheme = 'paper'; darkModeTheme = 'ink'; followSystemTheme = $false; autoCheckUpdates = $false; restoreSessionOnLaunch = $false } |
                   ConvertTo-Json | Set-Content -LiteralPath (Join-Path $preferencesPath 'preferences.json') -Encoding ascii
-              $env:LLVM_PROFILE_FILE = Join-Path $evidence 'mark-%m-%p.profraw'
+              $env:LLVM_PROFILE_FILE = Join-Path $evidence 'mark-%p%c.profraw'
               $webViewRegistry = @(
                   'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}',
                   'HKCU:\Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
@@ -559,12 +581,21 @@ jobs:
               }
               if ($app -and $app.HasExited -and $result.status -eq 'passed') {
                   try {
-                      $raw = @(Get-ChildItem -LiteralPath $evidence -Filter '*.profraw' -File | Where-Object Length -gt 0)
-                      if (!$raw.Count) { throw 'Installed application emitted no LLVM profile' }
-                      $llvm = Join-Path ((rustc --print sysroot).Trim()) "lib\rustlib\$triple\bin"
+                      $applicationProfile = Join-Path $evidence "mark-$($app.Id).profraw"
+                      if (!(Test-Path -LiteralPath $applicationProfile -PathType Leaf) -or
+                          (Get-Item -LiteralPath $applicationProfile).Length -eq 0) {
+                          throw 'Installed editor process emitted no LLVM profile'
+                      }
+                      $result.applicationProfile = Split-Path -Leaf $applicationProfile
+                      $result.applicationProfileSha256 = Digest $applicationProfile
                       $profile = Join-Path $evidence 'native.profdata'
-                      & (Join-Path $llvm 'llvm-profdata.exe') merge -sparse @($raw.FullName) -o $profile
+                      & (Join-Path $llvm 'llvm-profdata.exe') merge -sparse $applicationProfile -o $profile
                       if ($LASTEXITCODE -ne 0) { throw 'LLVM profile merge failed' }
+                      $counts = @(& (Join-Path $llvm 'llvm-profdata.exe') show --counts $profile)
+                      $counts | Set-Content -LiteralPath (Join-Path $evidence 'native-coverage-counter-summary.txt') -Encoding utf8
+                      if ($LASTEXITCODE -ne 0 -or !($counts -match '^Maximum function count: [1-9]')) {
+                          throw 'Installed x64 execution produced no nonzero LLVM function counters'
+                      }
                       foreach ($format in @('text', 'lcov')) {
                           $suffix = if ($format -eq 'text') { 'json' } else { 'lcov' }
                           $report = Join-Path $evidence "native-gui-coverage.$suffix"
@@ -599,7 +630,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: windows-11-arm-installed-mica-1b283f5e
+          name: windows-11-arm-host-x64-installed-mica-1b283f5e
           path: ${{ runner.temp }}/mark-mica-1b283f5e/evidence
           if-no-files-found: warn
 
