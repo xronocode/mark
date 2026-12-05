@@ -2,8 +2,8 @@
 set -euo pipefail
 recipe=$1
 evidence=$2
-revision=bdc1c6da2ef3821d5f53d3e0d2af32f6ccc68e55
-tree=d70714006b8efce5231a19cde20e6dfcf06267bc
+revision=1510675111353ada7c997a890335b38528b2ff91
+tree=e9cac4c6d1440eeaa41d2c21cb187b4dbcafb06a
 test "$(git rev-parse HEAD)" = "$revision"
 test "$(git rev-parse 'HEAD^{tree}')" = "$tree"
 test -z "$(git status --porcelain)"

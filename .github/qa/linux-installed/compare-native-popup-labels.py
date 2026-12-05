@@ -46,3 +46,6 @@ for part in ("root", "view"):
 (directory / "toolbar-label-peer-close-comparison.json").write_text(
     json.dumps({"observations": observations, "differences": differences}, indent=2) + "\n"
 )
+for phase, menus in observations.items():
+    for menu, snapshot in menus.items():
+        assert snapshot["names"] == snapshot["expected"], (phase, menu, snapshot["names"], differences)
