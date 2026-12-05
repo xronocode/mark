@@ -81,6 +81,14 @@ import { useEditorStore } from './editor'
 import { ipcWatch, ipcFs, ipcPrefs } from '../ipc/runtime'
 import { isMissingPathError } from '../ipc/runtime/fs'
 
+function fileMutationMessage(error) {
+  const rejection = error?.cause ?? error
+  if (rejection?.code === 'MT_DOCUMENT_PATH_OWNED') {
+    return i18n.global.t('workspace.fileOwnedByAnotherEditor')
+  }
+  return rejection?.message ?? error?.message ?? String(error)
+}
+
 // C-51 notes:
 //   - 2026-10-16 C-51 T-001: the watcher (create/modify) now adds every
 //     file to the tree model with its isMarkdown flag — the same shape
@@ -927,7 +935,7 @@ export const useProjectStore = defineStore('project', {
           notice.notify({
             title: 'Error while deleting',
             type: 'error',
-            message: err.message
+            message: fileMutationMessage(err)
           })
         })
       })
@@ -1015,7 +1023,7 @@ export const useProjectStore = defineStore('project', {
         notice.notify({
           title: 'Error while moving',
           type: 'error',
-          message: String(err?.message || err)
+          message: fileMutationMessage(err)
         })
         return false
       }
@@ -1091,7 +1099,7 @@ export const useProjectStore = defineStore('project', {
           notice.notify({
             title: 'Error in Side Bar',
             type: 'error',
-            message: err.message
+            message: fileMutationMessage(err)
           })
         }).finally(releasePath)
     },

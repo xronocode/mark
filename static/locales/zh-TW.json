@@ -1314,6 +1314,7 @@
     "copyright": "Copyright © Jocs 2017+, tkaixiang 2024+, xronocode 2026+"
   },
   "workspace": {
+    "fileOwnedByAnotherEditor": "此操作涉及的某個檔案已在另一個視窗中開啟。請先在該視窗關閉檔案，再試一次。",
     "bookmarkPersistenceFailedTitle": "無法儲存檔案存取權限",
     "bookmarkPersistenceFailedMessage": "您可以繼續工作。重新啟動 Mark 後，可能需要再次選取此檔案或資料夾。請檢查可用磁碟空間和寫入權限，然後重新選取以儲存存取權限。",
     "chooser": {

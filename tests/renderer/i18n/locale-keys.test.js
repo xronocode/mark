@@ -79,7 +79,8 @@ const FEEDBACK_KEYS = [
   'notifications.actionFailedTitle', 'notifications.actionFailedBody',
   'notifications.source.rollback',
   'extensions.disableFailed',
-  'extensions.revokePending'
+  'extensions.revokePending',
+  'workspace.fileOwnedByAnotherEditor'
 ]
 const UPDATER_KEYS = [
   'updater.failureTitle', 'updater.failureBody',

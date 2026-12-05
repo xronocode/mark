@@ -1343,6 +1343,7 @@
       <Priority>low</Priority>
       <Commands>
         <Command>npx vitest run tests/renderer/store/project.test.ts</Command>
+        <Command>npx vitest run tests/renderer/store/project-move.test.js tests/renderer/i18n/locale-keys.test.js</Command>
         <Command>npx vitest run tests/renderer/store/project-workspace.test.ts tests/renderer/components/sideBar/workspaceModeDialog.test.js</Command>
         <Command>npx playwright test tests/e2e/multi-root-workspace.spec.ts --project=chromium</Command>
       </Commands>

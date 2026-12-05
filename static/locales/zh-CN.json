@@ -1314,6 +1314,7 @@
     "copyright": "Copyright © Jocs 2017+, tkaixiang 2024+, xronocode 2026+"
   },
   "workspace": {
+    "fileOwnedByAnotherEditor": "此操作涉及的某个文件已在另一个窗口中打开。请先在那个窗口关闭文件，然后重试。",
     "bookmarkPersistenceFailedTitle": "未能保存文件访问权限",
     "bookmarkPersistenceFailedMessage": "您可以继续工作。重新启动 Mark 后，可能需要再次选择此文件或文件夹。请检查可用磁盘空间和写入权限，然后重新选择以保存访问权限。",
     "chooser": {

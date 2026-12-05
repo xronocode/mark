@@ -1326,6 +1326,7 @@
     "copyright": "Copyright © Jocs 2017+, tkaixiang 2024+, xronocode 2026+"
   },
   "workspace": {
+    "fileOwnedByAnotherEditor": "A file affected by this action is open in another window. Close it there and try again.",
     "bookmarkPersistenceFailedTitle": "File permission was not saved",
     "bookmarkPersistenceFailedMessage": "You can keep working now. After restarting Mark, you may need to select this file or folder again. Check available disk space and permissions, then select it again to save access.",
     "chooser": {

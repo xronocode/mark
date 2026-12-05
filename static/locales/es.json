@@ -1315,6 +1315,7 @@
     "copyright": "Copyright © Jocs 2017+, tkaixiang 2024+, xronocode 2026+"
   },
   "workspace": {
+    "fileOwnedByAnotherEditor": "Un archivo afectado por esta acción está abierto en otra ventana. Ciérralo allí e inténtalo de nuevo.",
     "bookmarkPersistenceFailedTitle": "No se guardó el permiso de acceso",
     "bookmarkPersistenceFailedMessage": "Puede seguir trabajando. Después de reiniciar Mark, puede que deba seleccionar este archivo o carpeta de nuevo. Compruebe el espacio disponible y los permisos de escritura, y vuelva a seleccionarlo para guardar el acceso.",
     "chooser": {

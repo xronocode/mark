@@ -1316,6 +1316,7 @@
     "copyright": "Copyright © Jocs 2017+, tkaixiang 2024+, xronocode 2026+"
   },
   "workspace": {
+    "fileOwnedByAnotherEditor": "Un fichier concerné par cette action est ouvert dans une autre fenêtre. Fermez-le dans cette fenêtre et réessayez.",
     "bookmarkPersistenceFailedTitle": "L’autorisation d’accès n’a pas été enregistrée",
     "bookmarkPersistenceFailedMessage": "Vous pouvez continuer à travailler. Après avoir redémarré Mark, vous devrez peut-être sélectionner à nouveau ce fichier ou dossier. Vérifiez l’espace disque et les droits d’écriture, puis sélectionnez-le à nouveau pour enregistrer l’accès.",
     "chooser": {
