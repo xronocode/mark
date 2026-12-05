@@ -1327,6 +1327,97 @@ mod tests {
     }
 
     #[test]
+    fn native_save_as_conflict_preserves_the_source_and_requires_a_fresh_choice() {
+        use crate::m001_editor_windows::OpenAdmission;
+
+        let editors = EditorWindows::default();
+        let owner = editors.register_primary().unwrap();
+        let peer = editors.reserve_editor(None).unwrap();
+        let security = SecurityCtx::default();
+        security.register_editor(&owner);
+        security.register_editor(&peer);
+        let dir = TempDir::new().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let source = root.join("source.md");
+        let destination = root.join("new.md");
+        std::fs::write(&source, b"unchanged source").unwrap();
+        let OpenAdmission::Deliver(original) = editors.reserve_open(&owner, source.clone()).unwrap() else {
+            panic!("expected an open reservation for the source");
+        };
+        assert!(editors.begin_adoption(&owner, &original.wire()));
+        assert!(editors.commit_adoption(&owner, &original.wire()));
+
+        let request = |id: &str| {
+            let mut request = snapshot_request(&destination);
+            request.request_id = id.into();
+            request.source_path = source.to_str().unwrap().into();
+            request.native_open_ticket = Some(original.wire());
+            request
+        };
+        let choose = |request: &DocumentWriteRequest| {
+            assert!(editors.begin_save_picker(&owner, &request.document_token, &request.request_id));
+            assert!(editors.settle_save_picker(
+                &owner, &request.document_token, &request.request_id, Some(destination.clone())
+            ));
+        };
+
+        let peer_reservation = editors.reserve_mutation(&peer, &[&destination]).unwrap();
+        let attempt = request("initial");
+        choose(&attempt);
+        assert_eq!(
+            write_owned_document_snapshot(&editors, &security, &owner, attempt).unwrap_err(),
+            "MT_DOCUMENT_PATH_BUSY"
+        );
+        assert_eq!(editors.adopted_owner(&source), Some(owner.clone()));
+        assert!(editors.document_ticket(&owner, &destination).is_none());
+        assert!(security.authorize(&owner, &destination, "save").is_err());
+        assert!(!destination.exists());
+
+        drop(peer_reservation);
+        assert_eq!(
+            write_owned_document_snapshot(&editors, &security, &owner, request("initial")).unwrap_err(),
+            "MT_DOCUMENT_PATH_DENIED"
+        );
+        assert!(!destination.exists());
+
+        let retry = request("fresh-choice");
+        choose(&retry);
+        let saved = write_owned_document_snapshot(&editors, &security, &owner, retry).unwrap();
+        assert_eq!(editors.adopted_owner(&source), Some(owner.clone()));
+        assert!(editors.adopted_owner(&destination).is_none());
+        assert!(editors.commit_adoption(&owner, &saved.open_ticket.unwrap()));
+        assert_eq!(editors.adopted_owner(&destination), Some(owner));
+        assert!(editors.adopted_owner(&source).is_none());
+        assert_eq!(std::fs::read(source).unwrap(), b"unchanged source");
+        assert_eq!(std::fs::read(destination).unwrap(), b"fresh\n");
+    }
+
+    #[test]
+    fn a_relative_snapshot_source_leaves_the_existing_target_intact() {
+        let editors = EditorWindows::default();
+        let owner = editors.register_primary().unwrap();
+        let security = SecurityCtx::default();
+        security.register_editor(&owner);
+        let dir = TempDir::new().unwrap();
+        let target = dir.path().canonicalize().unwrap().join("existing.md");
+        std::fs::write(&target, b"before").unwrap();
+
+        let mut request = snapshot_request(&target);
+        request.source_path = "another.md".into();
+        assert!(editors.begin_save_picker(&owner, &request.document_token, &request.request_id));
+        assert!(editors.settle_save_picker(
+            &owner, &request.document_token, &request.request_id, Some(target.clone())
+        ));
+        assert_eq!(
+            write_owned_document_snapshot(&editors, &security, &owner, request).unwrap_err(),
+            "MT_DOCUMENT_INVALID_PATH"
+        );
+        assert_eq!(std::fs::read(&target).unwrap(), b"before");
+        assert!(editors.document_ticket(&owner, &target).is_none());
+        assert!(security.authorize(&owner, &target, "save").is_err());
+    }
+
+    #[test]
     fn native_save_as_changes_document_owner_only_after_acknowledgement() {
         use crate::m001_editor_windows::OpenAdmission;
 
