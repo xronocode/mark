@@ -60,6 +60,7 @@ import notice from './services/notification'
 import { createBookmarkPersistenceWarningDrain } from './util/bookmarkPersistenceWarning'
 import { ipcFs } from './ipc/runtime'
 import { ipcInvoke } from './ipc/contract'
+import { listenEditorEvent } from './ipc/contract/listener'
 import { initTextOpsListener } from './components/extensionGallery/textOps'
 
 let installed = false
@@ -149,7 +150,6 @@ const setupIpcListenersImpl = async () => {
   const editorStore = useEditorStore()
   const label = getCurrentWindow().label
   const isEditor = label === 'main' || label.startsWith('editor-')
-  const editorDestination = { target: { kind: 'WebviewWindow', label } }
   const drainBookmarkWarning = label === 'main'
     ? createBookmarkPersistenceWarningDrain({
       invoke, notify: (options) => notice.notify(options), translate: t
@@ -187,7 +187,7 @@ const setupIpcListenersImpl = async () => {
     // mt::user-preference — fires on every cross-window pref change
     // (broadcast from backend mt_set_user_preference). When Settings
     // window changes theme, editor window receives this and updates.
-    ...(drainBookmarkWarning ? [listen('mt::bookmark-persistence-warning', drainBookmarkWarning)] : []),
+    ...(drainBookmarkWarning ? [listenEditorEvent('mt::bookmark-persistence-warning', drainBookmarkWarning)] : []),
     listen('mt::user-preference', (event) => {
       if (event?.payload && typeof event.payload === 'object') {
         prefs.SET_USER_PREFERENCE(event.payload)
@@ -211,12 +211,12 @@ const setupIpcListenersImpl = async () => {
     // a whole cloud drive froze the webview when each of ~30k events was
     // folded synchronously) and folds each batch into the sidebar tree
     // via _processTreeEvent.
-    listen('mt::update-object-tree', (event) => {
+    listenEditorEvent('mt::update-object-tree', (event) => {
       const payload = event?.payload
       if (payload && typeof payload === 'object' && payload.type) {
         projectStore.ENQUEUE_TREE_EVENT(payload)
       }
-    }, editorDestination),
+    }),
 
     // Per-tab batch-save events. Single-tab save flow folds these into
     // the invoke return (FILE_SAVE etc.), but mt_save_and_close_tabs
@@ -250,17 +250,17 @@ const setupIpcListenersImpl = async () => {
     // M-025: the drain invoke that was here previously is now hoisted
     // out of this handler to setupIpcListeners() top-level (below).
     // bootstrap-editor stays a thin APPLY_BOOTSTRAP_EDITOR forwarder.
-    listen('mt::bootstrap-editor', (event) => {
+    listenEditorEvent('mt::bootstrap-editor', (event) => {
       if (event?.payload) editorStore.APPLY_BOOTSTRAP_EDITOR(event.payload)
-    }, editorDestination),
+    }),
     ...(isEditor ? [
-      listen('mt::prepare-app-quit', (event) => {
+      listenEditorEvent('mt::prepare-app-quit', (event) => {
         void editorStore.PREPARE_APP_QUIT(event?.payload?.request)
-      }, editorDestination),
-      listen('mt::cancel-app-quit', (event) => {
+      }),
+      listenEditorEvent('mt::cancel-app-quit', (event) => {
         editorStore.CANCEL_APP_QUIT(event?.payload?.request)
-      }, editorDestination),
-      listen('mt::restore-editor-folders', async (event) => {
+      }),
+      listenEditorEvent('mt::restore-editor-folders', async (event) => {
         const { token, folders } = event?.payload || {}
         if (typeof token !== 'string' || !Array.isArray(folders)) return
         let count = 0
@@ -276,19 +276,19 @@ const setupIpcListenersImpl = async () => {
           }
         }
         await invoke('mt_confirm_editor_restore_folders', { token, count })
-      }, editorDestination),
-      listen('mt::open-file-failed', (event) => {
+      }),
+      listenEditorEvent('mt::open-file-failed', (event) => {
         editorStore._notifyFileOpenError(event?.payload?.code)
-      }, editorDestination),
-      listen('mt::activate-owned-document', (event) => {
+      }),
+      listenEditorEvent('mt::activate-owned-document', (event) => {
         const { pathname, openTicket } = event?.payload || {}
         if (typeof pathname !== 'string') return
         const tab = editorStore.tabs.find(file => typeof openTicket === 'string'
           ? file.nativeOpenTicket === openTicket
           : window.fileUtils.isSamePathSync(file.pathname, pathname))
         if (tab) editorStore.UPDATE_CURRENT_FILE(tab)
-      }, editorDestination),
-      listen('mt::open-new-tab', async (event) => {
+      }),
+      listenEditorEvent('mt::open-new-tab', async (event) => {
         // V-M-025 trace: every tab arrival (drain OR direct-emit) emits
         // this marker so invariant (3)/(6) — "every queued path appears
         // in exactly one NEW_TAB_RECEIVED" — is grep-checkable.
@@ -423,7 +423,7 @@ const setupIpcListenersImpl = async () => {
             }
           }).catch((err) => console.debug(`[editor][diff][BLOCK_BEFORE_STAT_FAILED path=${_basename}]`, err))
         }
-      }, editorDestination),
+      }),
     ] : []),
 
     // Live cross-window listener kept after audit-M-1. Other channels

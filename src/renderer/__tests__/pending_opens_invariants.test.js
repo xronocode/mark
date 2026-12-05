@@ -85,6 +85,12 @@ async function runBootstrapWithTrace({ drainPaths, drainImpl, postEmits, windowL
 
   const eventMod = await import('@tauri-apps/api/event')
   const handlers = new Map()
+  vi.doMock('@/ipc/contract/listener', () => ({
+    listenEditorEvent: (channel, handler) => {
+      handlers.set(channel, handler)
+      return Promise.resolve(() => {})
+    }
+  }))
   eventMod.listen.mockImplementation(async (channel, handler) => {
     handlers.set(channel, handler)
     return () => {}

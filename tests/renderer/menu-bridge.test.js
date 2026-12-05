@@ -17,9 +17,7 @@ const { windowListen, syncViewMenuChecks } = vi.hoisted(() => ({
 vi.mock('@/bus', () => ({
   default: { emit: busEmitMock, on: vi.fn(), off: vi.fn() }
 }))
-vi.mock('@tauri-apps/api/webviewWindow', () => ({
-  getCurrentWebviewWindow: () => ({ listen: windowListen })
-}))
+vi.mock('@/ipc/contract/listener', () => ({ listenEditorEvent: windowListen }))
 vi.mock('@/util/menuChecks', () => ({ syncViewMenuChecks }))
 
 vi.mock('@/util', () => ({

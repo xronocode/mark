@@ -8,9 +8,9 @@
 //            Bidirectional req/response with correlation belongs in
 //            ipcCorrelated; single-shot belongs in ipcInvoke.
 //   DEPENDS: types.ts (IpcError + IpcErrorCode for unknown-channel mapping),
-//            @tauri-apps/api/event listen, vue onUnmounted.
+//            WebView-local events, @tauri-apps/api/event listen, vue onUnmounted.
 //   LINKS:   M-013-A fn-useIpcListener; V-M-013-A scenario-5; C-2.
-//   STATUS:  Fan-out delivery. One Tauri listen() per channel fans every
+//   STATUS:  Fan-out delivery. One underlying subscription per channel fans every
 //            event out to ALL registered handlers (C-2: previously only the
 //            first subscriber's handler was baked into listen() — every
 //            later subscriber on the channel silently received nothing,
@@ -32,7 +32,6 @@
 //     real components to test against).
 
 import { listen, type EventCallback, type UnlistenFn } from '@tauri-apps/api/event'
-import { getCurrentWindow } from '@tauri-apps/api/window'
 import { onUnmounted } from 'vue'
 import { IpcError, IpcErrorCode } from './types'
 
@@ -70,11 +69,14 @@ const channelEntries = new Map<string, ChannelEntry>()
  */
 const pendingChannels = new Map<string, Promise<ChannelEntry>>()
 
-/** Register a private native stream on this editor's WebviewWindow target. */
-export function listenEditorEvent<T>(channel: string, handler: EventCallback<T>): Promise<UnlistenFn> {
-  return listen(channel, handler, {
-    target: { kind: 'WebviewWindow', label: getCurrentWindow().label }
-  })
+/** Subscribe to an event delivered directly to this editor's WebView. */
+export async function listenEditorEvent<T>(channel: string, handler: EventCallback<T>): Promise<UnlistenFn> {
+  const name = `mark:native:${channel}`
+  const receive = (event: Event) => {
+    handler({ event: channel, id: 0, payload: (event as CustomEvent<T>).detail })
+  }
+  window.addEventListener(name, receive)
+  return () => window.removeEventListener(name, receive)
 }
 
 async function ensureEntry(channel: string): Promise<ChannelEntry> {

@@ -119,6 +119,12 @@ async function freshBootstrap(): Promise<{
   setLanguageMock.mockReset()
   busEmitMock.mockReset()
 
+  vi.doMock('@/ipc/contract/listener', () => ({
+    listenEditorEvent: (channel: string, handler: Handler) => {
+      handlers.set(channel, handler)
+      return Promise.resolve(() => {})
+    }
+  }))
   const eventMod = await import('@tauri-apps/api/event')
   const handlers: HandlerMap = new Map()
   ;(eventMod.listen as any).mockImplementation(
@@ -260,11 +266,10 @@ describe('bootstrap-ipc / setupIpcListeners', () => {
     try {
       const { setupIpcListeners, handlers, listen } = await freshBootstrap()
       await setupIpcListeners()
-      const destination = { target: { kind: 'WebviewWindow', label: 'editor-secondary' } }
       const prepare = handlers.get('mt::prepare-app-quit')!
       const cancel = handlers.get('mt::cancel-app-quit')!
-      expect(listen).toHaveBeenCalledWith('mt::prepare-app-quit', prepare, destination)
-      expect(listen).toHaveBeenCalledWith('mt::cancel-app-quit', cancel, destination)
+      expect(listen).not.toHaveBeenCalledWith('mt::prepare-app-quit', expect.any(Function))
+      expect(listen).not.toHaveBeenCalledWith('mt::cancel-app-quit', expect.any(Function))
       prepare({ payload: { request: 'quit-ticket' } })
       cancel({ payload: { request: 'quit-ticket' } })
       expect(__editorStub.PREPARE_APP_QUIT).toHaveBeenCalledExactlyOnceWith('quit-ticket')
@@ -691,9 +696,7 @@ describe('bootstrap-ipc / setupIpcListeners', () => {
         actions.push(String(args?.action))
         return true
       })
-      expect(listen).toHaveBeenCalledWith('mt::open-new-tab', open, {
-        target: { kind: 'WebviewWindow', label: 'main' }
-      })
+      expect(listen).not.toHaveBeenCalledWith('mt::open-new-tab', expect.any(Function))
       try {
         await open({ payload })
         expect(actions).toEqual(['begin', 'adopt', 'commit'])

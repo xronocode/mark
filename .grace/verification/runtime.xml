@@ -20,6 +20,7 @@
       </Commands>
       <Scenarios>
         <Scenario>C-EDITOR-MULTIWINDOW T-005: installed macOS verifies the system AppKit Quit path with two dirty editors. An active Close prevents Quit. Duplicate system requests share one prompt, Cancel keeps both drafts, and a subsequent Save and Discard writes only the selected document before exit.</Scenario>
+        <Scenario>C-EDITOR-MULTIWINDOW AC-MW-08: the native registry test round-trips a private event payload through the JSON data argument. Renderer tests exercise local search and watch delivery and disposal. Installed tests require that concurrent searches and watchers in separate native editors receive their own results.</Scenario>
         <Scenario>C-EDITOR-MULTIWINDOW T-005: native tests exercise duplicate Quit, mismatched and stale replies, cancellation after an earlier approval, deferred external input, frozen ownership and a single durable two-editor profile. A failed profile update retains the previous generation, and closing an editor retires its saved record and rejects a late autosave.</Scenario>
         <Scenario>C-EDITOR-MULTIWINDOW T-003: the native adoption watcher requires the addressed claim, resolves only after acknowledgement, and fails on refusal. The Chromium Recently Closed fixture covers deterministic batch order, final selection and retention of refused entries.</Scenario>
         <Scenario>C-EDITOR-MULTIWINDOW T-003: the Recently Closed stat check reads a structured native filesystem rejection preserved as the typed IPC error cause. The real-adapter regression distinguishes confirmed missing from an unverified denial without treating the denial message as an absence signal.</Scenario>
@@ -2406,7 +2407,7 @@
       <Command>npx --no-install vitest run tests/renderer/util/split-commands.test.js tests/renderer/commands/index.test.js</Command>
       </Commands>
       <Scenarios>
-        <Scenario>C-EDITOR-MULTIWINDOW T-006: the browser exercises the addressed menu listener, the New Window native invoke, Welcome in an independent renderer and the committed visibility readback across renderers without changing their current documents. Installed acceptance proves native menu focus and real window identities separately.</Scenario>
+        <Scenario>C-EDITOR-MULTIWINDOW T-006: the browser exercises the addressed menu listener, the WebView-local Toggle Tab Bar event, the New Window native invoke, Welcome in an independent renderer and the committed visibility readback across renderers without changing their current documents. Installed acceptance proves native menu focus and real window identities separately.</Scenario>
         <Scenario>C-EDITOR-MULTIWINDOW T-006: the localized New Window and Open documents labels share validation. Blank and control-bearing labels are refused, and a Unicode label is accepted through 80 characters without treating bytes as characters.</Scenario>
         <Scenario>C-SIDEBAR-FILES-RECENTS T-050: sidebar and document-tab menus resolve built-in glyphs from opt-in public IDs and finite pin or lock state. Roles, separators and legacy text-only callers use their existing native paths.</Scenario>
         <Scenario>C-SIDEBAR-FILES-RECENTS T-050: an opted-in native glyph keeps its dimensions and alpha mask in light and dark mode, and switches foreground contrast with the theme.</Scenario>

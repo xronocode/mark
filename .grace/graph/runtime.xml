@@ -6,6 +6,7 @@
       <LegacySources>docs/knowledge-graph.xml; docs/development-plan.xml</LegacySources>
     </ProjectMetadata>
     <M-001>
+      <SummaryDelta>C-EDITOR-MULTIWINDOW AC-MW-08: private native events use the captured editor WebView after checking its lifetime, and dispatch only in the local app document. Bootstrap notifications may reach a registered editor before readiness. Application broadcasts continue to use the shared event bus.</SummaryDelta>
       <SummaryDelta>C-EDITOR-MULTIWINDOW T-005: an AppKit Quit request enters the same guarded transaction as the application menu command before any editor is destroyed.</SummaryDelta>
       <SummaryDelta>C-EDITOR-MULTIWINDOW T-006: New Window creates a distinct native editor. Forwarded CLI batches reuse current document owners, allocate one window for the other inputs, and select the last acknowledged entry after the batch.</SummaryDelta>
       <SummaryDelta>C-EDITOR-MULTIWINDOW T-005: app Quit requires approval from each registered editor, freezes document mutations, and durably commits one full profile before app exit. A valid external open cancels reversible Quit and is delivered after cancellation. Separate Close retires only its own saved editor.</SummaryDelta>
@@ -2017,7 +2018,7 @@
     </M-008>
     <M-009>
       <SummaryDelta>C-EDITOR-MULTIWINDOW T-006: application menu actions have native handlers, editor commands resolve the focused lifetime, and title-bar popup selections retain the invoking editor lifetime. Only the focused editor updates native checkmarks.</SummaryDelta>
-      <SummaryDelta>C-EDITOR-TAB-STRIP-DEFAULT T-020: native Open documents and Toggle Tab Bar dispatch through targeted events. The menu bar uses the focused editor webview. The title-bar popup captures its invoking window and binds these selections to its own native menu invocation. Settings receives neither command.</SummaryDelta>
+      <SummaryDelta>C-EDITOR-TAB-STRIP-DEFAULT T-020: native Open documents and Toggle Tab Bar dispatch directly inside the addressed editor WebView. The menu bar uses the focused editor webview. The title-bar popup captures its invoking window and binds these selections to its own native menu invocation. Settings receives neither command.</SummaryDelta>
       <SummaryDelta>C-METADATA-SAVE-SAFETY T-002: existing EOL/encoding/final-newline command routes use a composition-first store action; format palettes refuse before delay/focus/dispatch. Native command IDs are unchanged.</SummaryDelta>
       <Name>mt-menu</Name>
       <DisplayName>mt-menu</DisplayName>
@@ -5290,6 +5291,7 @@ C-TABLE-BAR-MENU-OVERLAP (2026-11-09): the table drag-pill
           <SummaryDelta>C-SEARCH-SESSION-COMPLETION: the m013b search module routes both adapters (embedded walker and ripgrep) through the session coordinator; per-root terminal emission and seq resets are gone.</SummaryDelta>
 </M-013>
     <M-013-A>
+      <SummaryDelta>C-EDITOR-MULTIWINDOW AC-MW-08: private streams subscribe to WebView-local events with the same payload, fan-out and disposer contract as the shared listener.</SummaryDelta>
       <SummaryDelta>C-METADATA-SAVE-SAFETY T-002: readonly DocumentFormat is required by DocumentWriteRequest/Reply and re-exported by the barrel. Type-level checks reject missing format, policy 2 and direct policy mutation. No correlated-command fallback is permitted.</SummaryDelta>
       <SummaryDelta>C-SAVE-CLOSE-DATA-SAFETY: types.ts includes SaveTargetRequest/Reply and DocumentWriteRequest/Reply plus the two document command mappings; generated fixture and M-001 registration stay synchronized.</SummaryDelta>
       <Name>mt-ipc-contract</Name>

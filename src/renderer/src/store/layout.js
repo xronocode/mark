@@ -1,6 +1,5 @@
 import { defineStore } from 'pinia'
-import { listen } from '@tauri-apps/api/event'
-import { getCurrentWindow } from '@tauri-apps/api/window'
+import { listenEditorEvent } from '../ipc/contract/listener'
 import bus from '../bus'
 import { usePreferencesStore } from './preferences'
 
@@ -109,9 +108,9 @@ export const useLayoutStore = defineStore('layout', {
      */
     LISTEN_FOR_LAYOUT() {
       if (window.__TAURI_INTERNALS__) {
-        void listen('mt::toggle-tabbar-menu-invoked', () => {
+        void listenEditorEvent('mt::toggle-tabbar-menu-invoked', () => {
           void this.TOGGLE_LAYOUT_ENTRY('showTabBar')
-        }, { target: { kind: 'WebviewWindow', label: getCurrentWindow().label } })
+        })
           .catch((error) => console.warn('[layout] tab visibility menu listener failed', error))
       }
       bus.on('view:toggle-layout-entry', (entryName) => {
