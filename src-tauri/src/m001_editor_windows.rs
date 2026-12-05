@@ -1665,6 +1665,68 @@ mod open_ownership {
     }
 
     #[test]
+    fn save_requires_an_adopted_source_and_keeps_the_ticket_when_overwriting_it() {
+        let editors = EditorWindows::default();
+        let owner = editors.register_primary().unwrap();
+        let peer = editors.reserve_editor(None).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("source.md");
+        let destination = directory.path().join("destination.md");
+        let OpenAdmission::Deliver(ticket) = editors.reserve_open(&owner, source.clone()).unwrap() else {
+            panic!("expected the original document reservation");
+        };
+
+        assert!(editors.begin_adoption(&owner, &ticket.wire()));
+        let pending_write = editors.reserve_save_target(&owner, None, &destination).unwrap();
+        assert_eq!(
+            pending_write.prepare_saved_document(&owner, &destination, Some(ticket)),
+            Err("MT_DOCUMENT_INVALID_OWNER")
+        );
+        assert_eq!(editors.document_ticket(&owner, &destination), None);
+        drop(pending_write);
+        assert!(editors.commit_adoption(&owner, &ticket.wire()));
+
+        let foreign_write = editors.reserve_save_target(&peer, None, &destination).unwrap();
+        assert_eq!(
+            foreign_write.prepare_saved_document(&peer, &destination, Some(ticket)),
+            Err("MT_DOCUMENT_INVALID_OWNER")
+        );
+        assert_eq!(editors.document_ticket(&peer, &destination), None);
+        drop(foreign_write);
+
+        let overwrite = editors.reserve_save_target(&owner, Some(&source), &source).unwrap();
+        assert_eq!(overwrite.prepare_saved_document(&owner, &source, Some(ticket)), Ok(None));
+        assert_eq!(editors.document_ticket(&owner, &source), Some(ticket));
+        assert_eq!(editors.adopted_owner(&source), Some(owner));
+        assert_eq!(editors.adopted_owner(&destination), None);
+    }
+
+    #[test]
+    fn path_reservations_reject_relative_paths_before_leasing_and_respect_quit_freeze() {
+        let editors = EditorWindows::default();
+        let owner = editors.register_primary().unwrap();
+        let peer = editors.reserve_editor(None).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let target = directory.path().join("destination.md");
+
+        assert!(matches!(
+            editors.reserve_save_target(&owner, None, Path::new("relative.md")),
+            Err("MT_DOCUMENT_INVALID_PATH")
+        ));
+        assert!(editors.freeze_quit_editor(&owner));
+        assert!(matches!(
+            editors.reserve_save_target(&owner, None, &target),
+            Err("MT_EDITOR_QUIT_FROZEN")
+        ));
+        drop(editors.reserve_save_target(&peer, None, &target).unwrap());
+        editors.unfreeze_editor(&owner);
+        let reserved = editors.reserve_save_target(&owner, None, &target).unwrap();
+        let ticket = reserved.prepare_saved_document(&owner, &target, None).unwrap().unwrap();
+        assert!(editors.commit_adoption(&owner, &ticket.wire()));
+        assert_eq!(editors.adopted_owner(&target), Some(owner));
+    }
+
+    #[test]
     fn delayed_save_as_approval_releases_the_destination_if_its_source_closed() {
         let editors = EditorWindows::default();
         let owner = editors.register_primary().unwrap();
