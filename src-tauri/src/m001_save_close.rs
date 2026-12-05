@@ -1018,6 +1018,89 @@ mod tests {
     }
 
     #[test]
+    fn quit_defers_explicit_window_and_file_launches_in_order_until_rollback() {
+        let windows = EditorWindows::default();
+        let primary = windows.register_primary().unwrap();
+        let quit = AppQuit::default();
+        let folder = TempDir::new().unwrap();
+        let launch = |name: &str| crate::LaunchOpen {
+            path: folder.path().join(name).to_string_lossy().into_owned(),
+            preview: false, watch: false, diff: false, retried: false,
+        };
+        let files = vec![launch("first.md"), launch("second.md")];
+        let ordinary = launch("ordinary.md");
+        assert_eq!(quit.defer_window_launch(files.clone()), Some(files.clone()));
+        assert_eq!(quit.defer_external_open(ordinary.clone()), Some(ordinary.clone()));
+
+        let (token, cancelled) = quit.begin().unwrap();
+        assert!(quit.expect_editor("stale-token", primary.clone()).is_none());
+        let _response = quit.expect_editor(&token, primary.clone()).unwrap();
+        assert!(quit.expect_editor(&token, primary.clone()).is_none());
+        assert!(quit.defer_window_launch(files.clone()).is_none());
+        assert!(quit.defer_external_open(ordinary.clone()).is_none());
+        assert!(*cancelled.borrow());
+        assert!(!quit.respond(&windows, &primary, &token, Some(Default::default())));
+        assert!(quit.expect_editor(&token, primary).is_none());
+        assert!(quit.abort(&windows, "stale-token", || panic!("stale rollback")).is_empty());
+        assert!(quit.is_active());
+        assert_eq!(quit.abort(&windows, &token, || {}), [
+            crate::DeferredLaunch::NewWindow(files),
+            crate::DeferredLaunch::File(ordinary),
+        ]);
+        assert!(!quit.is_active());
+    }
+
+    #[test]
+    fn quit_refuses_approval_from_a_destroyed_editor_and_keeps_the_peer_available() {
+        let windows = EditorWindows::default();
+        let primary = windows.register_primary().unwrap();
+        let peer = windows.reserve_editor(None).unwrap();
+        let quit = AppQuit::default();
+        let (token, cancelled) = quit.begin().unwrap();
+        let mut response = quit.expect_editor(&token, primary.clone()).unwrap();
+        windows.remove(&primary);
+
+        assert!(!quit.respond(&windows, &primary, &token, Some(Default::default())));
+        assert!(response.try_recv().unwrap().is_none());
+        assert!(windows.session_writer_identity(&peer).is_some());
+        quit.editor_destroyed();
+        assert!(*cancelled.borrow());
+        assert_eq!(
+            quit.commit(&token, || panic!("destroyed participant must never persist")).unwrap_err(),
+            "MT_EDITOR_QUIT_CANCELLED"
+        );
+        assert!(quit.abort(&windows, &token, || {}).is_empty());
+        assert!(windows.session_writer_identity(&peer).is_some());
+    }
+
+    #[test]
+    fn quit_seals_only_after_persistence_and_has_no_late_launches_to_replay() {
+        let quit = AppQuit::default();
+        let windows = EditorWindows::default();
+        let (token, cancelled) = quit.begin().unwrap();
+        assert_eq!(quit.commit(&token, || Err("profile promotion failed".into())).unwrap_err(),
+            "profile promotion failed");
+        assert!(!*cancelled.borrow());
+        assert!(quit.is_active());
+        assert!(quit.abort(&windows, &token, || {}).is_empty());
+        assert!(!quit.is_active());
+
+        let (token, cancelled) = quit.begin().unwrap();
+        let folder = TempDir::new().unwrap();
+        let file = crate::LaunchOpen {
+            path: folder.path().join("after-quit.md").to_string_lossy().into_owned(),
+            preview: false, watch: false, diff: false, retried: false,
+        };
+        quit.commit(&token, || Ok(())).unwrap();
+        assert!(quit.defer_external_open(file.clone()).is_none());
+        assert!(quit.defer_window_launch(vec![file]).is_none());
+        quit.editor_destroyed();
+        assert!(!*cancelled.borrow());
+        assert!(quit.abort(&windows, &token, || panic!("sealed Quit cannot roll back")).is_empty());
+        assert!(quit.is_active());
+    }
+
+    #[test]
     fn legacy_save_routes_respect_native_ownership_under_a_shared_grant() {
         use crate::m001_editor_windows::OpenAdmission;
 
@@ -1051,6 +1134,34 @@ mod tests {
             .unwrap().unwrap();
         assert_eq!(saved.pathname, requested);
         assert_eq!(std::fs::read_to_string(path).unwrap(), "edited");
+    }
+
+    #[test]
+    fn legacy_picker_grants_only_the_chosen_file_to_its_editor() {
+        let editors = EditorWindows::default();
+        let owner = editors.reserve_editor(None).unwrap();
+        let peer = editors.reserve_editor(None).unwrap();
+        let security = SecurityCtx::default();
+        security.register_editor(&owner);
+        security.register_editor(&peer);
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("picked.md");
+        let sibling = dir.path().join("sibling.md");
+        std::fs::write(&path, "before").unwrap();
+        std::fs::write(&sibling, "sibling").unwrap();
+        let requested = path.to_str().unwrap();
+
+        assert!(save_to_owned_path(&editors, &security, &owner, "owner", requested, "denied", false).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "before");
+        let saved = save_to_owned_path(&editors, &security, &owner, "owner", requested, "picked", true)
+            .unwrap().unwrap();
+        assert_eq!(saved.filename, "picked.md");
+        assert!(security.authorize(&owner, &path, "test-save").is_ok());
+        assert!(security.authorize(&owner, &sibling, "test-save").is_err());
+        assert!(security.authorize(&peer, &path, "test-save").is_err());
+        assert!(save_to_owned_path(&editors, &security, &peer, "peer", requested, "denied", false).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "picked");
+        assert_eq!(std::fs::read_to_string(&sibling).unwrap(), "sibling");
     }
 
     #[test]
