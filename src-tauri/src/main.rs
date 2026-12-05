@@ -48,6 +48,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-MULTIWINDOW T-005: register the AppKit Quit guard during macOS setup.
 //   - C-EDITOR-MULTIWINDOW T-003: bind the cold launch drain to readiness and retain each request’s own open options.
 //   - 2026-11-23 C-EXT-DELIVERY-HONESTY T-003: the in-source M-045 B5a setup
 //     block publishes the discovery endpoint through the bounded
@@ -772,6 +773,8 @@ fn main() {
         .setup(move |app| {
             use tauri::Manager;
             let handle = app.handle().clone();
+            #[cfg(target_os = "macos")]
+            m001_save_close::install_macos_quit_handler(&handle).map_err(std::io::Error::other)?;
             if let Some(main) = app.get_webview_window("main") {
                 let editors = app.state::<m001_editor_windows::EditorWindows>();
                 editors.seed_focus_order(focus_base);

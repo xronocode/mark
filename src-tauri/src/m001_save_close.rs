@@ -1,7 +1,8 @@
 // FILE: src-tauri/src/m001_save_close.rs
 // START_MODULE_CONTRACT
 //   PURPOSE: M-001 correlated save-only bridge and guarded native window lifecycle.
-//   SCOPE: Native destination selection is separate from writing; complete snapshot
+//   SCOPE: AppKit system Quit enters the native editor approval transaction.
+//          Native destination selection is separate from writing; complete snapshot
 //          requests echo lifetime/revision/source ownership and reject a destination
 //          owned by another live document before sandboxed disk writes. Renderer
 //          coordination alone authorizes logical close; legacy batch close rejects.
@@ -40,11 +41,13 @@
 //   AppQuit::is_active - Report preparation or finalization before starting another close.
 //   AppQuit::editor_destroyed - Abort reversible Quit when a participating editor disappears.
 //   AppQuit::defer_external_open - Cancel reversible Quit and retain accepted external input for later delivery.
+//   install_macos_quit_handler - Route system-level AppKit Quit through the existing transaction.
 //   run_application_quit - Collect approved dispositions, durably commit the session and exit.
 //   mt_respond_editor_quit - Accept the private request from one current participant.
 //   AppQuit::defer_window_launch - Retain an explicit CLI window batch while cancelling Quit.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-MULTIWINDOW T-005: intercept AppKit Quit before any editor can be destroyed.
 //   - C-EDITOR-MULTIWINDOW T-003: parent Save As to the requesting editor and bind the chosen path to its request.
 //   - 2026-11-21 C-SEC-SAVE-HANDLE: save and snapshot routes proven to refuse
 //     planted race-window mutations through the hardened M-002 writer
@@ -695,6 +698,67 @@ impl AppQuit {
         notify();
         active.take().expect("matched Quit attempt").deferred
     }
+}
+
+#[cfg(target_os = "macos")]
+static MACOS_QUIT_HANDLE: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
+
+/// Tao 0.37.2 only implements applicationWillTerminate:. AppKit system Quit
+/// must enter the transaction before the delegate lets AppKit tear down windows.
+#[cfg(target_os = "macos")]
+pub(crate) fn install_macos_quit_handler(app: &AppHandle) -> Result<(), &'static str> {
+    use objc::declare::MethodImplementation;
+    use objc::runtime::{class_addMethod, class_getInstanceMethod, object_getClass, Object, Sel, NO};
+    use objc::{class, msg_send, sel, sel_impl};
+
+    let selector = sel!(applicationShouldTerminate:);
+    // Builder.setup runs on the AppKit main thread after Tao installed its delegate.
+    let delegate_class = unsafe {
+        let application: *mut Object = msg_send![class!(NSApplication), sharedApplication];
+        let delegate: *mut Object = msg_send![application, delegate];
+        if delegate.is_null() {
+            return Err("AppKit has no application delegate");
+        }
+        object_getClass(delegate)
+    };
+    // A newer runtime can provide its own Tauri exit-request integration.
+    if unsafe { !class_getInstanceMethod(delegate_class, selector).is_null() } {
+        return Ok(());
+    }
+    MACOS_QUIT_HANDLE.set(app.clone()).map_err(|_| "AppKit Quit handler already initialized")?;
+    let callback = macos_should_terminate as extern "C" fn(&Object, Sel, *mut Object) -> usize;
+    // NSApplicationTerminateReply is an NSUInteger. The hidden arguments
+    // are self and _cmd, followed by the NSApplication sender.
+    let installed = unsafe {
+        class_addMethod(delegate_class.cast_mut(), selector, callback.imp(), c"Q@:@".as_ptr())
+    };
+    if installed == NO {
+        return Err("Could not register the AppKit Quit handler");
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+extern "C" fn macos_should_terminate(
+    _delegate: &objc::runtime::Object,
+    _selector: objc::runtime::Sel,
+    _application: *mut objc::runtime::Object,
+) -> usize {
+    const TERMINATE_CANCEL: usize = 0;
+    const TERMINATE_NOW: usize = 1;
+
+    let Some(app) = MACOS_QUIT_HANDLE.get() else { return TERMINATE_CANCEL; };
+    if app.state::<crate::PendingOpens>().quit_approved.load(std::sync::atomic::Ordering::SeqCst) {
+        return TERMINATE_NOW;
+    }
+    safe_eprintln!("[m001][lifecycle][BLOCK_OS_QUIT_INTERCEPTED]");
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Err(error) = run_application_quit(app).await {
+            safe_eprintln!("[m001][lifecycle][BLOCK_QUIT_FAILED reason={error}]");
+        }
+    });
+    TERMINATE_CANCEL
 }
 
 pub(crate) async fn run_application_quit(app: AppHandle) -> Result<bool, String> {
