@@ -23,7 +23,7 @@
  *   - _subscribeFileWatch / _unsubscribeFileWatch
  *   - APPLY_FILE_CHANGE auto-reload branches
  *   - SELECTION_CHANGE affiliation cleanup
- *   - LISTEN_FOR_CLOSE
+ *   - APPLY_WINDOW_CLOSE
  *   - loadChange edge cases
  */
 
@@ -781,26 +781,12 @@ describe('store/editor — deep coverage (wave 2)', () => {
     })
   })
 
-  // ─── LISTEN_FOR_CLOSE ──────────────────────────────────────────
+  // ─── APPLY_WINDOW_CLOSE ──────────────────────────────────────────
 
-  describe('LISTEN_FOR_CLOSE', () => {
-    it('registers mt::ask-for-close IPC listener', async () => {
-      editor.LISTEN_FOR_CLOSE()
-      expect(window.electron.ipcRenderer.on).toHaveBeenCalledWith(
-        'mt::ask-for-close',
-        expect.any(Function)
-      )
-    })
-
+  describe('APPLY_WINDOW_CLOSE', () => {
     it('sends mt::close-window when all tabs saved', async () => {
       editor.tabs = [makeTab({ id: 'a', isSaved: true })]
-      editor.LISTEN_FOR_CLOSE()
-
-      const handler = window.electron.ipcRenderer.on.mock.calls.find(
-        c => c[0] === 'mt::ask-for-close'
-      )[1]
-
-      await handler()
+      await editor.APPLY_WINDOW_CLOSE()
       expect((await import('@tauri-apps/api/core')).invoke).toHaveBeenCalledWith('mt_close_window')
     })
   })

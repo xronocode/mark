@@ -98,6 +98,9 @@
       <Glob>static/locales/*.json</Glob>
       <File>test/fixtures/ipc-channels/tauri.v2.json</File>
       <File>tests/renderer/store/editor-multiwindow.test.js</File>
+      <File>tests/renderer/store/editor-deep.test.js</File>
+      <File>tests/renderer/store/editor-deep2.test.js</File>
+      <File>tests/renderer/store/editor.test.ts</File>
       <File>tests/renderer/pages/app-deep.test.js</File>
       <File>tests/renderer/store/session-restore.test.js</File>
       <File>tests/renderer/store/preferences-write-truth.test.js</File>
@@ -188,12 +191,12 @@
         <Title>Protect native window Close and app Quit over live drafts</Title>
         <DependsOn>T-003, T-004</DependsOn>
         <AcceptanceCriteria>
-          <Criterion>Issue Close only to the registered editor lifetime. Preserve the correlated request and snapshot guards and native Save As parenting. Commit destruction only on the correct acknowledgement. Timeout, changed or composing buffer, cancellation, and failed write leave the correct draft available.</Criterion>
+          <Criterion>Issue Close only to the registered editor lifetime. Register its listener before the pending-open drain marks the renderer ready. Verify a Close at that handshake reaches the editor before Vue finishes mounting. Preserve the correlated request and snapshot guards and native Save As parenting. Commit destruction only on the correct acknowledgement. Timeout, changed or composing buffer, cancellation, and failed write leave the correct draft available.</Criterion>
           <Criterion>For app Quit gather fresh approved dispositions and freeze final mutation ownership before any destroy. Validate every live participant through the final session commit. Keep earlier confirmed saves, hold queued discards until the global commit, and let valid external opens cancel reversible Quit. Exercise duplicate Close and Quit, cancellation after an earlier Save or Discard, failed final persistence, stale acknowledgement and auxiliary window closure.</Criterion>
         </AcceptanceCriteria>
         <Verification>
           <Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m001_editor_windows::close_quit</Command>
-          <Command budgetSeconds="120">node node_modules/vitest/vitest.mjs run tests/renderer/store/editor-multiwindow.test.js tests/renderer/ipc/contract-correlated.test.ts</Command>
+          <Command budgetSeconds="120">node node_modules/vitest/vitest.mjs run tests/renderer/bootstrap-ipc.test.ts tests/renderer/store/editor-multiwindow.test.js tests/renderer/ipc/contract-correlated.test.ts</Command>
         </Verification>
       </T-005>
       <T-006>

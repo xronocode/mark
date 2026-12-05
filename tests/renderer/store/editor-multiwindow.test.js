@@ -556,10 +556,8 @@ describe('Native window close requests', () => {
       await request.commit()
       return { status: 'completed' }
     })
-    editor.LISTEN_FOR_CLOSE()
-    const [, handler] = window.electron.ipcRenderer.on.mock.lastCall
 
-    await handler(null, { request: 'close-approved' })
+    await editor.APPLY_WINDOW_CLOSE({ request: 'close-approved' })
 
     expect(invoke).toHaveBeenCalledExactlyOnceWith('mt_close_window', { request: 'close-approved' })
   })
@@ -569,13 +567,11 @@ describe('Native window close requests', () => {
     const editor = useEditorStore()
     editor.tabs = [{ id: 'a', markdown: '# keep this draft', isSaved: false, locked: false }]
     editor.REQUEST_DOCUMENT_OPERATION = vi.fn(async () => ({ status: 'cancelled' }))
-    editor.LISTEN_FOR_CLOSE()
-    const [, handler] = window.electron.ipcRenderer.on.mock.lastCall
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const responseError = new Error('Close coordinator disconnected')
     vi.mocked(invoke).mockRejectedValueOnce(responseError)
     try {
-      await handler(null, { request: 'close-declined' })
+      await editor.APPLY_WINDOW_CLOSE({ request: 'close-declined' })
 
       expect(invoke).toHaveBeenCalledExactlyOnceWith('mt_cancel_window_close', { request: 'close-declined' })
       expect(warning).toHaveBeenCalledWith('[EditorStore][windowClose][BLOCK_CANCEL_FAILED]', responseError)
