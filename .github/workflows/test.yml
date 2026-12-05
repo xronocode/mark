@@ -245,7 +245,7 @@ jobs:
           if-no-files-found: error
 
   windows-installed-mica:
-    name: Windows 11 ARM host, x64 installed Mica (1b283f5e)
+    name: Windows 11 ARM host, x64 installed Mica (c8565ff9)
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qa/mark-2.9.2-windows-11-graphics' && inputs.installed_mica
     runs-on: windows-11-arm
     timeout-minutes: 55
@@ -255,7 +255,7 @@ jobs:
       - name: Checkout the exact candidate
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: 1b283f5e7e6408f17ec842760f28fe998c3c9ebc
+          ref: c8565ff9f8130c2868c0d5b92c450da07bf79040
           path: candidate
           persist-credentials: false
       - name: Set up the pinned Node version
@@ -267,12 +267,12 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           Set-StrictMode -Version Latest
-          $revision = '1b283f5e7e6408f17ec842760f28fe998c3c9ebc'
-          $tree = 'fa4e564e318ca86d1dbc4f982a921b8122fd0e68'
+          $revision = 'c8565ff9f8130c2868c0d5b92c450da07bf79040'
+          $tree = 'd1dc5ec2bd30f0eec359f7f09923928689ca40ba'
           $hostTriple = 'aarch64-pc-windows-msvc'
           $triple = 'x86_64-pc-windows-msvc'
-          $identity = 'com.xronocode.mark.qa.multiwindow.1b283f5e-mica-x64'
-          $root = Join-Path $env:RUNNER_TEMP 'mark-mica-1b283f5e'
+          $identity = 'com.xronocode.mark.qa.multiwindow.c8565ff9-mica-x64'
+          $root = Join-Path $env:RUNNER_TEMP 'mark-mica-c8565ff9'
           $evidence = Join-Path $root 'evidence'
           $fixtureRoot = Join-Path $root 'documents'
           $target = Join-Path $root 'target'
@@ -283,7 +283,6 @@ jobs:
           $local = Join-Path $env:LOCALAPPDATA $identity
           $roaming = Join-Path $env:APPDATA $identity
           $app = $null
-          $forward = $null
           $primaryEditorHandle = [long]0
           $verifiedEditorHandles = @()
           $observedReadiness = Join-Path $evidence 'native-readiness.jsonl'
@@ -316,21 +315,6 @@ jobs:
               [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
               [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint owner);
               [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr window, uint message, IntPtr first, IntPtr second);
-              [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr hwnd, System.Text.StringBuilder text, int size);
-              public static long[] FindOwnedNamedWindow(uint pid, string name) {
-                  var handles = new List<long>();
-                  EnumWindows((window, _) => {
-                      uint owner;
-                      GetWindowThreadProcessId(window, out owner);
-                      if (owner == pid && IsWindowVisible(window)) {
-                          var text = new System.Text.StringBuilder(512);
-                          GetWindowText(window, text, text.Capacity);
-                          if (text.ToString() == name) handles.Add(window.ToInt64());
-                      }
-                      return true;
-                  }, IntPtr.Zero);
-                  return handles.ToArray();
-              }
               [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out int value, int size);
               public sealed class Sample {
                   public long Handle { get; set; }
@@ -369,7 +353,7 @@ jobs:
           '@
           $uia = Join-Path $root 'invoke-owned-theme.ps1'
           @'
-          param([long]$Handle, [int]$OwnerPid, [string]$Name, [switch]$AllowShortcut)
+          param([long]$Handle, [int]$OwnerPid, [string]$Name)
           $ErrorActionPreference = 'Stop'
           Add-Type -AssemblyName UIAutomationClient
           Add-Type -AssemblyName UIAutomationTypes
@@ -378,14 +362,7 @@ jobs:
           $deadline = [DateTime]::UtcNow.AddSeconds(12)
           do {
               $nameMatches = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty, $Name)
-              $buttons = if ($AllowShortcut) {
-                  $kind = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
-                  $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $kind) | Where-Object {
-                      $_.Current.Name -match ('^' + [regex]::Escape($Name) + '(\s|$)')
-                  }
-              } else {
-                  $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $nameMatches)
-              }
+              $buttons = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $nameMatches)
               foreach ($button in $buttons) {
                   if ($button.Current.ControlType -ne [System.Windows.Automation.ControlType]::Button -or !$button.Current.IsEnabled) { continue }
                   $pattern = $null
@@ -436,33 +413,6 @@ jobs:
           function Invoke-Theme([long]$Handle, [string]$Name) {
               powershell.exe -NoProfile -NonInteractive -File $uia -Handle $Handle -OwnerPid $app.Id -Name $Name
               if ($LASTEXITCODE -ne 0) { throw "Native theme action failed: $Name" }
-          }
-
-          $picker = Join-Path $root 'owned-native-file-picker.ps1'
-          [IO.File]::WriteAllBytes($picker, [Convert]::FromBase64String('cGFyYW0oW2ludF0kT3duZXJQaWQsIFtzdHJpbmddJFBheWxvYWRCYXNlNjQsIFtzdHJpbmddJENvbW1hbmQpCiRFcnJvckFjdGlvblByZWZlcmVuY2UgPSAnU3RvcCcKaWYgKCRDb21tYW5kIC1uZSAncGljay1vd25lZC1wYXRoJykgeyB0aHJvdyAnVW5rbm93biBRQSBjb250cm9sJyB9CkFkZC1UeXBlIC1Bc3NlbWJseU5hbWUgVUlBdXRvbWF0aW9uQ2xpZW50CkFkZC1UeXBlIC1Bc3NlbWJseU5hbWUgVUlBdXRvbWF0aW9uVHlwZXMKJHAgPSBbVGV4dC5FbmNvZGluZ106OlVURjguR2V0U3RyaW5nKFtDb252ZXJ0XTo6RnJvbUJhc2U2NFN0cmluZygkUGF5bG9hZEJhc2U2NCkpIHwgQ29udmVydEZyb20tSnNvbgokZGlhbG9nID0gW1N5c3RlbS5XaW5kb3dzLkF1dG9tYXRpb24uQXV0b21hdGlvbkVsZW1lbnRdOjpGcm9tSGFuZGxlKFtJbnRQdHJdW2xvbmddJHAuaWQpCmlmICgkbnVsbCAtZXEgJGRpYWxvZyAtb3IgJGRpYWxvZy5DdXJyZW50LlByb2Nlc3NJZCAtbmUgJE93bmVyUGlkIC1vciAkZGlhbG9nLkN1cnJlbnQuTmFtZSAtbmUgJHAudGl0bGUpIHsKICAgIHRocm93ICdUaGUgcmVxdWVzdGVkIG5hdGl2ZSBkaWFsb2cgZG9lcyBub3QgYmVsb25nIHRvIHRoaXMgdGVzdCBwcm9jZXNzJwp9CkFkZC1UeXBlIC1UeXBlRGVmaW5pdGlvbiBAJwp1c2luZyBTeXN0ZW07CnVzaW5nIFN5c3RlbS5UZXh0Owp1c2luZyBTeXN0ZW0uUnVudGltZS5JbnRlcm9wU2VydmljZXM7CnB1YmxpYyBzdGF0aWMgY2xhc3MgT3duZWRQaWNrZXJXaW5kb3dzIHsKICAgIFtEbGxJbXBvcnQoInVzZXIzMi5kbGwiKV0KICAgIHByaXZhdGUgc3RhdGljIGV4dGVybiBib29sIElzQ2hpbGQoSW50UHRyIHBhcmVudCwgSW50UHRyIGNoaWxkKTsKICAgIFtEbGxJbXBvcnQoInVzZXIzMi5kbGwiKV0KICAgIHByaXZhdGUgc3RhdGljIGV4dGVybiB1aW50IEdldFdpbmRvd1RocmVhZFByb2Nlc3NJZChJbnRQdHIgaHduZCwgb3V0IHVpbnQgcGlkKTsKICAgIFtEbGxJbXBvcnQoInVzZXIzMi5kbGwiLCBFbnRyeVBvaW50PSJTZW5kTWVzc2FnZVRpbWVvdXRXIiwgQ2hhclNldD1DaGFyU2V0LlVuaWNvZGUsIFNldExhc3RFcnJvcj10cnVlKV0KICAgIHByaXZhdGUgc3RhdGljIGV4dGVybiBJbnRQdHIgU2VuZFRleHQoSW50UHRyIGh3bmQsIHVpbnQgbXNnLCBJbnRQdHIgd1BhcmFtLCBzdHJpbmcgdmFsdWUsIHVpbnQgZmxhZ3MsIHVpbnQgbXMsIG91dCBJbnRQdHIgcmVzdWx0KTsKICAgIFtEbGxJbXBvcnQoInVzZXIzMi5kbGwiLCBFbnRyeVBvaW50PSJTZW5kTWVzc2FnZVRpbWVvdXRXIiwgQ2hhclNldD1DaGFyU2V0LlVuaWNvZGUsIFNldExhc3RFcnJvcj10cnVlKV0KICAgIHByaXZhdGUgc3RhdGljIGV4dGVybiBJbnRQdHIgUmVhZFRleHQoSW50UHRyIGh3bmQsIHVpbnQgbXNnLCBJbnRQdHIgd1BhcmFtLCBTdHJpbmdCdWlsZGVyIHZhbHVlLCB1aW50IGZsYWdzLCB1aW50IG1zLCBvdXQgSW50UHRyIHJlc3VsdCk7CiAgICBbRGxsSW1wb3J0KCJ1c2VyMzIuZGxsIiwgU2V0TGFzdEVycm9yPXRydWUpXQogICAgcHJpdmF0ZSBzdGF0aWMgZXh0ZXJuIGJvb2wgUG9zdE1lc3NhZ2UoSW50UHRyIGh3bmQsIHVpbnQgbXNnLCBJbnRQdHIgd1BhcmFtLCBJbnRQdHIgbFBhcmFtKTsKCiAgICBwdWJsaWMgc3RhdGljIGJvb2wgSXNPd25lZChJbnRQdHIgcm9vdCwgSW50UHRyIGNoaWxkLCB1aW50IG93bmVyKSB7CiAgICAgICAgdWludCBwaWQ7CiAgICAgICAgcmV0dXJuIGNoaWxkICE9IEludFB0ci5aZXJvICYmIElzQ2hpbGQocm9vdCwgY2hpbGQpICYmIEdldFdpbmRvd1RocmVhZFByb2Nlc3NJZChjaGlsZCwgb3V0IHBpZCkgIT0gMCAmJiBwaWQgPT0gb3duZXI7CiAgICB9CgogICAgcHVibGljIHN0YXRpYyBib29sIFNldEFuZFZlcmlmeShJbnRQdHIgZmllbGQsIHN0cmluZyB0ZXh0KSB7CiAgICAgICAgSW50UHRyIHJlc3VsdDsKICAgICAgICBpZiAoU2VuZFRleHQoZmllbGQsIDB4MDAwQywgSW50UHRyLlplcm8sIHRleHQsIDIsIDIwMDAsIG91dCByZXN1bHQpID09IEludFB0ci5aZXJvIHx8IHJlc3VsdCA9PSBJbnRQdHIuWmVybykKICAgICAgICAgICAgcmV0dXJuIGZhbHNlOwogICAgICAgIHZhciBidWZmZXIgPSBuZXcgU3RyaW5nQnVpbGRlcih0ZXh0Lkxlbmd0aCArIDEpOwogICAgICAgIHJldHVybiBSZWFkVGV4dChmaWVsZCwgMHgwMDBELCAoSW50UHRyKWJ1ZmZlci5DYXBhY2l0eSwgYnVmZmVyLCAyLCAyMDAwLCBvdXQgcmVzdWx0KSAhPSBJbnRQdHIuWmVybwogICAgICAgICAgICAmJiByZXN1bHQuVG9JbnQ2NCgpID09IHRleHQuTGVuZ3RoICYmIGJ1ZmZlci5Ub1N0cmluZygpID09IHRleHQ7CiAgICB9CgogICAgcHVibGljIHN0YXRpYyBib29sIENsaWNrKEludFB0ciBidXR0b24pIHsKICAgICAgICByZXR1cm4gUG9zdE1lc3NhZ2UoYnV0dG9uLCAweDAwRjUsIEludFB0ci5aZXJvLCBJbnRQdHIuWmVybyk7CiAgICB9Cn0KJ0AKJHJvb3RId25kID0gW0ludFB0cl1bbG9uZ10kcC5pZAokc2NvcGUgPSBbU3lzdGVtLldpbmRvd3MuQXV0b21hdGlvbi5UcmVlU2NvcGVdOjpEZXNjZW5kYW50cwokYWxsID0gW1N5c3RlbS5XaW5kb3dzLkF1dG9tYXRpb24uQ29uZGl0aW9uXTo6VHJ1ZUNvbmRpdGlvbgokY29udHJvbHMgPSBAKCRkaWFsb2cuRmluZEFsbCgkc2NvcGUsICRhbGwpIHwgV2hlcmUtT2JqZWN0IHsKICAgICRfLkN1cnJlbnQuUHJvY2Vzc0lkIC1lcSAkT3duZXJQaWQgLWFuZCAkXy5DdXJyZW50LklzRW5hYmxlZCAtYW5kICEkXy5DdXJyZW50LklzT2Zmc2NyZWVuCn0pCiRmaWVsZHMgPSBAKCRjb250cm9scyB8IFdoZXJlLU9iamVjdCB7CiAgICAoJF8uQ3VycmVudC5Db250cm9sVHlwZSAtZXEgW1N5c3RlbS5XaW5kb3dzLkF1dG9tYXRpb24uQ29udHJvbFR5cGVdOjpFZGl0IC1vciAkXy5DdXJyZW50LkNsYXNzTmFtZSAtZXEgJ0VkaXQnKSAtYW5kCiAgICAoJF8uQ3VycmVudC5OYW1lLlRyaW1FbmQoJzonKSAtaW4gQCgnRmlsZSBuYW1lJywnRm9sZGVyJykgLW9yICRfLkN1cnJlbnQuQXV0b21hdGlvbklkIC1pbiBAKCcxMDAxJywnMTE0OCcpIC1vcgogICAgICgnU2VsZWN0IEZvbGRlcicgLWluIEAoJHAuYnV0dG9ucykgLWFuZCAkXy5DdXJyZW50LkNsYXNzTmFtZSAtZXEgJ0VkaXQnIC1hbmQgJF8uQ3VycmVudC5BdXRvbWF0aW9uSWQgLWVxICcxMTUyJykpCn0pCmlmICgkZmllbGRzLkNvdW50IC1uZSAxKSB7CiAgICAkZGV0YWlscyA9IEAoJGNvbnRyb2xzIHwgV2hlcmUtT2JqZWN0IHsKICAgICAgICAkXy5DdXJyZW50LkNsYXNzTmFtZSAtaW4gQCgnRWRpdCcsJ0NvbWJvQm94JywnQ29tYm9Cb3hFeDMyJywnQnV0dG9uJykgLW9yCiAgICAgICAgJF8uQ3VycmVudC5Db250cm9sVHlwZSAtZXEgW1N5c3RlbS5XaW5kb3dzLkF1dG9tYXRpb24uQ29udHJvbFR5cGVdOjpFZGl0CiAgICB9IHwgRm9yRWFjaC1PYmplY3QgewogICAgICAgIEB7IGNsYXNzPSRfLkN1cnJlbnQuQ2xhc3NOYW1lOyBhdXRvbWF0aW9uSWQ9JF8uQ3VycmVudC5BdXRvbWF0aW9uSWQ7CiAgICAgICAgICAgbmFtZT0kXy5DdXJyZW50Lk5hbWU7IHR5cGU9JF8uQ3VycmVudC5Db250cm9sVHlwZS5Qcm9ncmFtbWF0aWNOYW1lOwogICAgICAgICAgIG5hdGl2ZUhhbmRsZT0kXy5DdXJyZW50Lk5hdGl2ZVdpbmRvd0hhbmRsZSB9CiAgICB9KSB8IENvbnZlcnRUby1Kc29uIC1Db21wcmVzcwogICAgdGhyb3cgIkV4cGVjdGVkIGEgc2luZ2xlIG93bmVkIGZpbGVuYW1lIG9yIGZvbGRlciBmaWVsZCwgZm91bmQgJCgkZmllbGRzLkNvdW50KS4gQ29udHJvbHM6ICRkZXRhaWxzIgp9CiR2YWx1ZSA9ICRudWxsCiRmaWVsZENvbnRyb2wgPSAkZmllbGRzWzBdCiRmaWVsZFBhdGggPSAndWlhLXZhbHVlJwppZiAoJGZpZWxkQ29udHJvbC5UcnlHZXRDdXJyZW50UGF0dGVybihbU3lzdGVtLldpbmRvd3MuQXV0b21hdGlvbi5WYWx1ZVBhdHRlcm5dOjpQYXR0ZXJuLCBbcmVmXSR2YWx1ZSkpIHsKICAgICR2YWx1ZS5TZXRWYWx1ZShbc3RyaW5nXSRwLnBhdGgpCiAgICBpZiAoJHZhbHVlLkN1cnJlbnQuVmFsdWUgLWNuZSAkcC5wYXRoKSB7IHRocm93ICdOYXRpdmUgZGlhbG9nIGZpZWxkIGRpZCBub3QgcmV0YWluIHRoZSByZXF1ZXN0ZWQgZml4dHVyZSBwYXRoJyB9Cn0gZWxzZSB7CiAgICAkZmllbGRId25kID0gW0ludFB0cl0kZmllbGRDb250cm9sLkN1cnJlbnQuTmF0aXZlV2luZG93SGFuZGxlCiAgICBpZiAoIVtPd25lZFBpY2tlcldpbmRvd3NdOjpJc093bmVkKCRyb290SHduZCwkZmllbGRId25kLFt1aW50MzJdJE93bmVyUGlkKSAtb3IKICAgICAgICAhW093bmVkUGlja2VyV2luZG93c106OlNldEFuZFZlcmlmeSgkZmllbGRId25kLFtzdHJpbmddJHAucGF0aCkpIHsgdGhyb3cgJ093bmVkIG5hdGl2ZSBlZGl0IGNvdWxkIG5vdCByZXRhaW4gdGhlIHJlcXVlc3RlZCBmaXh0dXJlIHBhdGgnIH0KICAgICRmaWVsZFBhdGggPSAnd2luMzItZWRpdCcKfQokYnV0dG9ucyA9IEAoJGNvbnRyb2xzIHwgV2hlcmUtT2JqZWN0IHsKICAgICgkXy5DdXJyZW50LkNvbnRyb2xUeXBlIC1lcSBbU3lzdGVtLldpbmRvd3MuQXV0b21hdGlvbi5Db250cm9sVHlwZV06OkJ1dHRvbiAtb3IgJF8uQ3VycmVudC5DbGFzc05hbWUgLWVxICdCdXR0b24nKSAtYW5kCiAgICAkXy5DdXJyZW50Lk5hbWUuUmVwbGFjZSgnJicsJycpIC1pbiBAKCRwLmJ1dHRvbnMpCn0pCmlmICgkYnV0dG9ucy5Db3VudCAtbmUgMSkgeyB0aHJvdyAiRXhwZWN0ZWQgb25lIGVuYWJsZWQgY29uZmlybWF0aW9uIGJ1dHRvbiwgZm91bmQgJCgkYnV0dG9ucy5Db3VudCkiIH0KJGNsaWNrID0gJG51bGwKJGJ1dHRvbkNvbnRyb2wgPSAkYnV0dG9uc1swXQokbmFtZSA9ICRidXR0b25Db250cm9sLkN1cnJlbnQuTmFtZQokYnV0dG9uUGF0aCA9ICd1aWEtaW52b2tlJwppZiAoJGJ1dHRvbkNvbnRyb2wuVHJ5R2V0Q3VycmVudFBhdHRlcm4oW1N5c3RlbS5XaW5kb3dzLkF1dG9tYXRpb24uSW52b2tlUGF0dGVybl06OlBhdHRlcm4sIFtyZWZdJGNsaWNrKSkgewogICAgJGNsaWNrLkludm9rZSgpCn0gZWxzZSB7CiAgICAkYnV0dG9uSHduZCA9IFtJbnRQdHJdJGJ1dHRvbkNvbnRyb2wuQ3VycmVudC5OYXRpdmVXaW5kb3dIYW5kbGUKICAgIGlmICgkYnV0dG9uQ29udHJvbC5DdXJyZW50LkF1dG9tYXRpb25JZCAtbmUgJzEnIC1vciAhW093bmVkUGlja2VyV2luZG93c106OklzT3duZWQoJHJvb3RId25kLCRidXR0b25Id25kLFt1aW50MzJdJE93bmVyUGlkKSAtb3IKICAgICAgICAhW093bmVkUGlja2VyV2luZG93c106OkNsaWNrKCRidXR0b25Id25kKSkgeyB0aHJvdyAnQ291bGQgbm90IGludm9rZSB0aGUgb3duZWQgbmF0aXZlIGNvbmZpcm1hdGlvbiBidXR0b24nIH0KICAgICRidXR0b25QYXRoID0gJ3dpbjMyLWJ1dHRvbicKfQpAeyBvd25lclBpZD0kT3duZXJQaWQ7IHdpbmRvdz1bbG9uZ10kcC5pZDsgdGl0bGU9JHAudGl0bGU7IHBhdGg9JHAucGF0aDsgYnV0dG9uPSRuYW1lOyBmaWVsZENvbnRyb2w9JGZpZWxkUGF0aDsgYnV0dG9uQ29udHJvbD0kYnV0dG9uUGF0aCB9IHwgQ29udmVydFRvLUpzb24gLUNvbXByZXNzCg=='))
-          if ((Digest $picker) -ne '47758845e9c523d9f5d2d3999c15137513c203938962de0d1b9ee06c67600fb3') { throw 'Native picker driver digest mismatch' }
-          function Open-DocumentFromEditor([long]$Handle,[string]$Path) {
-              if (!([MarkMicaWindows]::Owns($Handle,[uint32]$app.Id))) { throw 'Document action owner changed' }
-              powershell.exe -NoProfile -NonInteractive -File $uia -Handle $Handle -OwnerPid $app.Id -Name 'Open File' -AllowShortcut
-              if ($LASTEXITCODE -ne 0) { throw 'Owned Welcome did not open its Markdown picker' }
-              $deadline = [DateTime]::UtcNow.AddSeconds(20)
-              do {
-                  $dialogs = @([MarkMicaWindows]::FindOwnedNamedWindow([uint32]$app.Id,'Open Markdown File'))
-                  if ($dialogs.Count -eq 1) { break }
-                  if ($dialogs.Count -gt 1) { throw 'Found more than one owned Markdown picker' }
-                  Start-Sleep -Milliseconds 150
-              } while ([DateTime]::UtcNow -lt $deadline)
-              if ($dialogs.Count -ne 1) { throw 'Owned Markdown picker never appeared' }
-              $args = @{ id=$dialogs[0]; title='Open Markdown File'; path=$Path; buttons=@('Open') } | ConvertTo-Json -Compress
-              $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($args))
-              $receipt = & powershell.exe -NoProfile -NonInteractive -File $picker -OwnerPid $app.Id -PayloadBase64 $encoded -Command pick-owned-path
-              if ($LASTEXITCODE -ne 0) { throw 'The owned Markdown picker did not confirm its fixture' }
-              $selection = $receipt | ConvertFrom-Json
-              if ($selection.ownerPid -ne $app.Id -or $selection.window -ne $dialogs[0] -or $selection.path -cne $Path) {
-                  throw 'The native picker returned a different owner or fixture'
-              }
-              @{ initializer=$Handle; selection=$selection } | ConvertTo-Json -Depth 6 |
-                  Set-Content -LiteralPath (Join-Path $evidence 'owned-secondary-open.json') -Encoding utf8
           }
 
           try {
@@ -539,8 +489,25 @@ jobs:
               $result.fixtureSha256 = $fixtureDigests
               $preferencesPath = Join-Path $local 'Cache'
               New-Item -ItemType Directory -Path $preferencesPath -Force | Out-Null
-              @{ language = 'en'; theme = 'paper'; lightModeTheme = 'paper'; darkModeTheme = 'ink'; followSystemTheme = $false; autoCheckUpdates = $false; restoreSessionOnLaunch = $false } |
-                  ConvertTo-Json | Set-Content -LiteralPath (Join-Path $preferencesPath 'preferences.json') -Encoding ascii
+              $sessionIds = @('00000000000000000000000000000001', '00000000000000000000000000000002')
+              $records = @(for ($index = 0; $index -lt $fixtures.Count; $index++) {
+                  @{
+                      id = $sessionIds[$index]
+                      focusOrder = 10 - $index
+                      snapshot = @{ tabs = @($fixtures[$index]); active = $fixtures[$index]; folders = @(); formats = @() }
+                  }
+              })
+              $preferences = @{
+                  language = 'en'; theme = 'paper'; lightModeTheme = 'paper'; darkModeTheme = 'ink'
+                  followSystemTheme = $false; autoCheckUpdates = $false; restoreSessionOnLaunch = $true
+                  editorSessionsV1 = @{ version = 1; primary = $sessionIds[0]; records = $records }
+              }
+              $serialized = $preferences | ConvertTo-Json -Depth 9
+              $prefsFile = Join-Path $preferencesPath 'preferences.json'
+              [IO.File]::WriteAllText($prefsFile, $serialized, [Text.UTF8Encoding]::new($false))
+              $seedReceipt = Join-Path $evidence 'seeded-restore-profile.json'
+              Copy-Item -LiteralPath $prefsFile -Destination $seedReceipt
+              $result.seededRestoreProfileSha256 = Digest $seedReceipt
               $env:LLVM_PROFILE_FILE = Join-Path $evidence 'mark-%p%c.profraw'
               $webViewRegistry = @(
                   'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}',
@@ -552,7 +519,7 @@ jobs:
               })
               $result.githubSession = (Get-Process -Id $PID).SessionId
               $start = @{
-                  FilePath = $binary; ArgumentList = ('"' + $fixtures[0] + '"'); PassThru = $true
+                  FilePath = $binary; PassThru = $true
                   RedirectStandardOutput = Join-Path $evidence 'native.out'
                   RedirectStandardError = Join-Path $evidence 'native.err'
               }
@@ -560,29 +527,22 @@ jobs:
               $result.appPid = $app.Id
               if (!$app.HasExited) { $result.appSession = $app.SessionId }
               Record-Result
-              $first = @(Await-Samples 1 'light' 1 120)
-              $primaryEditorHandle = $first[0].Handle
-              $verifiedEditorHandles = @($primaryEditorHandle)
-              $forward = Start-Process -FilePath $binary -ArgumentList '--new-window' -PassThru
-              $result.forwardedPid = $forward.Id
-              $result.secondEditorLaunch = 'visible-welcome'
-              if (!$forward.WaitForExit(40000) -or $forward.ExitCode -ne 0) { throw 'Opening a visible Welcome in the running app failed' }
-              $light = @(Await-Samples 2 'light' 2 120)
+              $result.secondEditorLaunch = 'restored-profile'
+              $light = @(Await-Samples 2 'light' 2 150)
               $verifiedEditorHandles = @($light.Handle)
-              $secondaryHandle = @($light.Handle | Where-Object { $_ -ne $primaryEditorHandle })
-              if ($secondaryHandle.Count -ne 1) { throw 'Visible Welcome did not create a distinct editor' }
-              Open-DocumentFromEditor $secondaryHandle[0] $fixtures[1]
-              $result.secondaryDocumentPickerOwner = $secondaryHandle[0]
-              $deadline = [DateTime]::UtcNow.AddSeconds(40)
+              $primaryEditorHandle = [long]$light[0].Handle
+              $deadline = [DateTime]::UtcNow.AddSeconds(45)
               do {
                   $nativeLog = Get-Content -LiteralPath (Join-Path $evidence 'native.err') -Raw
-                  if ($nativeLog -match 'BLOCK_OPENED path=.*Secondary[.]md') { break }
+                  $openedFixtures = @($fixtures | Where-Object {
+                      $nativeLog.Replace('\\?\', '') -match ('BLOCK_OPENED path=' + [regex]::Escape($_) + ' preview=false')
+                  })
+                  if ($openedFixtures.Count -eq 2) { break }
                   Start-Sleep -Milliseconds 150
               } while ([DateTime]::UtcNow -lt $deadline)
-              if ($nativeLog -notmatch 'BLOCK_OPENED path=.*Primary[.]md' -or $nativeLog -notmatch 'BLOCK_OPENED path=.*Secondary[.]md') {
-                  throw 'Both candidate fixture files were not opened'
-              }
-              if ((Theme-Invocations 'system') -lt 2 -or $first[0].Handle -notin $light.Handle) { throw 'Second independent editor is missing' }
+              if ($openedFixtures.Count -ne 2) { throw 'Saved session did not restore both local fixture files' }
+              if ((Theme-Invocations 'system') -lt 2) { throw 'Second independent editor is missing' }
+              $result.restoredFixtures = $openedFixtures
               $watchRoots = @($nativeLog -split '\r?\n' | Where-Object { $_ -match '^\[FsWatcher\]\[start\]\[BLOCK_REGISTER_NOTIFY ' })
               if ($watchRoots.Count -eq 0 -or @($watchRoots | Where-Object {
                   $_.IndexOf($evidence, [StringComparison]::OrdinalIgnoreCase) -ge 0
@@ -591,7 +551,7 @@ jobs:
                   throw 'Document watcher did not register the isolated fixture directory'
               }
               $result.fixtureWatchIsolated = $true
-              $keep = $first[0].Handle
+              $keep = $primaryEditorHandle
               $beforeDark = Theme-Invocations 'dark'
               Invoke-Theme $keep 'Theme: Light'
               $dark = @(Await-Samples 2 'dark' ($beforeDark + 2))
@@ -620,14 +580,6 @@ jobs:
               throw
           } finally {
               $failures = [System.Collections.Generic.List[string]]::new()
-              foreach ($client in @($forward)) {
-                  if ($client -and !$client.HasExited) {
-                      try {
-                          [void]$client.CloseMainWindow()
-                          if (!$client.WaitForExit(5000)) { throw "Forwarding process remained active: $($client.Id)" }
-                      } catch { $failures.Add($_.Exception.Message) }
-                  }
-              }
               if ($app -and !$app.HasExited) {
                   try {
                       $closed = [System.Collections.Generic.List[long]]::new()
@@ -703,7 +655,7 @@ jobs:
                       if ($result.status -eq 'passed') { $failures.Add($_.Exception.Message) }
                   }
               }
-              if ((!$app -or $app.HasExited) -and (!$forward -or $forward.HasExited)) {
+              if (!$app -or $app.HasExited) {
                   $uninstaller = Join-Path $installed 'uninstall.exe'
                   if (Test-Path -LiteralPath $uninstaller) {
                       try {
@@ -711,7 +663,7 @@ jobs:
                           if ($uninstall.ExitCode -ne 0) { throw "Uninstall failed with $($uninstall.ExitCode)" }
                       } catch { $failures.Add($_.Exception.Message) }
                   }
-                  foreach ($path in @($installed, $local, $roaming, $payload, $target, $installer, $fixtureRoot, $picker, $uia)) {
+                  foreach ($path in @($installed, $local, $roaming, $payload, $target, $installer, $fixtureRoot, $uia)) {
                       try {
                           if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
                           if (Test-Path -LiteralPath $path) { throw "QA artifact survived at $path" }
@@ -724,12 +676,13 @@ jobs:
               Record-Result
               if (!$result.cleanup) { throw ($failures -join [Environment]::NewLine) }
           }
+
       - name: Preserve installed Mica evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: windows-11-arm-host-x64-installed-mica-1b283f5e
-          path: ${{ runner.temp }}/mark-mica-1b283f5e/evidence
+          name: windows-11-arm-host-x64-installed-mica-c8565ff9
+          path: ${{ runner.temp }}/mark-mica-c8565ff9/evidence
           if-no-files-found: warn
 
   changes:
