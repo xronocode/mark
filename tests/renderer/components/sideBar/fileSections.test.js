@@ -560,7 +560,7 @@ describe('components/sideBar/fileSections.vue', () => {
     expect(open.attributes('aria-disabled')).toBeUndefined()
     await open.trigger('click')
     await flushPromises()
-    expect(window.electron.ipcRenderer.send).toHaveBeenCalledWith('mt::open-file', path, {})
+    expect(window.electron.ipcRenderer.send).toHaveBeenCalledWith('mt::open-file', path, { source: 'pinned' })
   })
 
   it('remembers a removed pinned path while its pane is hidden', async () => {

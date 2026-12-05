@@ -76,6 +76,7 @@
       <File>src/renderer/src/_shims/install-window-globals.js</File>
       <File>src/renderer/src/_shims/preferences/schema.json</File>
       <File>src/renderer/src/bootstrap-ipc.js</File>
+      <File>src/renderer/src/components/sideBar/fileSections.vue</File>
       <File>src/renderer/src/commands/index.js</File>
       <File>src/renderer/src/commands/descriptions.js</File>
       <File>src/renderer/src/menu-bridge.js</File>
@@ -162,11 +163,12 @@
           <Criterion>Update M-025 and V-M-025 for per-editor pending-open ownership while preserving the parallel drain, listener readiness and established performance budget. Check exact captured listener and ready-marker traces per window type, including Settings exclusion and genuine authorized first-open controls.</Criterion>
           <Criterion>Validate caller-specific authorization before reserving a target. Capture requester and target lifetime for Save As and rename. Exercise direct native write and move commands, competing reservations, alias equivalence, Save As cancellation, and rename, move or trash on another editor's owned file or parent. Native picker ownership preserves the existing platform-safe dialog path and return focus.</Criterion>
           <Criterion>Test remote-owned trash through an explicit ownership refusal before route execution. Where a native mutation route already exists, prove the same operation succeeds for an authorized eligible path. For a host where desktop trash is unavailable, record that baseline limitation and assert the distinct owner-conflict verdict separately from the existing unsupported-operation result.</Criterion>
+          <Criterion>Verify the predecessor's AC-10 pinned reopen on two installed editors. The Pinned row marks an explicit open and the native handler rechecks exact committed membership before acquiring a request-local bookmark and canonical document reservation. Maintain one live owner, and refuse stale pin opens and unproven paths without transferring another editor's temporary scope. Pin addition must come from the editor owning the saved file. Generic preference writes cannot mint pin membership. Unpin and reorder stay app-wide for absent files; old profile pins remain readable.</Criterion>
           <Criterion>Keep Recently Closed history with its owning editor. Consume successful reopens and confirmed-missing entries, with the existing missing notice. Retain unverified, denied or transient failures. Reopen Closed Tab selects the current document owner. Reopen All resolves the full batch in recorded strip order and selects the rightmost successful was-active entry or, when none succeeds, the last successful entry. Apply that selection once to its actual owner.</Criterion>
         </AcceptanceCriteria>
         <Verification>
           <Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m001_editor_windows::open_ownership</Command>
-          <Command budgetSeconds="120">node node_modules/vitest/vitest.mjs run tests/renderer/ipc/runtime-fs.test.ts tests/renderer/util/file-position-store.test.js tests/renderer/store/recently-closed.test.js</Command>
+          <Command budgetSeconds="120">node node_modules/vitest/vitest.mjs run tests/renderer/components/sideBar/fileSections.test.js tests/renderer/ipc/runtime-fs.test.ts tests/renderer/util/file-position-store.test.js tests/renderer/store/recently-closed.test.js</Command>
         </Verification>
       </T-003>
       <T-004>

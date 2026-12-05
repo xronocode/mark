@@ -548,22 +548,31 @@ pub async fn mt_open_file(
         }
     };
 
+    let app = window.app_handle();
+    let pinned = open_file_options(&args).and_then(|options| options.get("source"))
+        .and_then(Value::as_str) == Some("pinned");
+    if pinned && !app.state::<crate::m005_prefs::PrefsState>().contains_pinned_path(&pathname) {
+        return Err("MT_DOCUMENT_PATH_DENIED".into());
+    }
     let restored = parse_restored_open_format(&args)?;
-    emit_open_new_tab_with_options(window.app_handle(), window.label(), &pathname, OpenOptions {
+    emit_open_new_tab_with_options(app, window.label(), &pathname, OpenOptions {
         restored,
+        pinned,
         ..Default::default()
     }).map(drop)
+}
 
+fn open_file_options(args: &Value) -> Option<&Value> {
+    match args {
+        Value::Array(values) => values.get(1),
+        Value::Object(object) => object.get("options").or_else(|| object.get("args").and_then(Value::as_array).and_then(|values| values.get(1))),
+        _ => None,
+    }
 }
 
 /// Relay only validated format choices, never arbitrary session text or saved proof.
 fn parse_restored_open_format(args: &Value) -> Result<Option<Value>, String> {
-    let options = match args {
-        Value::Array(values) => values.get(1),
-        Value::Object(object) => object.get("options").or_else(|| object.get("args").and_then(Value::as_array).and_then(|values| values.get(1))),
-        _ => None,
-    };
-    let Some(value) = options.and_then(|options| options.get("restoredFormat")) else { return Ok(None); };
+    let Some(value) = open_file_options(args).and_then(|options| options.get("restoredFormat")) else { return Ok(None); };
     let format: crate::m014_encoding::DocumentFormat = serde_json::from_value(value.get("format").cloned().ok_or("MT_ENC_INVALID_POLICY")?)
         .map_err(|_| "MT_ENC_INVALID_POLICY")?;
     crate::m014_encoding::validate_document_format(&format)?;
@@ -684,6 +693,7 @@ struct OpenOptions<'a> {
     picker: Option<&'a crate::m001_editor_windows::EditorTarget>,
     restore_owner: Option<&'a crate::m001_editor_windows::EditorTarget>,
     defer_selection: bool,
+    pinned: bool,
 }
 
 pub(crate) struct OpenedDocument {
@@ -698,7 +708,7 @@ fn emit_open_new_tab_with_options(
     pathname: &str,
     options: OpenOptions<'_>,
 ) -> Result<OpenedDocument, String> {
-    let OpenOptions { preview: preview_mode, watch: watch_mode, diff: diff_mode, restored, external, picker, restore_owner, defer_selection } = options;
+    let OpenOptions { preview: preview_mode, watch: watch_mode, diff: diff_mode, restored, external, picker, restore_owner, defer_selection, pinned } = options;
     use crate::m001_editor_windows::{EditorWindows, OpenAdmission};
     use std::path::Path;
 
@@ -717,9 +727,9 @@ fn emit_open_new_tab_with_options(
     let mut legacy = None;
     let canonical = match access.as_ref() {
         Ok(access) => access.path.clone(),
-        Err(_) if trusted_owner.is_some() || label == "main" => {
-            // A trusted OS launch can request access in the addressed editor.
-            // The primary Recent and clipboard routes retain compatibility.
+        Err(_) if trusted_owner.is_some() || pinned || label == "main" => {
+            // Explicit saved opens reacquire their own capability. The
+            // primary Recent and clipboard routes retain compatibility.
             let bookmark = crate::m047_bookmarks::ensure_access(pathname);
             let path = crate::m010_security::check_path(Path::new("/"), Path::new(bookmark.as_str()))
                 .map_err(|_| "MT_DOCUMENT_PATH_DENIED")?;

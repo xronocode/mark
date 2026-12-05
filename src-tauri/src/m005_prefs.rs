@@ -358,6 +358,13 @@ impl PrefsState {
             .cloned()
     }
 
+    pub(crate) fn contains_pinned_path(&self, path: &str) -> bool {
+        self.inner.lock().expect("PrefsState mutex poisoned")
+            .get(KEY_PINNED_FILES)
+            .and_then(Value::as_array)
+            .is_some_and(|paths| paths.iter().any(|entry| entry.as_str() == Some(path)))
+    }
+
     /// C-PREFS-WRITE-TRUTH: transactional on the memory side — the
     /// pre-call value is captured BEFORE the insert and, when the atomic
     /// save fails, restored under the SAME mutex acquisition (the Mutex
@@ -680,6 +687,8 @@ pub fn replace_prefs_from_snapshot(
 // ─── Tauri commands ─────────────────────────────────────────────────
 
 // START_BLOCK_PIN_INTENT
+// The committed list backs explicit pinned opens. Addition requires an
+// adopted document, while removal and ordering remain app-wide actions.
 const KEY_PINNED_FILES: &str = "pinnedFiles";
 
 #[derive(serde::Deserialize)]
@@ -740,13 +749,32 @@ fn pin_edit(
     }
 }
 
+fn owns_saved_markdown_pin(
+    windows: &crate::m001_editor_windows::EditorWindows,
+    editor: &crate::m001_editor_windows::EditorTarget,
+    path: &Path,
+) -> bool {
+    // The registry keys adopted documents by their canonical absolute path.
+    path.is_absolute()
+        && path.file_name().and_then(|name| name.to_str()).is_some_and(crate::m_v1_compat::is_markdown)
+        && windows.adopted_owner(path).as_ref() == Some(editor)
+}
+
 /// Apply one idempotent pin operation to the latest persisted order.
 #[tauri::command]
 pub async fn mt_prefs_mutate_pin(
     intent: PinIntent,
     app: tauri::AppHandle,
     prefs: State<'_, PrefsState>,
+    window: tauri::WebviewWindow,
+    windows: State<'_, crate::m001_editor_windows::EditorWindows>,
 ) -> Result<bool, String> {
+    if let PinIntent::Set { path, pinned: true } = &intent {
+        let editor = windows.ready_target(window.label()).ok_or("MT_EDITOR_UNAVAILABLE")?;
+        if !owns_saved_markdown_pin(&windows, &editor, Path::new(path)) {
+            return Err("MT_DOCUMENT_PATH_DENIED".into());
+        }
+    }
     let changed = prefs.update_many(pin_edit(intent)).map_err(|error| error.to_string())?;
     if changed {
         if let Err(error) = app.emit("mt::pins::changed", ()) {
@@ -789,6 +817,9 @@ pub async fn mt_prefs_set(
     if crate::m001_editor_sessions::is_session_preference(&key) {
         return Err("MT_EDITOR_SESSION_OWNERSHIP_REQUIRED".into());
     }
+    if key == KEY_PINNED_FILES {
+        return Err("MT_PREFS_PIN_INTENT_REQUIRED".into());
+    }
     prefs.set(key.clone(), value).map_err(|e| e.to_string())?;
     let snapshot = prefs.public_snapshot();
     // Broadcast to all webviews so cross-window listeners (registered
@@ -820,6 +851,9 @@ pub async fn mt_prefs_set_many(
 ) -> Result<(), String> {
     if entries.iter().any(|entry| crate::m001_editor_sessions::is_session_preference(&entry.key)) {
         return Err("MT_EDITOR_SESSION_OWNERSHIP_REQUIRED".into());
+    }
+    if entries.iter().any(|entry| entry.key == KEY_PINNED_FILES) {
+        return Err("MT_PREFS_PIN_INTENT_REQUIRED".into());
     }
     prefs.set_many(entries).map_err(|e| e.to_string())?;
     let snapshot = prefs.public_snapshot();
@@ -939,6 +973,47 @@ mod tests {
     use super::*;
     use serde_json::json;
     use tempfile::TempDir;
+
+    #[test]
+    fn pin_intent_requires_the_live_adopted_saved_markdown_owner() {
+        use crate::m001_editor_windows::{EditorWindows, OpenAdmission};
+        let windows = EditorWindows::default();
+        let primary = windows.register_primary().unwrap();
+        let peer = windows.reserve_editor(None).unwrap();
+        assert!(windows.mark_ready(&primary));
+        assert!(windows.mark_ready(&peer));
+        let directory = TempDir::new().unwrap();
+        let file = directory.path().canonicalize().unwrap().join("notes.md");
+        std::fs::write(&file, "# notes").unwrap();
+
+        assert!(!owns_saved_markdown_pin(&windows, &primary, &file));
+        let OpenAdmission::Deliver(ticket) = windows.reserve_open(&primary, file.clone()).unwrap() else {
+            panic!("expected a new document reservation");
+        };
+        assert!(!owns_saved_markdown_pin(&windows, &primary, &file));
+        assert!(windows.begin_adoption(&primary, &ticket.wire()));
+        assert!(windows.commit_adoption(&primary, &ticket.wire()));
+        assert!(owns_saved_markdown_pin(&windows, &primary, &file));
+        assert!(!owns_saved_markdown_pin(&windows, &peer, &file));
+        assert!(!owns_saved_markdown_pin(&windows, &primary, Path::new("notes.md")));
+        windows.remove(&primary);
+        assert!(!owns_saved_markdown_pin(&windows, &primary, &file));
+    }
+
+    #[test]
+    fn pin_intent_reopen_uses_exact_persisted_membership() {
+        let dir = TempDir::new().unwrap();
+        let profile = dir.path().join("preferences.json");
+        let prefs = PrefsState::from_path(profile.clone());
+        let path = "/example/Left/Twin.md";
+        assert!(!prefs.contains_pinned_path(path));
+        prefs.update_many(pin_edit(PinIntent::Set { path: path.into(), pinned: true })).unwrap();
+        let restored = PrefsState::from_path(profile);
+        assert!(restored.contains_pinned_path(path));
+        assert!(!restored.contains_pinned_path("/example/Right/Twin.md"));
+        restored.update_many(pin_edit(PinIntent::Set { path: path.into(), pinned: false })).unwrap();
+        assert!(!restored.contains_pinned_path(path));
+    }
 
     #[test]
     fn pin_intent_is_idempotent_and_reorders_against_committed_paths() {
