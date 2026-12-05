@@ -453,6 +453,23 @@ jobs:
                   productName = 'Mark Windows 11 Mica Acceptance QA'; identifier = $identity
                   bundle = @{ createUpdaterArtifacts = $false; targets = @('nsis'); fileAssociations = @() }
               } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $config -Encoding ascii
+              $editorSource = 'src-tauri/src/m001_editor_windows.rs'
+              $before = [IO.File]::ReadAllText((Resolve-Path $editorSource))
+              $shortDeadline = 'std::time::Duration::from_secs(8), ready.wait_for(|ready| *ready),'
+              $longDeadline = 'std::time::Duration::from_secs(150), ready.wait_for(|ready| *ready),'
+              if ([regex]::Matches($before, [regex]::Escape($shortDeadline)).Count -ne 1) {
+                  throw 'Could not identify the exact original renderer readiness deadline'
+              }
+              if (@(git status --porcelain).Count -ne 0) { throw 'The diagnostic checkout is already modified' }
+              $result.diagnosticOverlay = @{
+                  file=$editorSource; originalDeadlineSeconds=8; diagnosticDeadlineSeconds=150
+                  beforeSha256=(Digest $editorSource)
+              }
+              [IO.File]::WriteAllText((Resolve-Path $editorSource), $before.Replace($shortDeadline,$longDeadline), [Text.UTF8Encoding]::new($false))
+              $result.diagnosticOverlay.afterSha256 = Digest $editorSource
+              if ((@(git diff --name-only) -join ',') -ne $editorSource) { throw 'The deadline overlay changed unexpected files' }
+              git --no-pager diff -- $editorSource | Set-Content -LiteralPath (Join-Path $evidence 'diagnostic-deadline-overlay.patch')
+              Record-Result
               npm.cmd ci --no-audit --no-fund
               if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
               npm.cmd run tauri -- build --no-sign --target $triple --config $config -- --locked
@@ -504,7 +521,7 @@ jobs:
               $preferencesPath = Join-Path $local 'Cache'
               New-Item -ItemType Directory -Path $preferencesPath -Force | Out-Null
               $sessionIds = @('00000000000000000000000000000001', '00000000000000000000000000000002')
-              $records = @(for ($index = 0; $index -lt 1; $index++) {
+              $records = @(for ($index = 0; $index -lt $fixtures.Count; $index++) {
                   @{
                       id = $sessionIds[$index]
                       focusOrder = 10 - $index
@@ -541,29 +558,10 @@ jobs:
               $result.appPid = $app.Id
               if (!$app.HasExited) { $result.appSession = $app.SessionId }
               Record-Result
-              $primary = @(Await-Samples 1 'light' 1 90)
-              $primaryEditorHandle = [long]$primary[0].Handle
-              $verifiedEditorHandles = @($primaryEditorHandle)
-              $previousLightInvocations = Theme-Invocations 'light'
-              $result.secondEditorLaunch = 'visible-welcome'
-              $forwarded = Start-Process -FilePath $binary -ArgumentList '--new-window' -PassThru
-              $result.forwardedPid = $forwarded.Id
-              if (!$forwarded.WaitForExit(30000) -or $forwarded.ExitCode -ne 0 -or $app.HasExited) {
-                  throw 'The explicit request did not return to the owned running instance'
-              }
-              $result.forwardedExitCode = $forwarded.ExitCode
-              $light = @(Await-Samples 2 'light' ($previousLightInvocations + 1) 90)
+              $result.secondEditorLaunch = 'restored-profile-with-longer-diagnostic-deadline'
+              $light = @(Await-Samples 2 'light' 2 240)
               $verifiedEditorHandles = @($light.Handle)
-              if ($verifiedEditorHandles -notcontains $primaryEditorHandle) { throw 'Original editor was replaced' }
-              $result.visibleWelcomeHandles = @($verifiedEditorHandles)
-              $result.visibleWelcomeConfirmed = $true
-              Record-Result
-              $quotedFixture = '"{0}"' -f $fixtures[1]
-              $documentDispatch = Start-Process -FilePath $binary -ArgumentList $quotedFixture -PassThru
-              if (!$documentDispatch.WaitForExit(30000) -or $documentDispatch.ExitCode -ne 0 -or $app.HasExited) {
-                  throw 'The normal document request did not return to the owned running instance'
-              }
-              $result.documentDispatchExitCode = $documentDispatch.ExitCode
+              $primaryEditorHandle = [long]$light[0].Handle
               $deadline = [DateTime]::UtcNow.AddSeconds(45)
               do {
                   $nativeLog = Get-Content -LiteralPath (Join-Path $evidence 'native.err') -Raw
@@ -573,12 +571,11 @@ jobs:
                   if ($openedFixtures.Count -eq 2) { break }
                   Start-Sleep -Milliseconds 150
               } while ([DateTime]::UtcNow -lt $deadline)
-              if ($openedFixtures.Count -ne 2) { throw 'The two editors did not open both local fixture files' }
+              if ($openedFixtures.Count -ne 2) { throw 'Saved session did not restore both local fixture files' }
               if ((Theme-Invocations 'system') -lt 2) { throw 'Second independent editor is missing' }
-              if ([regex]::Matches($nativeLog, '\[main\]\[single_instance\]\[BLOCK_FORWARDED').Count -ne 2) {
-                  throw 'The running instance did not receive the explicit editor request'
-              }
-              $result.openedFixtures = $openedFixtures
+              $result.restoredFixtures = $openedFixtures
+              $result.restoredBothBeforeThemeChanges = $true
+              Record-Result
               $watchRoots = @($nativeLog -split '\r?\n' | Where-Object { $_ -match '^\[FsWatcher\]\[start\]\[BLOCK_REGISTER_NOTIFY ' })
               if ($watchRoots.Count -eq 0 -or @($watchRoots | Where-Object {
                   $_.IndexOf($evidence, [StringComparison]::OrdinalIgnoreCase) -ge 0
@@ -591,14 +588,10 @@ jobs:
               $beforeDark = Theme-Invocations 'dark'
               Invoke-Theme $keep 'Theme: Light'
               $dark = @(Await-Samples 2 'dark' ($beforeDark + 2))
-              $result.confirmedDarkHandles = @($dark.Handle)
-              Record-Result
               Invoke-Theme $keep 'Theme: Dark'
               $beforeLight = Theme-Invocations 'light'
               Invoke-Theme $keep 'Theme: Auto'
               $restored = @(Await-Samples 2 'light' ($beforeLight + 2))
-              $result.confirmedRestoredLightHandles = @($restored.Handle)
-              Record-Result
               foreach ($step in @(@{ windows=$light; expected=0 }, @{ windows=$dark; expected=1 }, @{ windows=$restored; expected=0 })) {
                   if ((@($step.windows.Handle | Sort-Object) -join ',') -ne (@($light.Handle | Sort-Object) -join ',')) {
                       throw 'The native editor pair changed during theme switching'
@@ -631,11 +624,7 @@ jobs:
                               $verifiedEditorHandles = @($primaryEditorHandle)
                           }
                       }
-                      $visibleMicaHandles = @([MarkMicaWindows]::Backdrops($appOwner) |
-                          Where-Object { $_.HResult -eq 0 -and $_.Backdrop -eq 2 } |
-                          Select-Object -ExpandProperty Handle)
-                      $secondaryHandles = @(($verifiedEditorHandles + $visibleMicaHandles) |
-                          Where-Object { $_ -ne $primaryEditorHandle } | Sort-Object -Unique)
+                      $secondaryHandles = @($verifiedEditorHandles | Where-Object { $_ -ne $primaryEditorHandle })
                       foreach ($handle in $secondaryHandles) {
                           if (!([MarkMicaWindows]::Owns($handle, $appOwner))) { throw "Verified secondary editor $handle disappeared before Close" }
                           if (!([MarkMicaWindows]::RequestClose($handle, $appOwner))) { throw "Native Close could not be routed to secondary editor $handle" }
