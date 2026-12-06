@@ -93,7 +93,7 @@ permissions:
 
 jobs:
   linux-installed-arm64:
-    name: Linux ARM64 installed GTK detach refusal
+    name: Linux ARM64 installed watcher startup and shortcut
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qa/mark-2.9.2-linux-arm64' && inputs.installed_linux_arm64
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
@@ -121,15 +121,15 @@ jobs:
           sudo apt-get install -y --no-install-recommends -o Acquire::Retries=3 \
             libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
             libayatana-appindicator3-dev librsvg2-dev patchelf build-essential pkg-config \
-            dbus-daemon xvfb xauth openbox xdotool wmctrl gdb imagemagick tesseract-ocr tesseract-ocr-eng python3-gi gir1.2-atspi-2.0 at-spi2-core
+            dbus-daemon xvfb xauth openbox xdotool wmctrl imagemagick tesseract-ocr tesseract-ocr-eng python3-gi gir1.2-atspi-2.0 at-spi2-core
       - name: Build and exercise the installed candidate
         working-directory: candidate
-        run: bash "$GITHUB_WORKSPACE/.github/qa/linux-installed/hosted-linux.sh" "$GITHUB_WORKSPACE/.github/qa/linux-gtk-detach" "$RUNNER_TEMP/mark-linux-installed-evidence"
+        run: bash "$GITHUB_WORKSPACE/.github/qa/linux-installed/hosted-linux.sh" "$GITHUB_WORKSPACE/.github/qa/linux-watch-start-shortcut" "$RUNNER_TEMP/mark-linux-installed-evidence"
       - name: Upload test receipts and coverage
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: linux-arm64-gtk-detach-26216c17
+          name: linux-arm64-watch-start-shortcut-26216c17
           path: ${{ runner.temp }}/mark-linux-installed-evidence
           if-no-files-found: warn
           retention-days: 7

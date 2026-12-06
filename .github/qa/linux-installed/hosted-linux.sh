@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-gtk_recipe=$1
+watch_recipe=$1
 evidence=$2
 revision=26216c17f9a93fbb3f8872e34efa5ff1ccf67f77
 tree=dad9622016b1ea2e0b7a4343a4ae676e32589923
@@ -74,5 +74,5 @@ run_installed_case() {
   "$llvm/llvm-profdata" merge -sparse "${profiles[@]}" -o "$profile"
   "$llvm/llvm-cov" export /usr/bin/mark -instr-profile="$profile" >"$case_artifacts/native-gui.json"
 }
-run_installed_case "$gtk_recipe" "$evidence/gtk-detach"
+run_installed_case "$watch_recipe" "$evidence/watch-start-shortcut"
 sha256sum --check "$evidence/package.sha256"
