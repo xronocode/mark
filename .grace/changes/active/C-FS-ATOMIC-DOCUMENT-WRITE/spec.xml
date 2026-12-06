@@ -1,0 +1,34 @@
+<GraceChangeSpec graceVersion="4.0" status="approved">
+  <C-FS-ATOMIC-DOCUMENT-WRITE>
+    <Name>Atomic document writes</Name>
+    <Created>2026-12-07</Created>
+    <Summary>Apply the 2.9.2 owner decision on F-FS-ATOMIC-WRITE. Preserve the previous file if writing a complete replacement fails and acknowledge durability only after the platform commit operation succeeds.</Summary>
+    <Problem>The shared native byte writer truncates the destination before writing and syncing the replacement. An interrupted write or full volume can leave a previous document incomplete.</Problem>
+    <Goals>
+      <R-ATOMIC>Write the validated bytes to an exclusive temporary file in the destination directory, sync that file, and replace the destination atomically without truncating it. Sync the affected directory metadata using the supported platform primitive. Preserve caller ownership checks and exact bytes.</R-ATOMIC>
+      <R-FAILURE>Failure before replacement leaves the old bytes intact, or leaves a new destination absent. Failed sync after replacement is reported as uncertain durability of a complete write. The editor keeps its buffer and must not use a failed acknowledgement to close or clear dirty state.</R-FAILURE>
+      <R-COMPATIBILITY>Preserve the documented regular-file, authorized link, parent creation, encoding, write permission, and application sandbox behavior. Check filesystem identity, permission metadata and file watching on supported platforms. Report an incompatible destination before replacement and preserve its bytes.</R-COMPATIBILITY>
+    </Goals>
+    <Constraints>
+      <Constraint>Save, Save As, and text and byte writes use the existing M-002 native writer and caller-owned reservation. Keep the current M-010 path and lifetime checks. Verify the same authorized directory identity through final replacement.</Constraint>
+      <Constraint>No fallback to truncation or cross-volume copy. The temporary file must never be published as the saved document. Delete owned scratch files on ordinary failure. Process interruption before replacement may leave an orphaned temporary file; it must not damage or be restored as a document.</Constraint>
+    </Constraints>
+    <NonGoals>
+      <NonGoal>Replace the preferences storage or add general crash recovery for unsaved drafts. Broader Guard work remains scheduled separately.</NonGoal>
+    </NonGoals>
+    <AcceptanceCriteria>
+      <AC-FS-01>Save, Save As and existing direct byte-write callers commit exactly the provided bytes. Reads before replacement see the complete old file, and reads after replacement see the complete new one. Repeat the write and verify no owned staging file remains.</AC-FS-01>
+      <AC-FS-02>Inject temporary creation refusal, partial write followed by storage full, file-sync failure and replacement refusal. In every case preserve the old file or the absence of a new destination, retain the editor buffer and fail the acknowledgement. On storage exhaustion after replacement verify complete new bytes, retain the dirty state and allow an ordinary retry.</AC-FS-02>
+      <AC-FS-03>Verify permissions and authorized target resolution, directory identity refusal, watcher survival after replacement, and existing no-clobber ownership behavior. Confirm the actual local platform metadata flush on macOS, Linux and Windows, and record native outcomes for unsupported or rejected flushes.</AC-FS-03>
+    </AcceptanceCriteria>
+    <AffectedAreas>
+      <Area>M-002 filesystem writers and V-M-002</Area>
+      <Area>M-001 editor save and close acknowledgement and V-M-001</Area>
+      <Area>M-010 path-validation boundary and V-M-010</Area>
+    </AffectedAreas>
+    <VerificationIntent>
+      <Check>Use deterministic fault injection through the shared writer and run route-level save and close tests and the existing path-fence tests.</Check>
+      <Check>Install the final candidate on each platform. Check local temporary and replacement behavior, the platform metadata commit, and save, Save As and watcher behavior across two native editors.</Check>
+    </VerificationIntent>
+  </C-FS-ATOMIC-DOCUMENT-WRITE>
+</GraceChangeSpec>

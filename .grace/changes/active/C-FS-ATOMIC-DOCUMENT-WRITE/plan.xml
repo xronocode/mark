@@ -1,0 +1,60 @@
+<GraceChangePlan graceVersion="4.0" status="draft">
+  <C-FS-ATOMIC-DOCUMENT-WRITE>
+    <IntentSummary>Commit complete document bytes through the shared native writer and preserve its authorization, acknowledgement, and ownership contracts.</IntentSummary>
+    <BaselineAssertions>
+      <MustExist><Value>M-001</Value></MustExist>
+      <MustExist><Value>M-002</Value></MustExist>
+      <MustExist><Value>M-010</Value></MustExist>
+    </BaselineAssertions>
+    <TargetAssertions>
+      <MustVerify><Module>M-002</Module></MustVerify>
+      <MustPassCommand>
+        <Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark atomic_document_write</Command>
+      </MustPassCommand>
+      <MustPassCommand>
+        <Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m001_save_close</Command>
+      </MustPassCommand>
+      <MustPassCommand>
+        <Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m013b::fs</Command>
+      </MustPassCommand>
+    </TargetAssertions>
+    <DurableScope>
+      <GraphAnchors><M-001 /><M-002 /><M-010 /></GraphAnchors>
+      <VerificationAnchors><V-M-001 /><V-M-002 /><V-M-010 /></VerificationAnchors>
+    </DurableScope>
+    <ObservedWriteScope>
+      <File>src-tauri/src/m013b/fs.rs</File>
+      <File>src-tauri/src/m013b/error.rs</File>
+      <File>src-tauri/src/m001_save_close.rs</File>
+      <File>src-tauri/src/m010_security.rs</File>
+      <File>.grace/graph/runtime.xml</File>
+      <File>.grace/verification/runtime.xml</File>
+    </ObservedWriteScope>
+    <ImplementationPlan>
+      <T-001>
+        <Title>Commit an entire replacement through M-002</Title>
+        <DependsOn></DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>Add controlled failures around staging write, staging sync, replacement and metadata sync. The tests capture existing and new destination bytes and owned staging-file cleanup on each side of the commit boundary.</Criterion>
+          <Criterion>Use a same-directory, exclusive temporary file. Reuse current path validation immediately before staging and before replacement, keep the original directory identity throughout the operation, retain supported permissions and reject path changes.</Criterion>
+          <Criterion>Sync the staged bytes, atomically replace the authorized target and verify the platform-specific directory durability operation. Keep the post-replacement uncertain-durability result distinct from a pre-commit refusal.</Criterion>
+        </AcceptanceCriteria>
+        <Verification>
+          <Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark atomic_document_write</Command>
+          <Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m013b::fs</Command>
+        </Verification>
+      </T-001>
+      <T-002>
+        <Title>Verify editor acknowledgements and installed filesystem behavior</Title>
+        <DependsOn>T-001</DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>Through normal Save and Save As, verify the writer preserves bytes and ownership on failure and leaves dirty editors and Close/Quit available for retry. Ensure exact-byte encoding and the existing path-fence suites still pass.</Criterion>
+          <Criterion>Confirm another editor's live watcher survives a successful replacement. Exercise an installed single-file grant, an existing document, a new file and a workspace destination on macOS, Windows and Linux. Record filesystem and flush outcomes. Include a bounded full-volume probe or equivalent native failure injection with exact old bytes as the oracle.</Criterion>
+        </AcceptanceCriteria>
+        <Verification>
+          <Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m001_save_close</Command>
+        </Verification>
+      </T-002>
+    </ImplementationPlan>
+  </C-FS-ATOMIC-DOCUMENT-WRITE>
+</GraceChangePlan>
