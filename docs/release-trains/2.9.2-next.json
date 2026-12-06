@@ -41,6 +41,33 @@
             }
           ]
         }
+      },
+      {
+        "id": "OPS-DEPENDABOT-387",
+        "summary": "Update Element Plus to 2.14.9, iso-639-1 to 3.1.7, Vue I18n to 11.4.24, and Vitest and its V8 coverage provider to 5.1.2.",
+        "commits": [
+          "341aa4b0cc47966f75ac5fc242ba7ace1c4d9100"
+        ],
+        "pullRequest": "https://github.com/xronocode/mark/pull/387",
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "GitHub Actions required checks",
+              "result": "All four required checks passed before merge, including status check for the renderer E2E workflow.",
+              "date": "2026-12-06",
+              "build": "7ea9821edf5792e5970104d3a338c26c70fc177f",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/47696996956/job/146253473308"
+            }
+          ],
+          "manual": [],
+          "intentionallyUnverified": [
+            {
+              "section": "manual",
+              "scenario": "Manual rendering in the packaged Mark candidate.",
+              "reason": "This is an operational dependency update. Installed smoke evidence will come from the combined candidate."
+            }
+          ]
+        }
       }
     ],
     "notPresent": []
@@ -54,6 +81,13 @@
         "classification": "operational",
         "itemIds": [
           "OPS-DEPENDABOT-412"
+        ]
+      },
+      {
+        "sha": "341aa4b0cc47966f75ac5fc242ba7ace1c4d9100",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-DEPENDABOT-387"
         ]
       }
     ]
