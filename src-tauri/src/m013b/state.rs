@@ -16,6 +16,7 @@
 //   STATUS:  Phase-B2 step-2 stub-shipped with permissive default.
 //
 // CHANGE_SUMMARY:
+//   - C-EDITOR-MULTIWINDOW T-004: distinguish native tree grants when saving editor sessions.
 //   - 2026-04-28 B2-step-2: initial container.
 
 use crate::m001_editor_windows::EditorTarget;
@@ -47,6 +48,10 @@ pub(crate) struct GrantedPath {
 impl GrantedPath {
     pub(crate) fn fence(&self) -> &Path {
         &self.grant.path
+    }
+
+    pub(crate) fn permits_tree_restore(&self) -> bool {
+        self.grant.kind == GrantKind::Tree
     }
 }
 

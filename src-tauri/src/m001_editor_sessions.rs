@@ -3,7 +3,7 @@
 //   PURPOSE: Persist owned editor session metadata in the atomic preference store.
 //   SCOPE: Stable session IDs, revision-checked writes, legacy projection and hydration.
 //          Store paths and format choices only. Live buffers and draft text stay in editors.
-//   DEPENDS: m001_editor_windows, m005_prefs, m014_encoding, serde, tauri.
+//   DEPENDS: m001_editor_windows, m005_prefs, m013b, m014_encoding, serde, tauri.
 //   LINKS: M-001, M-005, V-M-001, V-M-005; C-EDITOR-MULTIWINDOW T-004.
 //   ROLE: RUNTIME
 //   MAP_MODE: EXPORTS
@@ -11,6 +11,7 @@
 // START_MODULE_MAP
 //   SESSION_KEY - Private versioned session envelope key.
 //   EditorSessionSnapshot - Paths and saved format choices from one editor.
+//   EditorSessionSnapshot::retain_native_paths - Keep restorable paths backed by the native lifetime.
 //   EditorSessions - Serializes revision admission through the durable preference update.
 //   EditorSessions::profile_seed - Read the persisted primary ID and focus base during boot.
 //   EditorSessions::read_preferences - Read session projections only in the addressed editor.
@@ -27,12 +28,14 @@
 //   EditorSessions::remove_closed_editor - Retire a separately closed editor and remove its saved record.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-MULTIWINDOW T-004: persist restorable paths only with native editor authority.
 //   - C-EDITOR-MULTIWINDOW T-004: report an unreadable boot profile to the primary editor.
 //   LAST_CHANGE: C-EDITOR-MULTIWINDOW T-004, repair an unreadable envelope with its private backup in the same transaction.
 // END_CHANGE_SUMMARY
 
 use crate::m001_editor_windows::{EditorTarget, EditorWindows};
 use crate::m005_prefs::{PrefsEntry, PrefsState};
+use crate::m013b::SecurityCtx;
 use crate::m014_encoding::{validate_document_format, DocumentFormat};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -99,6 +102,37 @@ impl EditorSessionSnapshot {
             return Err("MT_EDITOR_SESSION_INVALID");
         }
         Ok(())
+    }
+
+    pub(crate) fn retain_native_paths(
+        mut self,
+        security: &SecurityCtx,
+        windows: &EditorWindows,
+        editor: &EditorTarget,
+    ) -> Result<Self, &'static str> {
+        self.validate()?;
+        let command = "editor session";
+        self.tabs.retain(|pathname| {
+            let path = Path::new(pathname);
+            security.authorize(editor, path, command).is_ok()
+                || crate::m010_security::check_path(Path::new("/"), path).is_ok_and(|canonical| {
+                    windows.adopted_owner(&canonical).as_ref() == Some(editor)
+                })
+        });
+        if self.active.as_ref().is_some_and(|active| !self.tabs.contains(active)) {
+            self.active = None;
+        }
+        self.formats.retain(|entry| self.tabs.contains(&entry.pathname));
+        let mut seen = HashSet::new();
+        self.folders = self.folders.into_iter().filter_map(|folder| {
+            let grant = security.authorize(editor, Path::new(&folder), command).ok()?;
+            if !grant.permits_tree_restore() || !grant.path.is_dir() {
+                return None;
+            }
+            let path = grant.path.into_os_string().into_string().ok()?;
+            seen.insert(path.clone()).then_some(path)
+        }).collect();
+        Ok(self)
     }
 
     fn from_legacy(data: &Map<String, Value>) -> Self {
@@ -646,10 +680,12 @@ pub(crate) async fn mt_commit_editor_session(
     prefs: tauri::State<'_, PrefsState>,
     windows: tauri::State<'_, EditorWindows>,
     sessions: tauri::State<'_, EditorSessions>,
+    security: tauri::State<'_, SecurityCtx>,
     revision: u64,
     snapshot: EditorSessionSnapshot,
 ) -> Result<(), String> {
     let editor = windows.ready_target(window.label()).ok_or("MT_EDITOR_UNAVAILABLE")?;
+    let snapshot = snapshot.retain_native_paths(&security, &windows, &editor)?;
     sessions.commit(&prefs, &windows, &editor, revision, snapshot)
 }
 
@@ -745,6 +781,82 @@ mod tests {
             active: Some(document.into()),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn session_persistence_retains_only_the_writers_native_paths_after_relaunch() {
+        use crate::m001_editor_windows::OpenAdmission;
+        use crate::m013b::state::GrantKind;
+
+        let dir = tempfile::tempdir().unwrap();
+        let profile = dir.path().join("prefs.json");
+        let workspace = dir.path().join("workspace");
+        let other_workspace = dir.path().join("other-workspace");
+        let document = workspace.join("local.md");
+        let moved_document = dir.path().join("renamed.md");
+        let other_document = other_workspace.join("other.md");
+        for folder in [&workspace, &other_workspace] {
+            std::fs::create_dir(folder).unwrap();
+        }
+        for file in [&document, &moved_document, &other_document] {
+            std::fs::write(file, b"fixture").unwrap();
+        }
+
+        let windows = EditorWindows::default();
+        let editor = windows.register_primary().unwrap();
+        let other = windows.reserve_editor(None).unwrap();
+        let security = SecurityCtx::default();
+        for owner in [&editor, &other] {
+            security.register_editor(owner);
+        }
+        let workspace = security.grant(&editor, &workspace, GrantKind::Tree, None).unwrap();
+        security.grant(&other, &other_workspace, GrantKind::Tree, None).unwrap();
+        let moved_key = crate::m010_security::check_path(Path::new("/"), &moved_document).unwrap();
+        let OpenAdmission::Deliver(ticket) = windows.reserve_open(&editor, moved_key).unwrap() else {
+            panic!("expected native ownership for the renamed document");
+        };
+        assert!(windows.begin_adoption(&editor, &ticket.wire()));
+        assert!(windows.commit_adoption(&editor, &ticket.wire()));
+
+        let display_path = |file: &Path| file.to_str().unwrap().to_owned();
+        let submitted = EditorSessionSnapshot {
+            tabs: [&document, &moved_document, &other_document].map(|file| display_path(file)).to_vec(),
+            active: Some(display_path(&other_document)),
+            folders: [&workspace, &other_workspace].map(|folder| display_path(folder)).to_vec(),
+            formats: vec![SessionFormat {
+                pathname: display_path(&other_document),
+                format: DocumentFormat {
+                    encoding: "utf8".into(), is_bom: false, line_ending: "lf".into(), final_newline: 1,
+                },
+                dirty: false,
+            }],
+        };
+        let prefs = PrefsState::from_path(profile.clone());
+        let sessions = EditorSessions::default();
+        let primary = windows.session_identity(&editor).unwrap().0;
+        let verify_relaunch = || {
+            let relaunched = EditorSessions::default();
+            relaunched.freeze_boot_profile(&PrefsState::from_path(profile.clone()), primary);
+            assert_eq!(relaunched.restore_offer(), ["local.md", "renamed.md"]);
+            let saved = &relaunched.boot.get().unwrap().records.iter()
+                .find(|record| record.id == format!("{primary:032x}")).unwrap().snapshot;
+            assert_eq!(saved.folders, [display_path(&workspace)]);
+            assert!(saved.active.is_none());
+            assert!(saved.formats.is_empty());
+        };
+        let retained = submitted.clone().retain_native_paths(&security, &windows, &editor).unwrap();
+        sessions.commit(&prefs, &windows, &editor, 1, retained).unwrap();
+        verify_relaunch();
+
+        windows.mark_ready(&editor);
+        windows.mark_ready(&other);
+        assert!(windows.freeze_quit_editor(&editor));
+        assert!(windows.freeze_quit_editor(&other));
+        let retained = submitted.retain_native_paths(&security, &windows, &editor).unwrap();
+        sessions.commit_app_quit(
+            &prefs, &windows, &[editor, other], vec![retained, EditorSessionSnapshot::default()],
+        ).unwrap();
+        verify_relaunch();
     }
 
     #[test]

@@ -47,6 +47,7 @@
 //   AppQuit::defer_window_launch - Retain an explicit CLI window batch while cancelling Quit.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-MULTIWINDOW T-004/T-005: carry only native-authorized paths into the final session.
 //   - C-EDITOR-MULTIWINDOW T-005: return focus to the owner of an active Close when Quit is blocked.
 //   - C-EDITOR-MULTIWINDOW T-005: intercept AppKit Quit before any editor can be destroyed.
 //   - C-EDITOR-MULTIWINDOW T-003: parent Save As to the requesting editor and bind the chosen path to its request.
@@ -806,6 +807,7 @@ async fn finish_application_quit(
             Err(QuitAdmissionBlock::Busy) => return Err("MT_EDITOR_QUIT_BUSY".into()),
         };
         let editors = participants.insert(admitted).as_slice();
+        let security = app.state::<SecurityCtx>();
         let mut snapshots = Vec::with_capacity(editors.len());
         for editor in editors {
             let response = quit.expect_editor(&token, editor.clone()).ok_or("MT_EDITOR_QUIT_CANCELLED")?;
@@ -823,7 +825,7 @@ async fn finish_application_quit(
                 }
             };
             let Some(snapshot) = snapshot else { return Ok(false); };
-            snapshots.push(snapshot);
+            snapshots.push(snapshot.retain_native_paths(&security, &windows, editor)?);
         }
         quit.commit(&token, || sessions.commit_app_quit(&prefs, &windows, editors, snapshots))?;
         Ok::<bool, String>(true)
