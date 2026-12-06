@@ -38,6 +38,8 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - 2026-12-05 C-EDITOR-MULTIWINDOW: apply Windows Mica separately to eligible native editor windows.
+//     Track confirmed effects by window label so Settings stays outside the editor effect scope and closing one editor leaves its peer intact.
 //   - 2026-10-16 C-38 T-007 N4 e: initial module. Windows 11 Mica behind
 //     the custom title bar, tinted to the app theme; Windows 10 /
 //     unsupported / failure paths leave the window fully opaque (the

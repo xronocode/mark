@@ -30,6 +30,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - 2026-12-05 C-EDITOR-MULTIWINDOW: install the New Window shortcut in the Settings shell and dispose its listener on unmount.
 //   - 2026-11-12 v2.2.0: C-EXPORT-SETTINGS-SECTION: route existing Settings windows through the existing last-tab storage key.
 //   - 2026-10-15 v2.1.0: C-38 T-006 N4 a/b — the Settings accent and
 //     font now alias the shared chrome identity: --prefAccent mirrors

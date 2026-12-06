@@ -44,6 +44,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - 2026-12-04 C-EDITOR-TAB-STRIP-DEFAULT: dispatch View Open Documents through the editor document-list event.
 //   - 2026-11-23 v2.9.0 C-UPDATER-NET-BOUNDS T-002: the shared install
 //     flow (START_BLOCK_INSTALL_SIGNED_UPDATE) carries named deadlines
 //     through the plugin's own timeout seams — check({

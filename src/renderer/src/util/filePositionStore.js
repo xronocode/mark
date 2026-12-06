@@ -30,6 +30,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - 2026-12-05 C-EDITOR-MULTIWINDOW: recognize a missing file from the native stat rejection retained as the IPC error cause.
 //   - 2026-11-23 C-SESSION-DURABILITY: (1) the save path caps the store
 //     with the existing capStoreFiles before writing — the on-disk store
 //     can never silently exceed MAX_POSITION_FILES between reads (the

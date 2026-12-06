@@ -11,6 +11,7 @@
 //   ipcDocumentSave - chooseTarget and writeSnapshot with actual-settlement tracking.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
+//   - 2026-12-05 C-EDITOR-MULTIWINDOW: include the originating document's native open ticket in a correlated snapshot write when present.
 //   LAST_CHANGE: 2026-11-11: require validated complete format and defensive write payloads.
 // END_CHANGE_SUMMARY
 import { ipcInvoke, type SaveTargetRequest, type DocumentWriteRequest, type DocumentFormat } from '../contract'

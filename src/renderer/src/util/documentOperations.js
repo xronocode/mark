@@ -11,6 +11,8 @@
 //   createDocumentOperations - isolated per-store coordinator; run/save/isBusy/invalidate.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
+//   - 2026-12-05 C-EDITOR-MULTIWINDOW: commit the native adoption ticket before updating a saved tab's pathname and release or decline incomplete adoptions.
+//     Check the app Quit request around confirmation and save steps so an aborted request cannot finish closing its editors.
 //   LAST_CHANGE: 2026-11-10 C-SAVE-CLOSE-DATA-SAFETY: correlated writes and IME-first batch barrier.
 // END_CHANGE_SUMMARY
 import { documentOwner } from './documentSnapshot'

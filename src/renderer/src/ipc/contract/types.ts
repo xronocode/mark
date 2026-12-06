@@ -28,8 +28,10 @@
 //   CommandResult - result selected by command name.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
+//   - 2026-12-05 C-EDITOR-MULTIWINDOW: carry native document ownership and adoption tickets through the save contract.
+//     Define the typed commands for Open Documents, pin intents, dated Recent entries and receipt-based Undo.
 //   - C-EDITOR-MULTIWINDOW: describe the ten multiwindow calls in the validated command fixture.
-//   LAST_CHANGE: 2026-11-11: require complete immutable format on both correlated write DTOs.
+//   - 2026-11-11: require complete immutable format on both correlated write DTOs.
 // END_CHANGE_SUMMARY
 
 export const IpcErrorCode = {

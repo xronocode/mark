@@ -17,6 +17,7 @@
 //   Command DTOs - command pairs, filesystem/search and extension shapes.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
+//   - 2026-12-04 C-SIDEBAR-FILES-RECENTS: export typed pin intents, dated Recent entries and Recent removal receipts through the IPC facade.
 //   - 2026-11-11: export the complete readonly DocumentFormat contract.
 //   - 2026-04-28 B1-step-2: initial stub.
 

@@ -31,6 +31,8 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - 2026-12-05 C-EDITOR-MULTIWINDOW: lease acquired bookmark access across editor operations and release it after the final user.
+//     An acquired ancestor scope covers the requested child without replacing the child pathname.
 //   - C-EDITOR-MULTIWINDOW: coalesce bookmark warnings for consumption by a ready editor.
 //   - 2026-11-15 C-BOOKMARK-PERSISTENCE-DURABILITY: atomic snapshot commit
 //     before memory/eviction; typed failures and queued visible warnings.

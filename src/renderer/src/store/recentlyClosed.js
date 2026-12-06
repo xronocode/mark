@@ -34,6 +34,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - 2026-12-05 C-EDITOR-MULTIWINDOW: consume history entries only for native reopen successes and select the document reported by the batch receipt.
 //   - 2026-11-21 C-DOCS-SYNC: C-FIX-009-RECENTLY-CLOSED link repointed to .grace/changes/archive/ (the change archived); no behavior change.
 //   - 2026-11-23 C-SESSION-DURABILITY: the stat verdict in REOPEN_ONE /
 //     REOPEN_ALL is the shared exported tri-state statFileExists (the

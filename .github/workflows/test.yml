@@ -11,6 +11,7 @@
 # START_MODULE_MAP
 # END_MODULE_MAP
 # START_CHANGE_SUMMARY
+#   - 2026-12-05 C-EDITOR-MULTIWINDOW: run the tab strip Playwright project alongside the existing WebKit session and stream projects.
 #   - 2026-12-03: share acceptance source restoration with the manual QA workflow.
 #   - 2026-12-02 C-ACCEPTANCE-CI-PROVENANCE: resolve missing historical acceptance commits before renderer coverage.
 #   - 2026-12-01 FIX-025: run the webkit-cross-block-delete project in the WebKit group — native cross-block deletion (heading + list under a table, Cut over a keyboard selection) is engine-sensitive and WKWebView is the engine the macOS build ships.

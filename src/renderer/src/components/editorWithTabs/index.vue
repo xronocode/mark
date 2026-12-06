@@ -67,6 +67,7 @@
 // END_MODULE_CONTRACT
 //
 // START_CHANGE_SUMMARY
+//   - 2026-12-04 C-EDITOR-TAB-STRIP-DEFAULT: pass the Open Documents entry point into the strip and keep the editor container programmatically focusable.
 //   - 2026-10-29 v1.5.0: C-SPLIT-DUAL-EDIT — one editable source-code
 //     instance for both source mode and the split companion (:split-edit);
 //     the :mirror mirror branch is retired (both panes edit the single

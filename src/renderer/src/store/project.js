@@ -32,6 +32,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - 2026-12-05 C-EDITOR-MULTIWINDOW: discard superseded per-path watch events and restat removals before changing the tree or an open document.
 //   - C-SIDEBAR-FILES-RECENTS: report watcher loss and retry the exact live folder subscription.
 //   - C-SIDEBAR-FILES-RECENTS: retarget the editor subscriptions after a sidebar move.
 //   - 2026-11-23 C-RECENTS-SERIALIZE: every recentFolders read-modify-
