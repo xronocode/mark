@@ -105,7 +105,7 @@ jobs:
       - name: Check out candidate
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 1510675111353ada7c997a890335b38528b2ff91
+          ref: 0f3ccf8e1484f2856904635a4f02f8af8e09a566
           path: candidate
           persist-credentials: false
       - name: Set up Node
@@ -129,7 +129,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: linux-arm64-installed-15106751
+          name: linux-arm64-installed-0f3ccf8e
           path: ${{ runner.temp }}/mark-linux-installed-evidence
           if-no-files-found: warn
           retention-days: 7
