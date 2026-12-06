@@ -124,7 +124,7 @@ jobs:
             dbus-daemon xvfb xauth openbox xdotool wmctrl gdb imagemagick tesseract-ocr tesseract-ocr-eng python3-gi gir1.2-atspi-2.0 at-spi2-core
       - name: Build and exercise the installed candidate
         working-directory: candidate
-        run: bash "$GITHUB_WORKSPACE/.github/qa/linux-installed/hosted-linux.sh" "$GITHUB_WORKSPACE/.github/qa/linux-installed" "$RUNNER_TEMP/mark-linux-installed-evidence" "$GITHUB_WORKSPACE/.github/qa/linux-watch-fault" "$GITHUB_WORKSPACE/.github/qa/linux-gtk-detach"
+        run: bash "$GITHUB_WORKSPACE/.github/qa/linux-installed/hosted-linux.sh" "$GITHUB_WORKSPACE/.github/qa/linux-gtk-detach" "$RUNNER_TEMP/mark-linux-installed-evidence"
       - name: Upload test receipts and coverage
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

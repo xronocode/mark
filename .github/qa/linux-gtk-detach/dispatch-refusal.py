@@ -39,10 +39,11 @@ architecture = gdb.selected_frame().architecture()
 instructions = architecture.disassemble(start, count=128)
 site = next(item for item in instructions
             if re.match(r"(tbz|tbnz)\s+[wx]\d+,\s*#(?:0x)?0\s*,", item["asm"]))
-register = re.match(r"(?:tbz|tbnz)\s+([wx]\d+)", site["asm"])[1]
+operand = re.match(r"(?:tbz|tbnz)\s+([wx]\d+)", site["asm"])[1]
+register = "x" + operand[1:]
 save("gtk-transport-location.json", {
     "channelSymbol": channel_symbol, "gateSymbol": close_symbol,
-    "site": site, "instructionsBeforeDecision": [item for item in instructions if item["addr"] <= site["addr"]],
+    "site": site, "operand": operand, "register": register, "instructionsBeforeDecision": [item for item in instructions if item["addr"] <= site["addr"]],
 })
 
 
@@ -68,11 +69,11 @@ while gdb.selected_inferior().pid:
     required = ("destroy_editor_window", "remove_menu", "run_on_main_thread", "send_user_message")
     if not all(name in stack for name in required):
         continue
-    before = int(gdb.parse_and_eval(f"${register}"))
+    before = int(gdb.selected_frame().read_register(register))
     if before & 1:
         raise gdb.GdbError("The event channel already reports a disconnected receiver")
     gdb.execute(f"set ${register} = {before | 1}")
-    passed = int(gdb.parse_and_eval(f"${register}"))
+    passed = int(gdb.selected_frame().read_register(register))
     if passed != before | 1:
         raise gdb.GdbError("Scoped register fault did not take effect")
     channel.enabled = False
