@@ -342,6 +342,48 @@ describe('store/project', () => {
 
   // ─── _handleWatchEvent (C-1 critical) ────────────────────────────
 
+  describe('folder watcher recovery', () => {
+    it('reports the fault, replaces the watcher and applies the next real change', async () => {
+      const store = await loadStore()
+      const dispose = vi.fn()
+      ipcWatchSubscribeMock.mockResolvedValueOnce(dispose)
+      store.ADD_PROJECT('/fault-root')
+      await Promise.resolve()
+      const onFault = ipcWatchSubscribeMock.mock.calls[0][1]
+      await onFault({ kind: 'fault', paths: [] })
+      await vi.waitFor(() => expect(ipcWatchSubscribeMock).toHaveBeenCalledTimes(2))
+      expect(dispose).toHaveBeenCalledOnce()
+      expect(store.projectTrees.map(root => root.pathname)).toEqual(['/fault-root'])
+      const notice = (await import('@/services/notification')).default
+      expect(notice.notify).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warning' }))
+      ipcFsStatMock.mockResolvedValue({ isFile: true, mtimeMs: 10 })
+      await onFault({ kind: 'create', paths: ['/fault-root/stale.md'] })
+      expect(ipcFsStatMock).not.toHaveBeenCalled()
+      await ipcWatchSubscribeMock.mock.calls[1][1]({ kind: 'create', paths: ['/fault-root/new.md'] })
+      expect(ipcFsStatMock).toHaveBeenCalledExactlyOnceWith('/fault-root/new.md')
+      expect(addFileSpy).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ pathname: '/fault-root/new.md' }))
+    })
+
+    it('offers a bounded retry and ignores a notice from a closed folder', async () => {
+      const store = await loadStore()
+      ipcWatchSubscribeMock.mockResolvedValueOnce(vi.fn()).mockRejectedValueOnce(new Error('backend stalled'))
+      const notice = (await import('@/services/notification')).default
+      store.ADD_PROJECT('/closed-fault-root')
+      await Promise.resolve()
+      await ipcWatchSubscribeMock.mock.calls[0][1]({ kind: 'fault', paths: [] })
+      await vi.waitFor(() => expect(notice.notify).toHaveBeenCalledWith(expect.objectContaining({
+        sticky: true,
+        actions: [expect.objectContaining({ handler: expect.any(Function) })]
+      })))
+      const failure = vi.mocked(notice.notify).mock.calls.map(([opts]) => opts)
+        .find(opts => opts.sticky)!
+      await store.CLOSE_PROJECT('/closed-fault-root')
+      const calls = ipcWatchSubscribeMock.mock.calls.length
+      await failure.actions![0].handler!()
+      expect(ipcWatchSubscribeMock).toHaveBeenCalledTimes(calls)
+    })
+  })
+
   describe('_handleWatchEvent — C-1 watcher dispatch', () => {
     it('skips when paths is missing or empty', async () => {
       const store = await loadStore()

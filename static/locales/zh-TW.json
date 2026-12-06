@@ -1335,6 +1335,9 @@
     },
     "restoreSkippedFoldersTitle": "資料夾無法使用",
     "restoreSkippedFolders": "無法還原以下資料夾：{paths}。",
+    "watchInterrupted": "資料夾更新已中斷（{name}）",
+    "watchReconnecting": "Mark 正在重新連線。中斷期間的變更可能未顯示。",
+    "watchUnavailable": "即時更新已暫停。請重試以恢復。",
     "fileOpenFailedTitle": "無法開啟檔案",
     "cloudRootHintTitle": "雲端資料夾",
     "cloudRootHint": "部分檔案可能僅保存在雲端——下載到本機後才會顯示在目錄樹中。"

@@ -1335,6 +1335,9 @@
     },
     "restoreSkippedFoldersTitle": "文件夹不可用",
     "restoreSkippedFolders": "以下文件夹无法恢复：{paths}。",
+    "watchInterrupted": "文件夹更新已中断（{name}）",
+    "watchReconnecting": "Mark 正在重新连接。中断期间的更改可能未显示。",
+    "watchUnavailable": "实时更新已暂停。请重试以恢复。",
     "fileOpenFailedTitle": "无法打开文件",
     "cloudRootHintTitle": "云端文件夹",
     "cloudRootHint": "部分文件可能仅保存在云端——下载到本机后才会显示在目录树中。"

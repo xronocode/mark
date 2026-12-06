@@ -32,6 +32,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-SIDEBAR-FILES-RECENTS: report watcher loss and retry the exact live folder subscription.
 //   - C-SIDEBAR-FILES-RECENTS: retarget the editor subscriptions after a sidebar move.
 //   - 2026-11-23 C-RECENTS-SERIALIZE: every recentFolders read-modify-
 //     write the store runs composes onto ONE module-local chained
@@ -80,6 +81,7 @@ import { getFileStateFromData } from './help'
 import { useLayoutStore } from './layout'
 import { useEditorStore } from './editor'
 import { ipcWatch, ipcFs, ipcPrefs } from '../ipc/runtime'
+import { useNotificationsStore } from './notifications'
 import { isMissingPathError } from '../ipc/runtime/fs'
 
 function fileMutationMessage(error) {
@@ -413,20 +415,39 @@ export const useProjectStore = defineStore('project', {
       layoutStore.SET_LAYOUT(layout)
       layoutStore.DISPATCH_LAYOUT_MENU_ITEMS()
 
-      // C-1 fix: subscribe the file-watcher for this root. Backend
-      // emits debounced WatchEvents on mt::watch::event; the handler
-      // translates them into tree-update events and open-tab change
-      // notifications. Dispose on CLOSE_PROJECT.
-      // C-2: manual listener — this is a store-scope subscription (no
-      // component to unmount); disposal is owned by CLOSE_PROJECT.
-      // C-SEARCH-LIFECYCLE-DISCARD T-005: mint the per-subscription
-      // token BEFORE subscribing so the late .then can prove identity.
+      void this._subscribeProjectWatch(canonical)
+    },
+
+    _subscribeProjectWatch(canonical, recovering = false) {
+      const root = this.projectTrees.find(root => root.pathname === canonical)
+      if (!root) return
+      // If the replacement fails immediately, leave the next retry to the
+      // owner instead of looping on a failing backend.
+      const retryAfter = recovering ? Date.now() + 5000 : 0
       const token = ++watchSubscriptionSeq
       watchTokens.set(canonical, token)
       const pathEvents = new Map()
-      ipcWatch
+      return ipcWatch
         .subscribe(canonical, async (event) => {
           if (watchTokens.get(canonical) !== token) return
+          if (event?.kind === 'fault') {
+            watchTokens.delete(canonical)
+            const dispose = watchDisposers.get(canonical)
+            watchDisposers.delete(canonical)
+            dispose?.()
+            if (Date.now() >= retryAfter) {
+              notice.notify({
+                title: i18n.global.t('workspace.watchInterrupted', { name: root.name }),
+                message: i18n.global.t('workspace.watchReconnecting'),
+                severity: 'warning',
+                source: 'file'
+              })
+              void this._subscribeProjectWatch(canonical, true)
+            } else {
+              this._notifyProjectWatchUnavailable(root)
+            }
+            return
+          }
           if (!['create', 'modify', 'remove'].includes(event?.kind) || !Array.isArray(event.paths)) return
           const keys = new Set(event.paths.filter(path => typeof path === 'string').map(canonicalizePath))
           const revision = Symbol()
@@ -454,13 +475,42 @@ export const useProjectStore = defineStore('project', {
             return
           }
           watchDisposers.set(canonical, dispose)
+          this._dismissProjectWatchNotice(canonical)
           // eslint-disable-next-line no-console
           console.debug(`[ProjectStore][Watcher][SUBSCRIBED] root=${canonical}`)
         })
         .catch((e) => {
-          if (watchTokens.get(canonical) === token) watchTokens.delete(canonical)
+          if (watchTokens.get(canonical) !== token) return
+          watchTokens.delete(canonical)
+          this._notifyProjectWatchUnavailable(root)
           console.error(`[ProjectStore][Watcher][SUBSCRIBE_FAILED] root=${canonical}`, e)
         })
+    },
+
+    _dismissProjectWatchNotice(canonical) {
+      const notifications = useNotificationsStore()
+      const entry = notifications.stack.find(entry => entry.dedupKey === `project-watch-${canonical}`)
+      if (entry) notifications.DISMISS(entry.id)
+    },
+
+    _notifyProjectWatchUnavailable(root) {
+      notice.notify({
+        title: i18n.global.t('workspace.watchInterrupted', { name: root.name }),
+        message: i18n.global.t('workspace.watchUnavailable'),
+        severity: 'warning',
+        source: 'file',
+        sticky: true,
+        dedupKey: `project-watch-${root.pathname}`,
+        actions: [{
+          label: i18n.global.t('sideBar.panes.retry'),
+          handler: () => {
+            // Keep a notice from a closed folder from restarting its replacement.
+            if (this.projectTrees.includes(root) && !watchTokens.has(root.pathname)) {
+              return this._subscribeProjectWatch(root.pathname, true)
+            }
+          }
+        }]
+      })
     },
 
     /**
@@ -893,6 +943,7 @@ export const useProjectStore = defineStore('project', {
         return
       }
       this.projectTrees.splice(idx, 1)
+      this._dismissProjectWatchNotice(canonical)
       // eslint-disable-next-line no-console
       console.debug(`[ProjectStore][CLOSE_PROJECT][REMOVE] path=${canonical} remaining=${this.projectTrees.length}`)
       // C-1 fix: tear down the file-watcher subscription. dispose() is

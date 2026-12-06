@@ -1337,6 +1337,9 @@
     },
     "restoreSkippedFoldersTitle": "Dossiers indisponibles",
     "restoreSkippedFolders": "Ces dossiers n'ont pas pu être restaurés : {paths}.",
+    "watchInterrupted": "Mises à jour du dossier interrompues ({name})",
+    "watchReconnecting": "Mark se reconnecte. Des modifications apportées pendant l’interruption peuvent manquer.",
+    "watchUnavailable": "Les mises à jour en direct sont suspendues. Réessayez pour les reprendre.",
     "fileOpenFailedTitle": "Impossible d'ouvrir le fichier",
     "cloudRootHintTitle": "Dossier cloud",
     "cloudRootHint": "Certains fichiers peuvent n’exister qu’en ligne — ils apparaîtront dans l’arbre une fois téléchargés sur ce Mac."

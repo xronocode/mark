@@ -866,6 +866,7 @@
           <SummaryDelta>C-SEC-SAVE-HANDLE: the shared fs writer holds a fence-before-open invariant — the last boundary validation runs immediately before the only opening syscall, after all directory mutation; the residual single kernel pathwalk between fence and open is a stated contract with a per-platform no-follow follow-up named.</SummaryDelta>
 </M-002>
     <M-003>
+      <SummaryDelta>C-SIDEBAR-FILES-RECENTS: Native watcher failure emits one path-free event to each live owner. A failed backend cannot accept new leases and is replaced on resubscribe while retaining the other live leases.</SummaryDelta>
       <Name>mt-fs-watcher</Name>
       <DisplayName>mt-fs-watcher</DisplayName>
       <Type>CORE_LOGIC</Type>

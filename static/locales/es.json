@@ -1336,6 +1336,9 @@
     },
     "restoreSkippedFoldersTitle": "Carpetas no disponibles",
     "restoreSkippedFolders": "No se pudieron restaurar estas carpetas: {paths}.",
+    "watchInterrupted": "Actualizaciones de la carpeta interrumpidas ({name})",
+    "watchReconnecting": "Mark se está reconectando. Es posible que falten los cambios hechos durante la interrupción.",
+    "watchUnavailable": "Las actualizaciones en directo están en pausa. Vuelve a intentarlo para reanudarlas.",
     "fileOpenFailedTitle": "No se pudo abrir el archivo",
     "cloudRootHintTitle": "Carpeta en la nube",
     "cloudRootHint": "Algunos archivos pueden estar solo en la nube: aparecerán en el árbol cuando se descarguen a este Mac."

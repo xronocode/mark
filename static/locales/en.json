@@ -1347,6 +1347,9 @@
     },
     "restoreSkippedFoldersTitle": "Workspace folders not available",
     "restoreSkippedFolders": "These folders could not be restored: {paths}.",
+    "watchInterrupted": "Folder updates interrupted ({name})",
+    "watchReconnecting": "Mark is reconnecting. Changes made during the interruption may be missing.",
+    "watchUnavailable": "Live updates are paused. Retry to resume them.",
     "fileOpenFailedTitle": "Could not open the file",
     "cloudRootHintTitle": "Cloud folder",
     "cloudRootHint": "Some files may live in the cloud only — they appear in the tree once they are downloaded to this Mac."

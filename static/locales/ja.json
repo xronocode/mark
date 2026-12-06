@@ -1335,6 +1335,9 @@
     },
     "restoreSkippedFoldersTitle": "フォルダを利用できません",
     "restoreSkippedFolders": "次のフォルダを復元できませんでした：{paths}。",
+    "watchInterrupted": "フォルダーの更新が中断されました（{name}）",
+    "watchReconnecting": "Mark は再接続しています。中断中の変更が反映されていない場合があります。",
+    "watchUnavailable": "リアルタイム更新は停止しています。再試行して再開してください。",
     "fileOpenFailedTitle": "ファイルを開けませんでした",
     "cloudRootHintTitle": "クラウドフォルダ",
     "cloudRootHint": "オンラインのみのファイルは、このMacにダウンロードされるとツリーに表示されます。"

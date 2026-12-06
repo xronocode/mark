@@ -1336,6 +1336,9 @@
     },
     "restoreSkippedFoldersTitle": "Ordner nicht verfügbar",
     "restoreSkippedFolders": "Diese Ordner konnten nicht wiederhergestellt werden: {paths}.",
+    "watchInterrupted": "Ordneraktualisierung unterbrochen ({name})",
+    "watchReconnecting": "Mark stellt die Verbindung wieder her. Zwischenzeitliche Änderungen fehlen möglicherweise.",
+    "watchUnavailable": "Live-Aktualisierungen sind pausiert. Versuchen Sie es erneut.",
     "fileOpenFailedTitle": "Datei konnte nicht geöffnet werden",
     "cloudRootHintTitle": "Cloud-Ordner",
     "cloudRootHint": "Einige Dateien liegen möglicherweise nur online — sie erscheinen im Baum, sobald sie auf diesen Mac geladen sind."

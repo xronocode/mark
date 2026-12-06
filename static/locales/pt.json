@@ -1337,6 +1337,9 @@
     },
     "restoreSkippedFoldersTitle": "Pastas indisponíveis",
     "restoreSkippedFolders": "Não foi possível restaurar estas pastas: {paths}.",
+    "watchInterrupted": "Atualizações da pasta interrompidas ({name})",
+    "watchReconnecting": "O Mark está a restabelecer a ligação. As alterações feitas durante a interrupção podem não aparecer.",
+    "watchUnavailable": "As atualizações em tempo real estão em pausa. Tente novamente para as retomar.",
     "fileOpenFailedTitle": "Não foi possível abrir o ficheiro",
     "cloudRootHintTitle": "Pasta na nuvem",
     "cloudRootHint": "Alguns arquivos podem existir apenas online — eles aparecem na árvore quando forem baixados para este Mac."

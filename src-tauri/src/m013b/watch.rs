@@ -20,6 +20,7 @@
 //            C-2: registry keeps a canonical-path → sub_ids index.
 //
 // CHANGE_SUMMARY:
+//   - C-EDITOR-MULTIWINDOW: notify each live owner on group failure and replace the failed backend on retry.
 //   - 2026-09-16 C-2: RegistryInner{entries, paths} under one Mutex;
 //     remove() maintains the path index; remove_by_path() drops every
 //     watcher for a path (canonical-first, raw-path fallback) —
@@ -49,6 +50,7 @@ pub const DEBOUNCE_TICK: Duration = Duration::from_millis(200);
 
 /// Tauri event channel name. M-013-A useIpcListener subscribes here.
 pub const WATCH_EVENT_CHANNEL: &str = "mt::watch::event";
+const WATCH_FAULT_KIND: &str = "fault";
 
 /// Stable kind strings emitted over the wire. Renderer matches on
 /// these literals; never refactor without coordinating both sides.
@@ -93,7 +95,7 @@ impl EventSink for TauriEventSink {
             .filter(|path| self.access.permits_event(Path::new(path)))
             .cloned()
             .collect();
-        if paths.is_empty() {
+        if paths.is_empty() && event.kind != WATCH_FAULT_KIND {
             return;
         }
         let scoped = WatchEvent {
@@ -128,6 +130,7 @@ struct WatchKey {
 struct WatchGroup {
     _debouncer: ActiveDebouncer,
     subscribers: Subscribers,
+    healthy: Arc<AtomicBool>,
 }
 
 struct WatchLease {
@@ -145,31 +148,29 @@ struct RegistryInner {
 impl RegistryInner {
     fn attach(
         &mut self,
-        id: String,
+        id: &str,
         owner: &EditorTarget,
         path: &Path,
-        key: WatchKey,
-        sink: Arc<dyn EventSink>,
-    ) {
-        self.groups[&key]
-            .subscribers
-            .lock()
-            .expect("Watch subscribers poisoned")
-            .insert(
-                id.clone(),
-                Subscriber {
-                    sink,
-                    live: Arc::new(AtomicBool::new(true)),
-                },
-            );
-        self.leases.insert(
-            id,
-            WatchLease {
-                owner: owner.clone(),
-                raw_path: path.to_path_buf(),
-                key,
-            },
+        key: &WatchKey,
+        sink: &Arc<dyn EventSink>,
+    ) -> bool {
+        let Some(group) = self.groups.get(key) else {
+            return false;
+        };
+        let mut subscribers = group.subscribers.lock().expect("Watch subscribers poisoned");
+        if !group.healthy.load(Ordering::Acquire) {
+            return false;
+        }
+        subscribers.insert(
+            id.into(),
+            Subscriber { sink: sink.clone(), live: Arc::new(AtomicBool::new(true)) },
         );
+        self.leases.insert(id.into(), WatchLease {
+            owner: owner.clone(),
+            raw_path: path.to_path_buf(),
+            key: key.clone(),
+        });
+        true
     }
 
     fn detach(&mut self, ids: &[String]) -> Vec<WatchGroup> {
@@ -222,14 +223,35 @@ fn canon(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
+fn publish_watch_fault(subscribers: &Subscribers, healthy: &AtomicBool) {
+    let targets = {
+        let recipients = subscribers.lock().expect("Watch subscribers poisoned");
+        if !healthy.swap(false, Ordering::AcqRel) {
+            return;
+        }
+        recipients.clone()
+    };
+    for (id, subscriber) in targets {
+        if subscriber.live.load(Ordering::Acquire) {
+            subscriber.sink.emit(&WatchEvent {
+                subscription_id: id,
+                kind: WATCH_FAULT_KIND.into(),
+                paths: Vec::new(),
+            });
+        }
+    }
+}
+
 fn start_group(key: &WatchKey) -> Result<WatchGroup, notify::Error> {
     let subscribers = Subscribers::default();
     let recipients = subscribers.clone();
+    let healthy = Arc::new(AtomicBool::new(true));
+    let backend_healthy = healthy.clone();
     let mut debouncer = new_debouncer(
         DEBOUNCE_TICK,
         None,
         move |result: notify_debouncer_full::DebounceEventResult| match result {
-            Ok(events) => {
+            Ok(events) if backend_healthy.load(Ordering::Acquire) => {
                 let targets = recipients
                     .lock()
                     .expect("Watch subscribers poisoned")
@@ -259,7 +281,9 @@ fn start_group(key: &WatchKey) -> Result<WatchGroup, notify::Error> {
                     DEBOUNCE_TICK.as_millis()
                 );
             }
+            Ok(_) => {}
             Err(errors) => {
+                publish_watch_fault(&recipients, &backend_healthy);
                 for error in errors {
                     safe_eprintln!("[FsWatcher][onEvent][BLOCK_WATCH_FAULT source={}]", error);
                 }
@@ -275,6 +299,7 @@ fn start_group(key: &WatchKey) -> Result<WatchGroup, notify::Error> {
     Ok(WatchGroup {
         _debouncer: debouncer,
         subscribers,
+        healthy,
     })
 }
 
@@ -296,29 +321,43 @@ impl WatchRegistry {
         };
         let id = self.next_id();
         let mut inner = self.inner.lock().expect("WatchRegistry poisoned");
-        let existing = inner.groups.contains_key(&key);
-        let extra_group = if existing {
-            None
-        } else {
-            // Native watcher creation and teardown can wait for the FS backend.
-            // Leave the registry unlocked, and reuse any concurrent winner.
+        let mut retired = None;
+        if !inner.attach(&id, owner, path, &key, &sink) {
+            // Backend start and teardown run outside the registry lock.
             drop(inner);
-            let group = start_group(&key)?;
+            let replacement = start_group(&key)?;
             #[cfg(test)]
             if let Some(before_admission) = &self.before_group_admission {
                 before_admission();
             }
             inner = self.inner.lock().expect("WatchRegistry poisoned");
-            if inner.groups.contains_key(&key) {
-                Some(group)
+            if inner.attach(&id, owner, path, &key, &sink) {
+                retired = Some(replacement);
             } else {
-                inner.groups.insert(key.clone(), group);
-                None
+                if let Some(previous) = inner.groups.get(&key) {
+                    let mut fresh = replacement.subscribers.lock().expect("Watch subscribers poisoned");
+                    if !replacement.healthy.load(Ordering::Acquire) {
+                        drop(fresh);
+                        drop(inner);
+                        return Err(notify::Error::generic("Watcher failed before subscription"));
+                    }
+                    let mut old = previous.subscribers.lock().expect("Watch subscribers poisoned");
+                    std::mem::swap(&mut *fresh, &mut *old);
+                }
+                retired = inner.groups.insert(key.clone(), replacement);
+                if !inner.attach(&id, owner, path, &key, &sink) {
+                    let unused = inner.groups[&key].subscribers.lock()
+                        .expect("Watch subscribers poisoned").is_empty();
+                    let unused = unused.then(|| inner.groups.remove(&key)).flatten();
+                    drop(inner);
+                    drop(retired);
+                    drop(unused);
+                    return Err(notify::Error::generic("Watcher failed before subscription"));
+                }
             }
-        };
-        inner.attach(id.clone(), owner, path, key, sink);
+        }
         drop(inner);
-        drop(extra_group);
+        drop(retired);
         safe_eprintln!(
             "[FsWatcher][start][BLOCK_REGISTER_NOTIFY sub_id={} path={} recursive={}]",
             id,
@@ -496,6 +535,61 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn failed_group_notifies_each_owner_and_resubscribe_reuses_their_leases() {
+        let dir = TempDir::new().unwrap();
+        let registry = WatchRegistry::default();
+        let windows = EditorWindows::default();
+        let primary = windows.register_primary().unwrap();
+        let secondary = windows.reserve_editor(None).unwrap();
+        let (first_send, first_receive) = mpsc::channel();
+        let (second_send, second_receive) = mpsc::channel();
+        let first = registry.add(&primary, dir.path(), true, Arc::new(ChannelSink { tx: first_send })).unwrap();
+        let second = registry.add(&secondary, dir.path(), true, Arc::new(ChannelSink { tx: second_send })).unwrap();
+        let key = WatchKey { canonical: canon(dir.path()), recursive: true };
+        let (subscribers, healthy) = {
+            let inner = registry.inner.lock().unwrap();
+            let group = &inner.groups[&key];
+            (group.subscribers.clone(), group.healthy.clone())
+        };
+        publish_watch_fault(&subscribers, &healthy);
+        publish_watch_fault(&subscribers, &healthy);
+        for (received, id) in [(&first_receive, &first), (&second_receive, &second)] {
+            let fault = received.recv_timeout(Duration::from_secs(1)).unwrap();
+            assert_eq!(fault.subscription_id, *id);
+            assert_eq!(fault.kind, WATCH_FAULT_KIND);
+            assert!(fault.paths.is_empty());
+            assert!(received.try_recv().is_err());
+        }
+
+        registry.remove(&primary, &first);
+        let (retry_send, retry_receive) = mpsc::channel();
+        let retry = registry.add(&primary, dir.path(), true, Arc::new(ChannelSink { tx: retry_send })).unwrap();
+        assert_eq!(registry.group_count(), 1);
+        assert_eq!(registry.len(), 2);
+        {
+            let inner = registry.inner.lock().unwrap();
+            let group = &inner.groups[&key];
+            assert!(group.healthy.load(Ordering::Acquire));
+            assert!(!Arc::ptr_eq(&group.healthy, &healthy));
+            let subscribers = group.subscribers.lock().unwrap();
+            assert!(subscribers.contains_key(&second));
+            assert!(subscribers.contains_key(&retry));
+            assert!(!subscribers.contains_key(&first));
+        }
+        #[cfg(target_os = "macos")]
+        {
+            std::fs::write(dir.path().join("after-retry.md"), b"after recovery").unwrap();
+            for (received, id) in [(&second_receive, &second), (&retry_receive, &retry)] {
+                let events = collect_events(received, Duration::from_secs(1));
+                assert!(events.iter().any(|event| event.subscription_id == *id &&
+                    event.paths.iter().any(|path| path.ends_with("after-retry.md"))), "{events:?}");
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        drop(retry_receive);
     }
 
     // M-025.5-followup (smoke 2026-05-11): this test exercises notify/

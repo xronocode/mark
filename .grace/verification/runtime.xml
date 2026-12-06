@@ -836,6 +836,7 @@
         </Command>
       </Commands>
       <Scenarios>
+        <Scenario>C-SIDEBAR-FILES-RECENTS: Inject a watcher failure in a shared group, verify one path-free event for each owner, replace the backend and verify live events continue with the surviving and renewed native leases.</Scenario>
         <Scenario>scenario-1: create/modify/delete/rename all fire within 500ms on tempdir.</Scenario>
         <Scenario>scenario-2: Rapid 100 writes debounce to fewer events (burst handling).</Scenario>
         <Scenario>scenario-3: Invalid path returns error without leaking a background task.</Scenario>
