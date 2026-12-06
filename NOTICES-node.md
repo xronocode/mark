@@ -39,16 +39,16 @@ Each entry lists the package name, version, declared or detected license, and up
 | @babel/parser | 8.0.8 | https://github.com/babel/babel |
 | @babel/types | 7.29.14 | https://github.com/babel/babel |
 | @babel/types | 8.0.8 | https://github.com/babel/babel |
-| @ctrl/tinycolor | 4.2.2 | https://github.com/scttcper/tinycolor |
+| @ctrl/tinycolor | 4.3.2 | https://github.com/scttcper/tinycolor |
 | @element-plus/icons-vue | 2.3.2 | https://github.com/element-plus/element-plus-icons |
 | @esbuild/darwin-arm64 | 0.28.2 | https://github.com/evanw/esbuild |
 | @floating-ui/core | 1.8.0 | https://github.com/floating-ui/floating-ui |
 | @floating-ui/dom | 1.8.0 | https://github.com/floating-ui/floating-ui |
 | @floating-ui/utils | 0.2.12 | https://github.com/floating-ui/floating-ui |
-| @intlify/core-base | 11.4.23 | https://github.com/intlify/vue-i18n |
-| @intlify/devtools-types | 11.4.23 | https://github.com/intlify/vue-i18n |
-| @intlify/message-compiler | 11.4.23 | https://github.com/intlify/vue-i18n |
-| @intlify/shared | 11.4.23 | https://github.com/intlify/vue-i18n |
+| @intlify/core-base | 11.4.24 | https://github.com/intlify/vue-i18n |
+| @intlify/devtools-types | 11.4.24 | https://github.com/intlify/vue-i18n |
+| @intlify/message-compiler | 11.4.24 | https://github.com/intlify/vue-i18n |
+| @intlify/shared | 11.4.24 | https://github.com/intlify/vue-i18n |
 | @jridgewell/gen-mapping | 0.3.13 | https://github.com/jridgewell/sourcemaps |
 | @jridgewell/remapping | 2.3.5 | https://github.com/jridgewell/sourcemaps |
 | @jridgewell/resolve-uri | 3.1.2 | https://github.com/jridgewell/resolve-uri |
@@ -149,7 +149,7 @@ Each entry lists the package name, version, declared or detected license, and up
 | dom-plane | 1.0.2 |  |
 | dragula | 3.7.3 | https://github.com/bevacqua/dragula |
 | dunder-proto | 1.0.1 | https://github.com/es-shims/dunder-proto |
-| element-plus | 2.14.8 | https://github.com/element-plus/element-plus |
+| element-plus | 2.14.9 | https://github.com/element-plus/element-plus |
 | element-resize-detector | 1.2.4 | https://github.com/wnr/element-resize-detector |
 | emoji-regex | 10.6.0 | https://github.com/mathiasbynens/emoji-regex |
 | es-define-property | 1.0.1 | https://github.com/ljharb/es-define-property |
@@ -213,7 +213,7 @@ Each entry lists the package name, version, declared or detected license, and up
 | is-what | 5.5.0 | https://github.com/mesqueeb/is-what |
 | isarray | 2.0.5 | https://github.com/juliangruber/isarray |
 | iselement | 1.1.4 | https://github.com/fczbkk/iselement |
-| iso-639-1 | 3.1.6 | https://github.com/meikidd/iso-639-1 |
+| iso-639-1 | 3.1.7 | https://github.com/meikidd/iso-639-1 |
 | joplin-turndown-plugin-gfm | 1.0.12 | https://github.com/laurent22/joplin-turndown-plugin-gfm |
 | json-stringify-pretty-compact | 4.0.0 | https://github.com/lydell/json-stringify-pretty-compact |
 | json-with-bigint | 3.5.8 | https://github.com/Ivan-Korolenko/json-with-bigint |
@@ -298,8 +298,8 @@ Each entry lists the package name, version, declared or detected license, and up
 | unplugin-utils | 0.3.2 | https://github.com/sxzz/unplugin-utils |
 | vite | 8.3.8 | https://github.com/vitejs/vite |
 | vue | 3.5.46 | https://github.com/vuejs/core |
-| vue-component-type-helpers | 3.3.13 | https://github.com/vuejs/language-tools |
-| vue-i18n | 11.4.23 | https://github.com/intlify/vue-i18n |
+| vue-component-type-helpers | 3.3.14 | https://github.com/vuejs/language-tools |
+| vue-i18n | 11.4.24 | https://github.com/intlify/vue-i18n |
 | vue-router | 5.4.0 | https://github.com/vuejs/router |
 | webpack-virtual-modules | 0.6.2 | https://github.com/sysgears/webpack-virtual-modules |
 | which-boxed-primitive | 1.1.1 | https://github.com/inspect-js/which-boxed-primitive |
@@ -435,7 +435,7 @@ Each entry lists the package name, version, declared or detected license, and up
 
 | Package | Version | Repository |
 |---|---|---|
-| dompurify | 3.4.18 | https://github.com/cure53/DOMPurify |
+| dompurify | 3.5.0 | https://github.com/cure53/DOMPurify |
 
 ## 0BSD (1)
 
