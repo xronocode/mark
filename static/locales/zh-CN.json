@@ -1315,6 +1315,8 @@
   },
   "workspace": {
     "fileOwnedByAnotherEditor": "此操作涉及的某个文件已在另一个窗口中打开。请先在那个窗口关闭文件，然后重试。",
+    "sessionRecoveryTitle": "无法读取已保存的会话",
+    "sessionRecoveryMessage": "上次会话中的部分文件或文件夹可能不会显示。保存新会话时，Mark 会保留原始会话数据的备份。",
     "bookmarkPersistenceFailedTitle": "未能保存文件访问权限",
     "bookmarkPersistenceFailedMessage": "您可以继续工作。重新启动 Mark 后，可能需要再次选择此文件或文件夹。请检查可用磁盘空间和写入权限，然后重新选择以保存访问权限。",
     "chooser": {

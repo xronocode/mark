@@ -1315,6 +1315,8 @@
   },
   "workspace": {
     "fileOwnedByAnotherEditor": "이 작업의 영향을 받는 파일이 다른 창에 열려 있습니다. 해당 창에서 파일을 닫은 다음 다시 시도하세요.",
+    "sessionRecoveryTitle": "저장된 세션을 읽을 수 없습니다",
+    "sessionRecoveryMessage": "이전 세션의 일부 파일이나 폴더가 누락될 수 있습니다. Mark는 새 세션을 저장할 때 원래 세션 데이터의 백업을 보관합니다.",
     "bookmarkPersistenceFailedTitle": "파일 접근 권한을 저장하지 못했습니다",
     "bookmarkPersistenceFailedMessage": "지금은 작업을 계속할 수 있습니다. Mark를 다시 시작하면 이 파일이나 폴더를 다시 선택해야 할 수 있습니다. 디스크 여유 공간과 쓰기 권한을 확인한 다음 다시 선택하여 접근 권한을 저장하세요.",
     "chooser": {

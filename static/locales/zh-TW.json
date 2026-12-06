@@ -1315,6 +1315,8 @@
   },
   "workspace": {
     "fileOwnedByAnotherEditor": "此操作涉及的某個檔案已在另一個視窗中開啟。請先在該視窗關閉檔案，再試一次。",
+    "sessionRecoveryTitle": "無法讀取已儲存的工作階段",
+    "sessionRecoveryMessage": "上次工作階段中的部分檔案或資料夾可能不會顯示。儲存新工作階段時，Mark 會保留原始工作階段資料的備份。",
     "bookmarkPersistenceFailedTitle": "無法儲存檔案存取權限",
     "bookmarkPersistenceFailedMessage": "您可以繼續工作。重新啟動 Mark 後，可能需要再次選取此檔案或資料夾。請檢查可用磁碟空間和寫入權限，然後重新選取以儲存存取權限。",
     "chooser": {

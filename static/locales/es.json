@@ -1316,6 +1316,8 @@
   },
   "workspace": {
     "fileOwnedByAnotherEditor": "Un archivo afectado por esta acción está abierto en otra ventana. Ciérralo allí e inténtalo de nuevo.",
+    "sessionRecoveryTitle": "No se pudo leer la sesión guardada",
+    "sessionRecoveryMessage": "Es posible que falten algunos archivos o carpetas de la última sesión. Al guardar una sesión nueva, Mark conserva una copia de seguridad de los datos originales.",
     "bookmarkPersistenceFailedTitle": "No se guardó el permiso de acceso",
     "bookmarkPersistenceFailedMessage": "Puede seguir trabajando. Después de reiniciar Mark, puede que deba seleccionar este archivo o carpeta de nuevo. Compruebe el espacio disponible y los permisos de escritura, y vuelva a seleccionarlo para guardar el acceso.",
     "chooser": {

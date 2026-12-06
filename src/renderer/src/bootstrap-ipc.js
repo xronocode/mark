@@ -507,6 +507,19 @@ const setupIpcListenersImpl = async () => {
   // Recover failures queued before any renderer listener existed. The original
   // pending-open invoke remains first and retains its startup timing contract.
   await drainBookmarkWarning?.()
+  if (label === 'main') {
+    void invoke('mt_prefs_get', { key: 'editorSessionRecoveryPending' }).then(pending => {
+      if (pending !== true) return
+      notice.notify({
+        severity: 'warning',
+        source: 'file',
+        sticky: true,
+        dedupKey: 'editor-session-recovery',
+        title: t('workspace.sessionRecoveryTitle'),
+        message: t('workspace.sessionRecoveryMessage')
+      })
+    }).catch(() => console.warn('[boot][session][BLOCK_RECOVERY_NOTICE_FAILED]'))
+  }
   void syncNewWindowLabel()
   setTimeout(() => editorStore.END_BOOT_PHASE(), 0)
 }

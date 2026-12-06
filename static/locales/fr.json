@@ -1317,6 +1317,8 @@
   },
   "workspace": {
     "fileOwnedByAnotherEditor": "Un fichier concerné par cette action est ouvert dans une autre fenêtre. Fermez-le dans cette fenêtre et réessayez.",
+    "sessionRecoveryTitle": "Impossible de lire la session enregistrée",
+    "sessionRecoveryMessage": "Certains fichiers ou dossiers de la dernière session peuvent manquer. Lors de l’enregistrement d’une nouvelle session, Mark conserve une copie de sauvegarde des données d’origine.",
     "bookmarkPersistenceFailedTitle": "L’autorisation d’accès n’a pas été enregistrée",
     "bookmarkPersistenceFailedMessage": "Vous pouvez continuer à travailler. Après avoir redémarré Mark, vous devrez peut-être sélectionner à nouveau ce fichier ou dossier. Vérifiez l’espace disque et les droits d’écriture, puis sélectionnez-le à nouveau pour enregistrer l’accès.",
     "chooser": {

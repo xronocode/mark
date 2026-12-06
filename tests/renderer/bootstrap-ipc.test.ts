@@ -212,6 +212,43 @@ describe('bootstrap-ipc / setupIpcListeners', () => {
     invoke.mockReset()
   })
 
+  it('shows the unreadable-session notice to the primary editor without asking Settings or secondary editors', async () => {
+    const { getCurrentWindow } = await import('@tauri-apps/api/window')
+    const original = getCurrentWindow()
+    const { invoke } = await import('@tauri-apps/api/core')
+    invoke.mockImplementation(async (command: string, args?: { key?: string }) =>
+      command === 'mt_prefs_get' && args?.key === 'editorSessionRecoveryPending' ? true : [])
+    try {
+      for (const label of ['main', 'settings', 'editor-secondary']) {
+        getCurrentWindow.mockReturnValue({ ...original, label })
+        invoke.mockClear()
+        const { setupIpcListeners } = await freshBootstrap()
+        const notification = (await import('@/services/notification')).default
+        const notify = vi.spyOn(notification, 'notify').mockImplementation(() => {})
+        try {
+          await setupIpcListeners()
+          await Promise.resolve()
+          if (label === 'main') {
+            expect(notify).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+              dedupKey: 'editor-session-recovery',
+              sticky: true,
+              title: 'workspace.sessionRecoveryTitle',
+              message: 'workspace.sessionRecoveryMessage'
+            }))
+          } else {
+            expect(notify).not.toHaveBeenCalled()
+            expect(invoke).not.toHaveBeenCalledWith('mt_prefs_get', { key: 'editorSessionRecoveryPending' })
+          }
+        } finally {
+          notify.mockRestore()
+        }
+      }
+    } finally {
+      getCurrentWindow.mockReturnValue(original)
+      invoke.mockReset()
+    }
+  })
+
   it('a ready secondary editor consumes a pending bookmark warning', async () => {
     const { getCurrentWindow } = await import('@tauri-apps/api/window')
     const { invoke } = await import('@tauri-apps/api/core')

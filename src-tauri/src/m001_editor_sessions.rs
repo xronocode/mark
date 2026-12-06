@@ -18,6 +18,7 @@
 //   EditorSessions::commit - Validate an editor revision and atomically merge its record.
 //   mt_commit_editor_session - Persist a snapshot from its native calling editor.
 //   EditorSessions::freeze_boot_profile - Capture the launch generation before any autosave.
+//   EditorSessions::take_boot_recovery_notice - Deliver one startup warning to the primary editor.
 //   SessionRestoreResult - Count opened documents, folders and skipped entries.
 //   mt_editor_restore_offer - Describe the frozen offer for the primary Welcome screen.
 //   mt_restore_editor_profile - Restore saved editor identities with one final focus.
@@ -26,6 +27,7 @@
 //   EditorSessions::remove_closed_editor - Retire a separately closed editor and remove its saved record.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-MULTIWINDOW T-004: report an unreadable boot profile to the primary editor.
 //   LAST_CHANGE: C-EDITOR-MULTIWINDOW T-004, repair an unreadable envelope with its private backup in the same transaction.
 // END_CHANGE_SUMMARY
 
@@ -37,12 +39,13 @@ use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use tauri::Manager;
 use crate::m_v1_compat::{restore_saved_document, select_restored_document, focus_opened_editor, OpenedDocument};
 
 pub(crate) const SESSION_KEY: &str = "editorSessionsV1";
 const SESSION_RECOVERY_KEY: &str = "editorSessionsRecovery";
+pub(crate) const SESSION_RECOVERY_NOTICE_KEY: &str = "editorSessionRecoveryPending";
 const TABS: &str = "lastSessionTabs";
 const ACTIVE: &str = "lastSessionActive";
 const FOLDERS: &str = "lastSessionFolders";
@@ -52,7 +55,7 @@ const SESSION_VERSION: u32 = 1;
 const LEGACY_KEYS: [&str; 4] = [TABS, ACTIVE, FOLDERS, FORMATS];
 
 pub(crate) fn is_session_preference(key: &str) -> bool {
-    matches!(key, SESSION_KEY | SESSION_RECOVERY_KEY) || LEGACY_KEYS.contains(&key)
+    matches!(key, SESSION_KEY | SESSION_RECOVERY_KEY | SESSION_RECOVERY_NOTICE_KEY) || LEGACY_KEYS.contains(&key)
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -233,6 +236,7 @@ impl SessionProfile {
 pub(crate) struct EditorSessions {
     committed: Mutex<HashMap<EditorTarget, u64>>,
     boot: OnceLock<SessionProfile>,
+    boot_needs_recovery: AtomicBool,
     restore: AtomicU8,
     workspace_receipts: Mutex<HashMap<EditorTarget, WorkspaceReceipt>>,
     closed_records: Mutex<HashSet<u128>>,
@@ -289,13 +293,20 @@ impl EditorSessions {
         self.boot.get_or_init(|| {
             let mut data = prefs.get_many(LEGACY_KEYS.map(str::to_owned).into_iter()
                 .chain(std::iter::once(SESSION_KEY.into())).collect());
-            if data.get(SESSION_KEY).is_some_and(|value| value.is_null() || SessionProfile::decode(value).is_err()) {
+            let entry = data.get(SESSION_KEY).filter(|value| !value.is_null());
+            let unreadable = entry.is_some_and(|value| SessionProfile::decode(value).is_err());
+            if entry.is_none() || unreadable {
                 data.remove(SESSION_KEY);
             }
+            self.boot_needs_recovery.store(unreadable, Ordering::Release);
             let mut profile = SessionProfile::hydrate(&data, primary).expect("validated session profile");
             profile.records.sort_by(|a, b| b.focus_order.cmp(&a.focus_order));
             profile
         });
+    }
+
+    pub(crate) fn take_boot_recovery_notice(&self, label: &str) -> bool {
+        label == "main" && self.boot_needs_recovery.swap(false, Ordering::AcqRel)
     }
 
     fn restore_offer(&self) -> Vec<String> {
@@ -1146,6 +1157,26 @@ mod tests {
         assert_eq!(prefs.get(TABS), Some(json!([before])));
         sessions.commit(&prefs, &windows, &a, 2, snapshot(&after)).unwrap();
         assert_eq!(PrefsState::from_path(file).get(TABS), Some(json!([after])));
+    }
+
+    #[test]
+    fn only_the_primary_editor_can_take_one_notice_for_a_damaged_boot_envelope() {
+        let dir = tempfile::tempdir().unwrap();
+        let prefs = PrefsState::from_path(dir.path().join("prefs.json"));
+        let healthy = EditorSessions::default();
+        healthy.freeze_boot_profile(&prefs, 1);
+        assert!(!healthy.take_boot_recovery_notice("main"));
+
+        prefs.set(SESSION_KEY.into(), json!({"version":99})).unwrap();
+        let damaged = EditorSessions::default();
+        damaged.freeze_boot_profile(&prefs, 1);
+        assert!(!damaged.take_boot_recovery_notice("settings"));
+        assert!(!damaged.take_boot_recovery_notice("editor-1"));
+        assert!(damaged.take_boot_recovery_notice("main"));
+        assert!(!damaged.take_boot_recovery_notice("main"));
+        damaged.freeze_boot_profile(&prefs, 1);
+        assert!(!damaged.take_boot_recovery_notice("main"));
+        assert!(is_session_preference(SESSION_RECOVERY_NOTICE_KEY));
     }
 
     #[test]

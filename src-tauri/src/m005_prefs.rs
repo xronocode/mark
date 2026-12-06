@@ -30,6 +30,7 @@
 //   STATUS:  Phase-B3 step-1 lite shipped.
 //
 // CHANGE_SUMMARY:
+//   - C-EDITOR-MULTIWINDOW T-004: serve a private one-shot recovery notice to the ready primary editor.
 //   - 2026-12-03 C-SIDEBAR-FILES-RECENTS T-020: atomic grouped read/modify/save and path-keyed pin intent with post-commit invalidation.
 //   - 2026-04-29 B3-step-1: lite store + workspace-set + corrupt-fallback.
 //   - 2026-10-15 C-41 T-001: remove the M-025.3
@@ -791,8 +792,14 @@ pub async fn mt_prefs_get(
     key: String,
     prefs: State<'_, PrefsState>,
     windows: State<'_, crate::m001_editor_windows::EditorWindows>,
+    sessions: State<'_, crate::m001_editor_sessions::EditorSessions>,
     window: tauri::WebviewWindow,
 ) -> Result<Value, String> {
+    if key == crate::m001_editor_sessions::SESSION_RECOVERY_NOTICE_KEY {
+        return Ok(Value::Bool(
+            windows.ready_target(window.label()).is_some() && sessions.take_boot_recovery_notice(window.label()),
+        ));
+    }
     let mut map = crate::m001_editor_sessions::EditorSessions::read_preferences(
         &prefs, &windows, window.label(), vec![key.clone()],
     );

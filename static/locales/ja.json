@@ -1315,6 +1315,8 @@
   },
   "workspace": {
     "fileOwnedByAnotherEditor": "この操作の対象となるファイルが別のウインドウで開いています。そのウインドウでファイルを閉じてから、もう一度お試しください。",
+    "sessionRecoveryTitle": "保存済みのセッションを読み込めませんでした",
+    "sessionRecoveryMessage": "前回のセッションの一部のファイルやフォルダが表示されない場合があります。新しいセッションを保存するときに、Mark は元のセッションデータのバックアップを保持します。",
     "bookmarkPersistenceFailedTitle": "ファイルへのアクセス権を保存できませんでした",
     "bookmarkPersistenceFailedMessage": "現在の作業は続行できます。Mark の再起動後、このファイルまたはフォルダーを再選択する必要がある場合があります。ディスクの空き容量と書き込み権限を確認してから、再選択してアクセス権を保存してください。",
     "chooser": {
