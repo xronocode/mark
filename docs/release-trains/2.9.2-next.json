@@ -94,6 +94,33 @@
             }
           ]
         }
+      },
+      {
+        "id": "OPS-DEPENDABOT-398",
+        "summary": "Update cross-spawn from 7.0.6 to 7.1.2.",
+        "commits": [
+          "213e9394cfc079cd19b0d5cdc60863198408ba0a"
+        ],
+        "pullRequest": "https://github.com/xronocode/mark/pull/398",
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "GitHub Actions required checks",
+              "result": "All four required checks passed on the updated PR head, including the macOS renderer E2E workflow.",
+              "date": "2026-12-06",
+              "build": "ce6edb2144bbbcad0a0a14fd77e3a1470c0d69cf",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/47703859501/job/146264947287"
+            }
+          ],
+          "manual": [],
+          "intentionallyUnverified": [
+            {
+              "section": "manual",
+              "scenario": "Exercise command launch in the packaged Mark candidate.",
+              "reason": "Installed smoke will use the combined candidate."
+            }
+          ]
+        }
       }
     ],
     "notPresent": []
@@ -121,6 +148,13 @@
         "classification": "operational",
         "itemIds": [
           "OPS-RELOAD-CHECKPOINT"
+        ]
+      },
+      {
+        "sha": "213e9394cfc079cd19b0d5cdc60863198408ba0a",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-DEPENDABOT-398"
         ]
       }
     ]
