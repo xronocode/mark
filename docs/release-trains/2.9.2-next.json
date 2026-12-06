@@ -73,7 +73,7 @@
         "id": "OPS-RELOAD-CHECKPOINT",
         "summary": "Reuse one saved document checkpoint check across external reload paths.",
         "commits": [
-          "0d2e523b20b28814e32d48ea476514420850dad2"
+          "5d413286e0990bb1c6cade678eff3368f00e7626"
         ],
         "testingProtocol": {
           "automatic": [
@@ -121,6 +121,33 @@
             }
           ]
         }
+      },
+      {
+        "id": "OPS-DEPENDABOT-386",
+        "summary": "Update clap, ignore, url, and their lockfile dependencies.",
+        "commits": [
+          "8e480c01c578de0a10c282c01686d38c4ad28c8a"
+        ],
+        "pullRequest": "https://github.com/xronocode/mark/pull/386",
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "GitHub Actions required checks",
+              "result": "All four required checks passed on the source PR. The Cargo.lock patch in the standalone commit matches the source PR.",
+              "date": "2026-12-04",
+              "build": "47d47779a9189674ee2b9ac906821457886e55d7",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/47365184121/job/145179827976"
+            }
+          ],
+          "manual": [],
+          "intentionallyUnverified": [
+            {
+              "section": "manual",
+              "scenario": "Exercise the packaged candidate with the combined dependency set.",
+              "reason": "Installed smoke will use the final candidate."
+            }
+          ]
+        }
       }
     ],
     "notPresent": []
@@ -144,7 +171,7 @@
         ]
       },
       {
-        "sha": "0d2e523b20b28814e32d48ea476514420850dad2",
+        "sha": "5d413286e0990bb1c6cade678eff3368f00e7626",
         "classification": "operational",
         "itemIds": [
           "OPS-RELOAD-CHECKPOINT"
@@ -155,6 +182,13 @@
         "classification": "operational",
         "itemIds": [
           "OPS-DEPENDABOT-398"
+        ]
+      },
+      {
+        "sha": "8e480c01c578de0a10c282c01686d38c4ad28c8a",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-DEPENDABOT-386"
         ]
       }
     ]
