@@ -1,0 +1,415 @@
+# FILE: .github/workflows/recover-release-2.9.0.yml
+# START_MODULE_CONTRACT
+#   PURPOSE: Publish the retained, digest-verified 2.9.0 archive after owner approval.
+#   SCOPE: One repository, run, artifact and annotated tag.
+#   DEPENDS: tools/release-publication.mjs and the release and release-cask environments.
+#   LINKS: M-046; V-M-046.
+#   ROLE: CONFIG
+#   MAP_MODE: SUMMARY
+# END_MODULE_CONTRACT
+# START_MODULE_MAP
+#   verify - Bind the original run, archive, tag and seal and restore the inventory.
+#   publish - Recheck immutable bytes, reconcile a draft and publish after approval.
+#   publish-cask - Verify the published updater and bump the cask from the signed DMG.
+# END_MODULE_MAP
+
+name: recover Mark 2.9.0 publication
+on: workflow_dispatch
+
+concurrency:
+  group: release-refs/tags/v2.9.0
+  cancel-in-progress: false
+
+permissions: {}
+
+env:
+  TAG: v2.9.0
+  ORIGINAL_RUN: '46658099564'
+  ARTIFACT_ID: '15496101769'
+  ARCHIVE_SHA: 0c4129c7e63de03bb762e3102590be68ee76ca7fda880f445bcc0a2d8d576aae
+  TAG_OBJECT: 1288f886bb521a7bc3ee7c21039422058793368f
+  RELEASE_SEAL: eaff6f1736d3cdbfca2d56389e7c05c61b5d4312
+
+jobs:
+  verify:
+    if: github.repository == 'xronocode/mark' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      seal_digest: ${{ steps.verify.outputs.seal_digest }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: bind and verify original publication bytes
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ORIGINAL_RUN" |
+            jq -e --arg tag "$TAG" --arg sha "$RELEASE_SEAL" '
+              .head_branch == $tag and .head_sha == $sha and
+              .event == "push" and .conclusion == "failure" and
+              .path == ".github/workflows/release.yml"
+            ' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" |
+            jq -e --arg oid "$TAG_OBJECT" '.object.type == "tag" and .object.sha == $oid' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/git/tags/$TAG_OBJECT" |
+            jq -e --arg tag "$TAG" --arg sha "$RELEASE_SEAL" '
+              .tag == $tag and .object.type == "commit" and .object.sha == $sha
+            ' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" |
+            jq -e --arg run "$ORIGINAL_RUN" --arg sha "$RELEASE_SEAL" --arg digest "sha256:$ARCHIVE_SHA" '
+              (.workflow_run.id | tostring) == $run and .workflow_run.head_sha == $sha and
+              .name == "release-publication-v2.9.0" and .digest == $digest and .expired == false
+            ' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > /tmp/publication.zip
+          printf '%s  %s\n' "$ARCHIVE_SHA" /tmp/publication.zip | sha256sum -c -
+          unzip -q /tmp/publication.zip -d /tmp/publication
+          node tools/release-publication.mjs /tmp/publication
+          cd /tmp/publication
+          sha256sum -c publication.sha256
+          echo "seal_digest=$(sha256sum publication.sha256 | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: upload verified recovery bundle
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: verified-publication-v2.9.0
+          path: /tmp/publication
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: publish recovered GitHub release
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - name: download verified recovery bundle
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: verified-publication-v2.9.0
+          path: /tmp/publication
+      - name: rebind the release and original archive digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SEAL_DIGEST: ${{ needs.verify.outputs.seal_digest }}
+        run: |
+          set -euo pipefail
+          cd /tmp/publication
+          printf '%s  publication.sha256\n' "$SEAL_DIGEST" | sha256sum -c -
+          sha256sum -c publication.sha256
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" |
+            jq -e --arg oid "$TAG_OBJECT" '.object.type == "tag" and .object.sha == $oid' >/dev/null
+          LATEST=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          [[ "$LATEST" == v2.8.2 || "$LATEST" == "$TAG" ]]
+      - name: reconcile and verify draft or exact public release
+        id: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ASSETS=/tmp/publication/release-assets
+          BODY=/tmp/publication/release-body.md
+          ALREADY_PUBLISHED=false
+          RELEASE_JSON=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json databaseId,isDraft 2>/dev/null || true)
+          if [ -n "$RELEASE_JSON" ]; then
+            RELEASE_ID=$(jq -r .databaseId <<<"$RELEASE_JSON")
+            DRAFT=$(jq -r .isDraft <<<"$RELEASE_JSON")
+            if [ "$DRAFT" = true ]; then
+              gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$BODY"
+            else
+              ALREADY_PUBLISHED=true
+            fi
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "Mark $TAG" --notes-file "$BODY"
+            RELEASE_ID=
+            for ATTEMPT in 1 2 3 4 5; do
+              RELEASE_ID=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json databaseId --jq .databaseId 2>/dev/null || true)
+              [ -n "$RELEASE_ID" ] && break
+              [ "$ATTEMPT" = 5 ] && { echo "::error::release draft was not readable after creation"; exit 1; }
+              sleep $((ATTEMPT * 2))
+            done
+          fi
+          [[ "$RELEASE_ID" =~ ^[0-9]+$ ]]
+          if [ "$ALREADY_PUBLISHED" = false ]; then
+            for FILE in "$ASSETS"/*; do
+              NAME=$(basename "$FILE")
+              # integration f-006: fail closed at the emission point — an
+              # empty asset never reaches the draft (the publication digest
+              # pins the bytes upstream; this guards the emission itself).
+              if [ ! -s "$FILE" ]; then
+                echo "::error::[ReleasePublish][publish][BLOCK_RELEASE_EMPTY_ASSET] $NAME is empty"
+                exit 1
+              fi
+              ASSET_ID=$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?per_page=100" --paginate --jq ".[] | select(.name == \"$NAME\") | .id")
+              if [ -n "$ASSET_ID" ]; then
+                gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$ASSET_ID" > "/tmp/server-$NAME"
+                cmp "$FILE" "/tmp/server-$NAME" || { echo "::error::existing draft asset differs: $NAME"; exit 1; }
+              else
+                gh release upload "$TAG" "$FILE" --repo "$GITHUB_REPOSITORY"
+              fi
+            done
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" > /tmp/release-readback.json
+          jq -je '.body' /tmp/release-readback.json > /tmp/server-body.md
+          cmp "$BODY" /tmp/server-body.md
+          find "$ASSETS" -maxdepth 1 -type f -exec basename {} \; | sort > /tmp/expected-assets.txt
+          jq -er '.assets[].name' /tmp/release-readback.json | sort > /tmp/server-assets.txt
+          diff -u /tmp/expected-assets.txt /tmp/server-assets.txt
+          mkdir /tmp/release-readback
+          while read -r NAME; do
+            # Same draft caveat: fetch each asset by its id from the
+            # readback instead of gh release download's tag lookup.
+            ASSET_URL=$(jq -r --arg name "$NAME" '.assets[] | select(.name == $name) | .url' /tmp/release-readback.json)
+            [ -n "$ASSET_URL" ] || { echo "::error::asset missing from readback: $NAME"; exit 1; }
+            gh api -H 'Accept: application/octet-stream' "$ASSET_URL" > "/tmp/release-readback/$NAME"
+          done < /tmp/expected-assets.txt
+          # integration f-006: the relocated manifest (beside the body).
+          (cd /tmp/release-readback && sha256sum -c "${ASSETS}.sha256")
+          cmp "$ASSETS/latest.json" /tmp/release-readback/latest.json
+          echo "already_published=$ALREADY_PUBLISHED" >> "$GITHUB_OUTPUT"
+
+      - name: publish verified draft as final mutation
+        if: steps.draft.outputs.already_published != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: "false"
+        run: |
+          set -euo pipefail
+          if [ "$PRERELEASE" = true ]; then
+            # C-RELEASE-CANARY-PRERELEASE: a prerelease is exposed as a
+            # GitHub prerelease and must never become releases/latest —
+            # the in-app updater feed stays on the previous stable tag.
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=true
+            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName \
+              | jq -e --arg tag "$TAG" 'select(.isDraft == false and .isPrerelease == true and .tagName == $tag)' >/dev/null
+            for ATTEMPT in 1 2 3 4 5; do
+              LATEST=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+              [ "$LATEST" != "$TAG" ] && break
+              [ "$ATTEMPT" = 5 ] && { echo "::error::prerelease must not advance releases/latest"; exit 1; }
+              sleep $((ATTEMPT * 3))
+            done
+            echo "[ReleasePublish][publish][BLOCK_RELEASE_PRERELEASE_NOT_LATEST] tag=$TAG"
+            exit 0
+          fi
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=false
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName \
+            | jq -e --arg tag "$TAG" 'select(.isDraft == false and .isPrerelease == false and .tagName == $tag)' >/dev/null
+          # The in-app updater reads releases/latest: a release is live only
+          # once that feed advances to this tag.
+          for ATTEMPT in 1 2 3 4 5; do
+            LATEST=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+            [ "$LATEST" = "$TAG" ] && break
+            [ "$ATTEMPT" = 5 ] && { echo "::error::latest release feed did not advance to $TAG"; exit 1; }
+            sleep $((ATTEMPT * 3))
+          done
+          echo "[ReleasePublish][publish][BLOCK_RELEASE_LATEST_ADVANCED] tag=$TAG"
+
+      - name: verify update channel on republish
+        # Guard-audit integration f-007: a republish of an
+        # already-published release skips the final mutation above, so the
+        # in-app updater feed (releases/latest) must be asserted
+        # explicitly — the per-tag concurrency stays, no mutation happens,
+        # and an older tag still holding the channel fails the run loudly
+        # instead of passing.
+        if: steps.draft.outputs.already_published == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: "false"
+        run: |
+          set -euo pipefail
+          if [ "$PRERELEASE" = true ]; then
+            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName \
+              | jq -e --arg tag "$TAG" 'select(.isDraft == false and .isPrerelease == true and .tagName == $tag)' >/dev/null
+            for ATTEMPT in 1 2 3 4 5; do
+              LATEST=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+              [ "$LATEST" != "$TAG" ] && break
+              [ "$ATTEMPT" = 5 ] && { echo "::error::prerelease must not advance releases/latest"; exit 1; }
+              sleep $((ATTEMPT * 3))
+            done
+            echo "[ReleasePublish][republish][BLOCK_RELEASE_PRERELEASE_NOT_LATEST] tag=$TAG"
+            exit 0
+          fi
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName \
+            | jq -e --arg tag "$TAG" 'select(.isDraft == false and .isPrerelease == false and .tagName == $tag)' >/dev/null
+          # The in-app updater reads releases/latest: an already-live
+          # republish is honest only while the feed points at this tag.
+          for ATTEMPT in 1 2 3 4 5; do
+            LATEST=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+            [ "$LATEST" = "$TAG" ] && break
+            [ "$ATTEMPT" = 5 ] && { echo "::error::latest release feed does not point at $TAG"; exit 1; }
+            sleep $((ATTEMPT * 3))
+          done
+          echo "[ReleasePublish][republish][BLOCK_RELEASE_LATEST_ADVANCED] tag=$TAG"
+
+  publish-cask:
+    name: cross-repo cask PR
+    needs: [verify, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release-cask
+    permissions:
+      contents: read
+    steps:
+      - name: download verified recovery bundle
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: verified-publication-v2.9.0
+          path: /tmp/publication
+      - name: verify updater and immutable cask inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SEAL_DIGEST: ${{ needs.verify.outputs.seal_digest }}
+        run: |
+          set -euo pipefail
+          cd /tmp/publication
+          printf '%s  publication.sha256\n' "$SEAL_DIGEST" | sha256sum -c -
+          sha256sum -c publication.sha256
+          gh release download --repo "$GITHUB_REPOSITORY" -p latest.json --output /tmp/public-updater.json
+          cmp release-assets/latest.json /tmp/public-updater.json
+      - name: gate on App secrets
+        env:
+          CASK_BOT_APP_ID: ${{ secrets.CASK_BOT_APP_ID }}
+          CASK_BOT_PRIVATE_KEY: ${{ secrets.CASK_BOT_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$CASK_BOT_APP_ID"
+          test -n "$CASK_BOT_PRIVATE_KEY"
+
+      - name: mint app installation token
+        id: app_token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          # Symbolic GitHub secret lookups only; credential bytes are stored in the release-cask Environment, never in source.
+          app-id: ${{ secrets.CASK_BOT_APP_ID }}
+          private-key: ${{ secrets.CASK_BOT_PRIVATE_KEY }}
+          owner: xronocode
+          repositories: homebrew-mark
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: open cask bump PR
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+        run: |
+          set -euo pipefail
+          VER="${TAG#v}"
+
+          # C-RELEASE-CASK-SIGNED-DIGEST: address the sidecar by its explicit
+          # artifact path — no find/head selection over the staged tree
+          # remains, so the unsigned staged copy can never be picked.
+          CASK_SIDECAR="/tmp/publication/release-assets/Mark_${VER}_aarch64.dmg.sha256"
+          SIGNED_DMG="/tmp/publication/release-assets/Mark_${VER}_aarch64.dmg"
+          if [ ! -f "$CASK_SIDECAR" ] || [ ! -f "$SIGNED_DMG" ]; then
+            echo "::error::signed DMG or its .sha256 sidecar missing for $TAG"
+            exit 1
+          fi
+          # Pull the .sha256 sidecar value (NOT recompute) per B2CR-3.
+          SHA256=$(awk '{print $1}' < "$CASK_SIDECAR")
+          # Coherence check only: the recomputed hash is never substituted
+          # into the cask — a sidecar that disagrees with the signed DMG
+          # beside it fails the run before any cask mutation.
+          COMPUTED=$(sha256sum "$SIGNED_DMG" | awk '{print $1}')
+          if [ "$SHA256" != "$COMPUTED" ]; then
+            echo "::error::[ReleaseCask][publish-cask][BLOCK_RELEASE_CASK_DIGEST_MISMATCH] sidecar $SHA256 != computed $COMPUTED for $TAG"
+            exit 1
+          fi
+
+          # Configure git to use the GH App token via gh's credential
+          # helper. Without this, `git push` falls through to the default
+          # askpass and fails: "could not read Username for github.com".
+          gh auth setup-git
+
+          # Clone tap, bump, push, open PR.
+          gh repo clone xronocode/homebrew-mark /tmp/tap -- --depth 1
+          cd /tmp/tap
+
+          git config user.name 'xronocode-release-bot[bot]'
+          git config user.email 'xronocode-release-bot[bot]@users.noreply.github.com'
+
+          # Select cask file: alpha tags → mark@alpha.rb, stable → mark.rb
+          if echo "$VER" | grep -q 'alpha'; then
+            CASK="Casks/mark@alpha.rb"
+            CASK_NAME="mark@alpha"
+          else
+            CASK="Casks/mark.rb"
+            CASK_NAME="mark"
+          fi
+
+          BRANCH="bump/${CASK_NAME}-${VER}"
+          TITLE="Bump ${CASK_NAME} to ${VER}"
+          EXPECTED_CASK_PR_AUTHOR='app/xronocode-cask-bot'
+          EXISTING=$(gh pr list --repo xronocode/homebrew-mark --state all --head "xronocode:$BRANCH" --json number,title,headRefName,baseRefName,state,isDraft,author --limit 2)
+          COUNT=$(jq 'length' <<<"$EXISTING")
+          if [ "$COUNT" = 1 ]; then
+            jq -e --arg title "$TITLE" --arg branch "$BRANCH" --arg author "$EXPECTED_CASK_PR_AUTHOR" \
+              '.[0] | select(.title == $title and .headRefName == $branch and .baseRefName == "main" and .isDraft == false and .author.login == $author)' \
+              <<<"$EXISTING" >/dev/null
+            PR_NUMBER=$(jq -r '.[0].number' <<<"$EXISTING")
+            PR_STATE=$(jq -r '.[0].state' <<<"$EXISTING")
+            if [ "$PR_STATE" = MERGED ]; then
+              gh api "repos/xronocode/homebrew-mark/contents/$CASK?ref=main" \
+                -H 'Accept: application/vnd.github.raw+json' > /tmp/cask-main.rb
+              grep -Fxq "  version \"$VER\"" /tmp/cask-main.rb
+              grep -Fxq "  sha256 \"$SHA256\"" /tmp/cask-main.rb
+              echo "exact cask PR already merged for $TAG"
+              exit 0
+            fi
+            [ "$PR_STATE" = OPEN ]
+            echo "exact cask PR already open for $TAG"
+          elif [ "$COUNT" = 0 ]; then
+            # cicd f-009: a previous run may have pushed the bump branch and
+            # died before `gh pr create`. COUNT = 0 means no PR in ANY state
+            # carries this head (`--state all` already proved it), so the
+            # branch is an orphan of this same bot flow — delete it and fall
+            # through to the fresh create below, so the documented idempotent
+            # rerun (`gh run rerun --failed`) completes the handoff
+            # end-to-end instead of stalling here forever.
+            if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
+              git push origin --delete "$BRANCH"
+            fi
+            git checkout -b "$BRANCH"
+
+            sed -i'' -e "s|version \".*\"|version \"$VER\"|" "$CASK"
+            sed -i'' -e "s|sha256 \"[a-f0-9]*\"|sha256 \"$SHA256\"|" "$CASK"
+
+            # The Tauri release contract publishes Mark_<version>_aarch64.dmg.
+            EXPECTED_DMG_TEMPLATE='Mark_#{version}_aarch64.dmg'
+            if ! grep -Fq "$EXPECTED_DMG_TEMPLATE" "$CASK"; then
+              echo "::error::$CASK URL must reference $EXPECTED_DMG_TEMPLATE"
+              exit 1
+            fi
+
+            git add "$CASK"
+            git commit -m "$TITLE"
+            git push origin "$BRANCH"
+
+            PR_URL=$(gh pr create \
+              --repo xronocode/homebrew-mark \
+              --title "$TITLE" \
+              --body "Generated by the verified 2.9.0 recovery workflow for tag ${TAG}.
+
+            - DMG sha256 sourced verbatim from Mark_${VER}_aarch64.dmg.sha256 sidecar.
+            - SLSA-3 attestation + Cosign bundle published with the release.
+            - Smoke launch + warnings allowlist passed in CI.
+
+            The repository-owned cask/validate check must pass before automatic merge." \
+              --base main \
+              --head "$BRANCH")
+            PR_NUMBER=$(gh pr view "$PR_URL" --repo xronocode/homebrew-mark --json number --jq .number)
+          else
+            echo "::error::ambiguous cask PR identity for $TAG"
+            exit 1
+          fi
+
+          PR=$(gh pr view "$PR_NUMBER" --repo xronocode/homebrew-mark --json number,title,headRefName,baseRefName,state,isDraft,author)
+          jq -e --arg title "$TITLE" --arg branch "$BRANCH" --arg author "$EXPECTED_CASK_PR_AUTHOR" \
+            'select(.title == $title and .headRefName == $branch and .baseRefName == "main" and .state == "OPEN" and .isDraft == false and .author.login == $author)' \
+            <<<"$PR" >/dev/null
+          gh pr merge "$PR_NUMBER" --repo xronocode/homebrew-mark --auto --squash --delete-branch

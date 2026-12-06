@@ -6,6 +6,17 @@ cosign and updater block below it stays unchanged. After publication, prepend
 the section to the live release as described in the
 [release procedure](release-process.md#5-release-notes).
 
+## v2.9.1
+
+```markdown
+## What's new
+
+- What's New titles align with their icons, and item descriptions use less vertical space.
+- Backspace, Delete and Cut keep the caret in place when a selection spans several blocks.
+- Mark does less rendering work when you switch to a long document, including one with callouts.
+- The outline highlights the heading you selected after scrolling to it.
+```
+
 ## v2.9.0
 
 ```markdown
@@ -66,6 +77,8 @@ the section to the live release as described in the
 - Pasting a plain-text table from a terminal converts it into a Markdown pipe
   table.
 - Autosave is on by default: every change reaches disk without Cmd+S.
+- Autosaving Markdown files in iCloud Drive no longer opens a reload dialog
+  for Mark’s own save. External changes can still trigger the usual prompt.
 - Files move between sidebar folders by drag-and-drop or cut and paste, and a
   multi-folder search delivers every folder's results before it reports
   complete.
@@ -129,17 +142,14 @@ the section to the live release as described in the
 
 ## Release status
 
-Rides the 2.9.x-next release train (71 user-facing and 43 operational items
-admitted). The train is Collecting; the release is not scheduled yet, and this
-draft is pending owner review. Publication is separately authorized.
+Rides the 2.9.x-next release train. The train is Preparing 2.9.0 and
+publication is separately authorized.
 
 ## References
 
-- Change bundle ids: the CHANGELOG 2.9.0 entry's References section lists all
-  71 user-facing ids per category; the 43 operational ids live in the train's
-  machine-readable manifest.
-- Acceptance registry: per-item owner acceptance records are kept with the
-  train ledger.
+- The 2.9.0 changelog and the train's machine-readable manifest record the
+  admitted changes.
+- The acceptance registry records owner verdicts on the dispatch build.
 ```
 
 ## v2.8.2

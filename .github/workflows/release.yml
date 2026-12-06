@@ -1,5 +1,5 @@
 # FILE: .github/workflows/release.yml
-# VERSION: 3.13.0
+# VERSION: 3.14.0
 # START_MODULE_CONTRACT
 #   PURPOSE: Admit only an approved annotated release tag, build and sign its exact Ready seal, then stage one digest-verified draft release and expose it only after the owner approves the synchronous release environment gate.
 #   SCOPE: Named-test manual unsigned QA handoffs plus tag-only readiness, signing, notarization, artifact verification, owner-gated draft-first publication, and downstream Homebrew handoff.
@@ -20,6 +20,8 @@
 # END_MODULE_MAP
 #
 # START_CHANGE_SUMMARY
+#   - 2026-12-03: restore historical acceptance sources before renderer tests in manual QA.
+#   - 2026-12-02 v3.14.0 C-RELEASE-PUBLICATION-RECOVERY: transport the sealed asset inventory beside the body and assets.
 #   - 2026-11-26 v3.13.0 GUARD-WARN-WAVE: cicd f-005 points every setup-node step at the repo-level .nvmrc (one exact runtime for checks and packaging instead of per-job '22' restatements). cicd f-009 makes the cask handoff recoverable — a bump branch pushed by a killed run carries no PR in any state (--state all proved it), so the rerun deletes the orphan branch and completes the fresh create instead of hard-failing on "cask branch exists without the exact PR"; the fresh and already-open paths are untouched (tests/tools/cask-branch-recovery.test.mjs executes the step against a synthetic tap). integration f-006 keeps the draft asset set exact — the digest manifest is written beside the body instead of inside the asset dir it used to leak from, every inventory asset must be non-empty at the assemble gate, and the publish upload loop refuses an empty asset before any draft mutation (tests/tools/draft-asset-inventory.test.mjs executes the inventory shell). The prerelease lane text is byte-identical.
 #   - 2026-11-25 v3.12.0 CICD-GUARD-FIXES: F-003 renames the tag-lane admission check to release/readiness-tag — the authorize-tag job and the release-governance.yml readiness job both reported release/readiness, so a branch-build run and a tag run shared one required-context name and context resolution was ambiguous; the branch lane and the strict payload admission keep release/readiness unchanged. F-008 injects the tag version into the prerelease build override — a prerelease DMG is named from the tag while the strict metadata preflight that pins tag=metadata on the stable lane is skipped, so the beta bundle kept the repo base version; the override now carries the tag version and tag↔version parity holds for prereleases too. The stable lane's text is byte-identical.
 #   - 2026-11-22 v3.11.0 C-RELEASE-SIGN-STAGED-SET: fix two execution defects in the staged handoff — the macOS sign job converts the re-packaged DMG into its work dir and replaces the staged copy (hdiutil convert refuses an existing output and the verify step's copy had already occupied the destination), the Windows smoke screenshot moves outside the staged dir (RUNNER_TEMP\smoke), the Windows stage step receipts every staged file, and both Windows uploads name their files so an unreceipted or unexpected file can neither reach the sign job nor ride the signed set; tests/tools/sign-staged-handoff.test.mjs executes the extracted handoff shells against synthetic staged sets and was red on the pre-fix text.
@@ -327,6 +329,8 @@ jobs:
         run: npm run release:governance
       - name: verify IPC types
         run: npm run typecheck:ipc
+      - name: restore acceptance source commits
+        run: node tools/restore-acceptance-sources.mjs
       - name: run renderer tests
         run: npm test
       - name: build renderer
@@ -1507,6 +1511,7 @@ jobs:
           path: |
             /tmp/release-assets
             /tmp/release-body.md
+            /tmp/release-assets.sha256
             /tmp/publication.sha256
           if-no-files-found: error
           retention-days: 30

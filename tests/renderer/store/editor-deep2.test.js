@@ -1020,9 +1020,16 @@ describe('store/editor — deep coverage (wave 2)', () => {
       handler({ kind: 'remove', paths: ['/tmp/events/file.md'] })
       expect(applySpy).toHaveBeenCalledWith('unlink', { pathname: '/tmp/events/file.md' })
 
-      // create/other kinds → no dispatch.
+      // FIX-024 round 4: create routes through 'change' too — a restored
+      // file must reach the echo classification so the stale removal
+      // banner clears instead of staying forever.
       applySpy.mockClear()
       handler({ kind: 'create', paths: ['/tmp/events/file.md'] })
+      expect(applySpy).toHaveBeenCalledWith('change', { pathname: '/tmp/events/file.md' })
+
+      // Truly unknown kinds still dispatch nothing.
+      applySpy.mockClear()
+      handler({ kind: 'access', paths: ['/tmp/events/file.md'] })
       expect(applySpy).not.toHaveBeenCalled()
 
       // Defensive: missing event object.

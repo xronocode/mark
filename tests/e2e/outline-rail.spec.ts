@@ -4,7 +4,8 @@
  * Gates the full round trip with the real renderer: the rail appears for
  * a long document (≥3 h1–h3 headings) on a wide editor area, the current
  * item follows the scrollspy, a click smooth-jumps through the shared
- * scroll-to-header path, the rail hides below 1000px of editor width /
+ * scroll-to-header path and makes the clicked item current, the rail
+ * hides below 1000px of editor width /
  * in source, split and diff modes / when toggled off through the
  * View › Outline renderer command (persisting the preference), and the
  * sidebar TOC panel is retired.
@@ -44,6 +45,33 @@ const SHORT_DOC = [
   '### Only Subsection',
   '',
   '#### Deep h4 content that never reaches the rail.',
+  ''
+].join('\n')
+
+// The jump-alignment document (2026-11-24 fix): a short subsection right
+// before the target — the shape that made the pre-fix jump highlight an
+// EARLIER section — and a long tail, so the jump is not clamped at the
+// document end (where the edge pin answers instead of the geometry).
+const JUMP_DOC = [
+  '# Jump Root',
+  '',
+  ...Array.from({ length: 40 }, (_, i) => [`Root filler paragraph ${i + 1} to push the sections apart.`, '']).flat(),
+  '',
+  '## Parent section',
+  '',
+  'Short body under the parent.',
+  '',
+  '### Short subsection',
+  '',
+  'Short body under the subsection.',
+  '',
+  '## Target section',
+  '',
+  ...Array.from({ length: 40 }, (_, i) => [`Target filler paragraph ${i + 1} keeping the target off the document end.`, '']).flat(),
+  '',
+  '## Tail section',
+  '',
+  'Tail body.',
   ''
 ].join('\n')
 
@@ -103,6 +131,38 @@ test.describe('outline rail (C-40 T-003)', () => {
     expect(box).not.toBeNull()
     expect(box!.y).toBeGreaterThanOrEqual(0)
     expect(box!.y).toBeLessThan(vp!.height)
+  })
+
+  // 2026-11-24 fix: the jump used to land a clicked heading 320 px down the
+  // viewport — below the scrollspy's 80 px activation band — so the rail
+  // kept an EARLIER section current after the click.
+  test('a click makes the clicked item current: the jump lands inside the scrollspy band', async ({ page }) => {
+    await bootEditor(page)
+    await openFileTab(page, '/tmp/outline-rail-jump.md', JUMP_DOC)
+    await expect(rail(page)).toBeVisible({ timeout: 10_000 })
+
+    const items = page.locator('.outline-rail-item')
+    await expect(items).toHaveCount(5)
+    await expect(items.filter({ hasText: 'Target section' })).toHaveText('Target section')
+
+    await items.filter({ hasText: 'Target section' }).click()
+
+    // Animated scroll (300ms) + the scrollspy debounce (200ms).
+    const current = page.locator('.outline-rail-item--current')
+    await expect(current).toHaveText('Target section', { timeout: 8_000 })
+    await expect(current).toHaveCount(1)
+
+    // Geometric pin: the jumped heading sits at/after the scroll
+    // container's top edge and above its 80 px activation line.
+    const landedOffset = await page.evaluate(() => {
+      const c = document.querySelector('.editor-component') as HTMLElement
+      const target = Array.from(c.querySelectorAll('[data-head]')).find(
+        (h) => h.textContent!.includes('Target section')
+      ) as HTMLElement
+      return target.getBoundingClientRect().top - c.getBoundingClientRect().top
+    })
+    expect(landedOffset).toBeGreaterThanOrEqual(0)
+    expect(landedOffset).toBeLessThanOrEqual(80)
   })
 
   test('the current item follows the section in view while scrolling', async ({ page }) => {

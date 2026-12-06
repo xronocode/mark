@@ -1,12 +1,12 @@
 {
   "schemaVersion": "1.0.0",
   "releaseVersion": "2.9.0",
-  "payloadSha": "2a66b89ea432f5bee07c92869a03c810234573a1",
+  "payloadSha": "fd496e665474778ac0e37d723e5964ffdeadb79b",
   "captureCommand": "README_SHOTS=1 npx playwright test tests/e2e/readme-shots.spec.ts --project=chromium",
   "captureState": "fresh-reviewed",
   "review": {
-    "reviewer": "agent-zcode (owner-requested release preparation)",
-    "reviewedAt": "2026-11-22",
+    "reviewer": "release preparation operator",
+    "reviewedAt": "2026-12-01",
     "scenarios": [
       "01-agents and 08-dark: the plan document with its Steps table, launch checklist and open questions; the sidebar lists Recent, Pinned, Opened files and the atlas folder tree; the title bar shows the outline icon, the Aa quick-settings button and the theme toggle, readable in light and dark.",
       "03-diagrams: the release flowchart and the hours-by-activity donut render with readable labels and theme colours; no error placeholder.",
@@ -15,9 +15,9 @@
       "Method: each recaptured image keeps the 2880x1800 size and differs from the 2.8.2 set in 2.6 to 3.4 percent of pixels; the decisive regions were read from enlarged crops with a vision model.",
       "cover.png, cover-dark.png, 04-copy.png and 06-split.png are byte-identical to the reviewed 2.8.2 set: composed brand illustrations from C-42 with no capture spec, still showing the earlier window chrome without the quick-settings button and the mode chips."
     ],
-    "recapture": "2026-11-28: README_SHOTS capture re-run at the frozen payload c86afea6 — 4 of 5 images byte-identical; 07-home differs only in the relative time labels of the fixture recents (\"3 min ago\" vs \"today 12:45\"); the reviewed bytes stand."
+    "recapture": "2026-12-01: README_SHOTS capture at fd496e66 passed all five scenarios. Four regenerated images matched the checked-in bytes. In 07-home, the sole difference was a 46 x 19 pixel recent-file time label (today 17:42 versus today 10:33), inspected at 2x scale. The checked-in reviewed screenshot bytes are retained."
   },
-  "freezeRequirement": "Satisfied from the final payload before the Ready seal.",
+  "freezeRequirement": "Recaptured and reviewed on the frozen product payload.",
   "images": [
     {
       "path": "docs/assets/readme/cover.png",

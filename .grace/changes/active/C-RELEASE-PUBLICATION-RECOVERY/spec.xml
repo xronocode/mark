@@ -1,0 +1,30 @@
+<GraceChangeSpec graceVersion="4.0" status="approved">
+  <C-RELEASE-PUBLICATION-RECOVERY>
+    <Summary>Recover the first public Mark 2.9.0 release from its original signed Actions artifact and fix the publication handoff.</Summary>
+    <Problem>The tagged run 46658099564 created and sealed release-assets.sha256 but excluded it from the uploaded publication archive. The publish job stopped before creating a draft. The missing inventory is reproducible byte for byte against the existing seal.</Problem>
+    <Goals>
+      <Goal>Publish the signed payload for the existing annotated v2.9.0 tag at eaff6f1736d3cdbfca2d56389e7c05c61b5d4312 through an auditable owner-gated recovery run.</Goal>
+      <Goal>Ensure future publication archives transport every file referenced by publication.sha256.</Goal>
+    </Goals>
+    <Constraints>
+      <Constraint>Bind recovery to repository xronocode/mark, original run 46658099564, artifact 15496101769, tag object 1288f886bb521a7bc3ee7c21039422058793368f, and the original release seal. Require original digest verification before any publication mutation.</Constraint>
+      <Constraint>Restore only the omitted inventory from archived bytes. Reuse draft-first, exact-asset and updater-read-back checks. Require the release Environment owner approval for recovery.</Constraint>
+      <Constraint>Use the published macOS DMG digest for Homebrew through the reviewed cask handoff and record the stopped and recovered attempts append-only.</Constraint>
+    </Constraints>
+    <NonGoals>
+      <NonGoal>Retagging, rebuilding, changing the public version, changing signed files or reviewed notes, and introducing a general-purpose publisher for arbitrary runs.</NonGoal>
+    </NonGoals>
+    <AcceptanceCriteria>
+      <Criterion>The reconstructed inventory and every archived asset verify against the recorded publication seal. Wrong identity, byte drift, missing or extra assets, and missing approval stop before any remote release mutation.</Criterion>
+      <Criterion>The normal publication artifact includes the inventory beside the body. A regression test checks the actual upload boundary and the recovery path rejects tampered fixtures.</Criterion>
+      <Criterion>The approved recovery publishes the existing v2.9.0 release, the updater serves 2.9.0, and the Homebrew handoff uses the original signed DMG digest.</Criterion>
+    </AcceptanceCriteria>
+    <AffectedAreas>
+      <M-046 />
+    </AffectedAreas>
+    <VerificationIntent>
+      <ExpectedCommand>Run focused publication inventory, recovery, release governance and readiness checks before a remote dispatch.</ExpectedCommand>
+      <ExpectedEvidence>Original artifact and digest proof, exact tag and seal, negative fixtures, successful owner-gated publish and public channel read-back.</ExpectedEvidence>
+    </VerificationIntent>
+  </C-RELEASE-PUBLICATION-RECOVERY>
+</GraceChangeSpec>

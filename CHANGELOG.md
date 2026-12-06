@@ -6,6 +6,15 @@ All notable changes to Mark. The format follows [Keep a Changelog](https://keepa
 
 <!-- #region releases -->
 
+## [2.9.1] - 2026-12-03
+
+### Fixed
+
+- What's New titles align with their icons, and item descriptions use less vertical space.
+- Backspace, Delete and Cut keep the caret in place when a selection spans several blocks.
+- Mark does less rendering work when you switch to a long document, including one with callouts.
+- The outline highlights the heading you selected after scrolling to it.
+
 ## [2.9.0] - 2026-11-29
 
 Export to Word, page width as a per-document setting, one-step update rollback,
@@ -60,6 +69,10 @@ themes — plus two Windows repairs: menu shortcuts and saving work again.
 - Every control in the Settings window shows a visible keyboard-focus ring,
   and its dialogs use the same interface font as the rest of the window.
 ### Product mechanics
+
+- Autosaving Markdown files in iCloud Drive no longer opens a reload dialog
+  for Mark’s own save. External changes can still trigger the usual reload
+  prompt.
 
 - Every file remembers where you stopped: the scroll position and the caret
   survive closing and reopening a tab, reopening the file, quitting and

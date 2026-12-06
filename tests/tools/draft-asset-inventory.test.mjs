@@ -290,6 +290,17 @@ describe('draft asset inventory execution gate (integration f-006)', () => {
     }
   )
 
+  it('transports the sealed inventory in the publication archive', () => {
+    const steps = releaseWorkflow.jobs['prepare-publication'].steps
+    const upload = steps.find((step) => step.name === 'upload publication bundle')
+    expect(upload.with.path.trim().split('\n')).toEqual([
+      '/tmp/release-assets',
+      '/tmp/release-body.md',
+      '/tmp/release-assets.sha256',
+      '/tmp/publication.sha256'
+    ])
+  })
+
   it('pins the emission-point fail-closed gate and the relocated manifest consumption', () => {
     // The publish upload loop must refuse an empty asset before any draft
     // mutation (the emission point the finding names).

@@ -20,6 +20,10 @@
 //   restoreQaEvidence - Preserve the original complete workflow oracle after validating only the QA additions.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
+//   - 2026-12-02 C-FIX-025-NATIVE-CROSS-BLOCK-DELETE: the WebKit e2e group
+//     gains the webkit-cross-block-delete project, so the test.yml baseline
+//     digest moves to the new honest state; ci.yml/lane.yml digests are
+//     unchanged.
 //   - 2026-11-26 cicd f-005: test.yml's lifecycle setup resolves its Node
 //     runtime from the repo-level .nvmrc (one exact runtime shared with
 //     release.yml), so the backend-unit nodeStep pin and the test.yml
@@ -60,7 +64,7 @@ const receiptStep = {
   }
 }
 const baselineDigests = {
-  'test.yml': '2b5f6fc76e5b8638aebff75a5d16c5bbfc071afc8a0078382697e4389b773a61',
+  'test.yml': '78ad477a0ae4bebb66365b46295b52a4c2da05141bac0fb2ea54dd471257d672',
   'ci.yml': '81fafd6cc3286490cd38b3a25dc829a9cfda05d6e424df1bc2eacd230d52b228',
   'lane.yml': '7d42522c2477650b2cc0ea51594f579c4786ade2213083f798bf53c352394496'
 }

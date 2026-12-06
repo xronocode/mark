@@ -1,22 +1,23 @@
 // FILE: src/muya/lib/contentState/inputCtrl.js
-// VERSION: 1.1.0
+// VERSION: 1.2.0
 // START_MODULE_CONTRACT
-//   PURPOSE: ContentState text input handling — per-keystroke block text update, auto-pairing of brackets/quotes/markdown syntax, and inline re-render decisions.
-//   SCOPE: Prototype methods installed on ContentState (inputHandler and helpers) plus the pure canOpenQuote predicate.
-//   DEPENDS: muya selection, parser rules/tokenizer, muya config.
-//   LINKS: .grace/graph/runtime.xml M-012; .grace/verification/runtime.xml V-M-012 scenario-16.
+//   PURPOSE: ContentState text input handling — per-keystroke block text update, auto-pairing of brackets/quotes/markdown syntax, inline re-render decisions, and recovery of native cross-block deletions from the pre-input cursor.
+//   SCOPE: Prototype methods installed on ContentState (inputHandler, recoverNativeCrossBlockDelete, dispatchQuickInsert and helpers) plus the pure canOpenQuote predicate.
+//   DEPENDS: muya selection, parser rules/tokenizer, muya config, ContentState cross-block render range (index.js).
+//   LINKS: .grace/graph/runtime.xml M-012; .grace/verification/runtime.xml V-M-012; .grace/changes/active/C-FIX-025-NATIVE-CROSS-BLOCK-DELETE; FIX-025.
 //   ROLE: RUNTIME
 //   MAP_MODE: EXPORTS
 // END_MODULE_CONTRACT
 //
 // START_MODULE_MAP
-//   default - inputCtrl modifier: installs the input prototype methods on ContentState.
+//   default - inputCtrl modifier: installs the input prototype methods on ContentState; recoverNativeCrossBlockDelete rebuilds a browser-deleted cross-block selection from the pre-input cursor when the DOM caret it left behind is unusable or outside the start block, and dispatchQuickInsert shares the quick-insert notification.
 //   canOpenQuote - true when a quote typed after the given character may open an auto-pair.
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
 //   - (v1.0.0 implied: upstream inputCtrl baseline, previously ungoverned.)
 //   - 2026-10-13 v1.1.0: bugfix — typing `"` after a word doubled it (`word""`); `'` after Cyrillic did too (the guard was [a-zA-Z\d]). Both quotes now open a pair only at line start, after whitespace or after an opening bracket (START_BLOCK_QUOTE_AUTO_PAIR).
+//   LAST_CHANGE: v1.2.0 - 2026-12-01 FIX-025 (C-FIX-025-NATIVE-CROSS-BLOCK-DELETE): Backspace/Delete over a selection spanning blocks is let through to the browser, and inputHandler read the caret the native deletion left behind. WebKit destroys that selection when it starts on an ATX heading's zero-width `###` marker, so inputHandler returned before touching the model (DOM showed the heading and list gone, the model and the saved file kept them, the editor lost focus); a caret parked elsewhere removed the blocks but kept the start block's old text. recoverNativeCrossBlockDelete now derives the merge (head + tail, no merge across table cells) from the pre-input cursor, re-renders the removed range and places the caret in the start block whenever the native caret is unusable or outside it; a usable caret keeps the DOM-merge path.
 // END_CHANGE_SUMMARY
 
 import selection from '../selection'
@@ -130,7 +131,116 @@ const inputCtrl = (ContentState) => {
     return false
   }
 
+  // Notify the quick-insert box about a paragraph edit: `paragraph` is the
+  // edited DOM paragraph whose rect positions the box (null after a native
+  // deletion that left no element behind).
+  ContentState.prototype.dispatchQuickInsert = function (block, paragraph) {
+    const rect = (paragraph || document.querySelector(`#${CLASS_OR_ID.AG_EDITOR_ID}`)).getBoundingClientRect()
+    const checkQuickInsert = this.checkQuickInsert(block)
+    const reference = this.getPositionReference()
+    reference.getBoundingClientRect = function () {
+      const { x, y, left, top, height, bottom } = rect
+
+      return Object.assign(
+        {},
+        {
+          left,
+          x,
+          top,
+          y,
+          bottom,
+          height,
+          width: 0,
+          right: left
+        }
+      )
+    }
+
+    this.muya.eventCenter.dispatch('muya-quick-insert', reference, block, !!checkQuickInsert)
+  }
+
+  // START_BLOCK_NATIVE_CROSS_BLOCK_DELETE_RECOVERY
+  // Backspace and Delete over a selection that spans blocks are let through to
+  // the browser: it removes the selected DOM itself and only then fires the
+  // `input` event that inputHandler reads. The caret left behind by that
+  // native removal is not a reliable account of what was deleted. WebKit
+  // destroys the selection when the selection starts on the zero-width `###`
+  // marker of an ATX heading (the heading line and the whole list below it
+  // are emptied and no caret remains), and other shapes leave the caret in a
+  // neighbouring block instead of in the merged start block. getCursorRange()
+  // then reports no cursor and blurs the editor, so inputHandler returned
+  // before touching the model: the DOM showed the heading and the list gone
+  // while the model (and the saved file) still had them, and the next render
+  // restored the stale heading and parked the caret in the table above. With
+  // the caret in another block the blocks were removed but the start block
+  // kept its old text. Recover the deletion from the pre-input cursor — the
+  // merge cutHandler performs — whenever the native caret is unusable or did
+  // not land in the start block.
+  ContentState.prototype.recoverNativeCrossBlockDelete = function (event) {
+    const { inputType } = event || {}
+    if (typeof inputType !== 'string' || !/^delete/.test(inputType)) {
+      return false
+    }
+    const { start: oldStart, end: oldEnd } = this.cursor || {}
+    if (!oldStart?.key || !oldEnd?.key || oldStart.key === oldEnd.key) {
+      return false
+    }
+
+    // getCursorRange() blurs the editor when neither end of the DOM selection
+    // is usable, so only ask it when the browser left something to read.
+    const domSelection = document.getSelection()
+    if (
+      selection.isValidCursorNode(domSelection?.anchorNode) ||
+      selection.isValidCursorNode(domSelection?.focusNode)
+    ) {
+      const domCursor = selection.getCursorRange()
+      if (domCursor?.start?.key === oldStart.key && domCursor?.end?.key === oldStart.key) {
+        return false
+      }
+    }
+
+    const startBlock = this.getBlock(oldStart.key)
+    const endBlock = this.getBlock(oldEnd.key)
+    if (!startBlock || !endBlock) {
+      return false
+    }
+
+    const acrossTableCell =
+      startBlock.functionType === 'cellContent' || endBlock.functionType === 'cellContent'
+    const head = startBlock.text.substring(0, oldStart.offset)
+    // The browser never merges content out of or into a table cell.
+    const tail = acrossTableCell ? '' : endBlock.text.substring(oldEnd.offset)
+
+    this.setCrossBlockRenderRange(startBlock, endBlock)
+    this.removeBlocks(startBlock, endBlock)
+    startBlock.text = head + tail
+    const caret = { key: startBlock.key, offset: head.length }
+    this.cursor = { start: caret, end: caret, isEdit: true }
+
+    this.dispatchQuickInsert(startBlock, document.querySelector(`#${startBlock.key}`))
+
+    const inlineUpdatedBlock = this.checkInlineUpdate(startBlock)
+    let needRenderAll = this.blocks.length === 1
+    // See inputHandler (#707): a list split around the removed range becomes one list.
+    if (inlineUpdatedBlock) {
+      const liBlock = this.getParent(inlineUpdatedBlock)
+      if (liBlock && liBlock.type === 'li' && liBlock.preSibling && liBlock.nextSibling) {
+        needRenderAll = true
+      }
+    }
+    if (needRenderAll) {
+      this.render()
+    } else {
+      this.renderCrossBlockRemoval()
+    }
+    return true
+  }
+  // END_BLOCK_NATIVE_CROSS_BLOCK_DELETE_RECOVERY
+
   ContentState.prototype.inputHandler = function (event, notEqual = false) {
+    if (this.recoverNativeCrossBlockDelete(event)) {
+      return
+    }
     const { start, end } = selection.getCursorRange()
     if (!start || !end) {
       return
@@ -166,11 +276,15 @@ const inputCtrl = (ContentState) => {
 
     let needRender = false
     let needRenderAll = false
+    // FIX-025: the DOM splice after a cross-block removal must cover the removed range.
+    let crossBlockRemoved = false
     if (oldStart.key !== oldEnd.key) {
       const startBlock = this.getBlock(oldStart.key)
       const startOutmostBlock = this.findOutMostBlock(startBlock)
       const endBlock = this.getBlock(oldEnd.key)
       const endOutmostBlock = this.findOutMostBlock(endBlock)
+      this.setCrossBlockRenderRange(startBlock, endBlock)
+      crossBlockRemoved = true
       if (startBlock.functionType === 'languageInput') {
         // fix #918.
         if (startOutmostBlock === endOutmostBlock && !endBlock.nextSibling) {
@@ -344,28 +458,7 @@ const inputCtrl = (ContentState) => {
     }
 
     // show quick insert
-    const rect = paragraph.getBoundingClientRect()
-    const checkQuickInsert = this.checkQuickInsert(block)
-    const reference = this.getPositionReference()
-    reference.getBoundingClientRect = function () {
-      const { x, y, left, top, height, bottom } = rect
-
-      return Object.assign(
-        {},
-        {
-          left,
-          x,
-          top,
-          y,
-          bottom,
-          height,
-          width: 0,
-          right: left
-        }
-      )
-    }
-
-    this.muya.eventCenter.dispatch('muya-quick-insert', reference, block, !!checkQuickInsert)
+    this.dispatchQuickInsert(block, paragraph)
 
     this.cursor = { start, end, isEdit: true }
 
@@ -401,7 +494,10 @@ const inputCtrl = (ContentState) => {
     }
 
     if (checkMarkedUpdate || inlineUpdatedBlock || needRender) {
-      return needRenderAll ? this.render() : this.partialRender()
+      if (needRenderAll) {
+        return this.render()
+      }
+      return crossBlockRemoved ? this.renderCrossBlockRemoval() : this.partialRender()
     }
   }
 }

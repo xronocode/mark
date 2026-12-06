@@ -1,8 +1,8 @@
 // FILE: src/muya/lib/parser/render/index.js
-// VERSION: 2.2.0
+// VERSION: 2.3.0
 // START_MODULE_CONTRACT
 //   PURPOSE: Render muya ContentState blocks to the DOM via snabbdom and drive the asynchronous previews (math, pele diagrams, diagrams, images).
-//   SCOPE: StateRender — full/partial/single-block render, cursor-safe selector building, pele dispatch into the resilient pipeline, diagram rendering (C-51 T-005: vega-lite/flowchart/sequence options and post-pass themed from the active app theme), render caches, the C-38 line-number gutter measurement queue, keeping C-39 table scroll and C-39 T-002 session column widths across renders, the C-51 T-010 expand-need sync after every render path and diagram insert, and C-LARGE-DOC-WAVE-A T-003: the instance-scoped progressive entries (resolveOwnRoot/renderRegion/extendRegion — own-container variants of render/partialRender for the progressive mount subsystem; legacy entries unchanged).
+//   SCOPE: StateRender — full/partial/single-block render, cursor-safe selector building, pele dispatch into the resilient pipeline, diagram rendering (C-51 T-005: vega-lite/flowchart/sequence options and post-pass themed from the active app theme), render caches, the render-time block key index (START_BLOCK_RENDER_KEY_INDEX), the C-38 line-number gutter measurement queue, keeping C-39 table scroll and C-39 T-002 session column widths across renders, the C-51 T-010 expand-need sync after every render path and diagram insert, and C-LARGE-DOC-WAVE-A T-003: the instance-scoped progressive entries (resolveOwnRoot/renderRegion/extendRegion — own-container variants of render/partialRender for the progressive mount subsystem; legacy entries unchanged).
 //   DEPENDS: ./snabbdom, ./renderBlock, ./renderInlines, ./pelePipeline, ./diagramTheme, ./contentTheme, ./renderBlock/expandNeed, ../../renderers, ../../config, ../../utils, ../rules; muya.diagramAppearance; muya/lib/progressive (consumer of the own-root entries).
 //   LINKS: M-011 muya editor surface; C-34 R2.1; C-55; START_BLOCK_PELE_DISPATCH; START_BLOCK_DIAGRAM_THEME_OPTIONS; C-38 T-005 lineNumberPreKeys; C-39 T-001 START_BLOCK_TABLE_SCROLL_KEEP; C-39 T-002 START_BLOCK_TABLE_WIDTHS_KEEP; C-51 T-010 expandNeed sync; .grace/changes/archive/C-62; .grace/changes/archive/C-FIX-012-RENDER-CURSOR-GUARD; .grace/changes/archive/C-FIX-012-RENDER-CONFLICT-GUARD; START_BLOCK_PROGRESSIVE_OWN_ROOT (C-LARGE-DOC-WAVE-A T-003; M-063 routing lands with T-008).
 //   ROLE: RUNTIME
@@ -10,12 +10,13 @@
 // END_MODULE_CONTRACT
 //
 // START_MODULE_MAP
-//   default - StateRender class: cursor-safe Muya block renderer and preview orchestrator; lineNumberPreKeys holds the pre keys whose gutter must be measured by the next postRender (C-38 T-005); every render path ends with syncExpandNeed (C-51 T-010); C-62 callbacks pass per-figure read-only appearance overrides and synchronize button attributes after every Pele insertion.
+//   default - StateRender class: cursor-safe Muya block renderer and preview orchestrator; getBlockForKey resolves a block key through the per-pass index (START_BLOCK_RENDER_KEY_INDEX); lineNumberPreKeys holds the pre keys whose gutter must be measured by the next postRender (C-38 T-005); every render path ends with syncExpandNeed (C-51 T-010); C-62 callbacks pass per-figure read-only appearance overrides and synchronize button attributes after every Pele insertion.
 //   resolveOwnRoot/renderRegion/extendRegion - C-LARGE-DOC-WAVE-A T-003: instance-scoped render entries for the progressive mount path (the legacy document-global root query is the proven multi-instance trap); see START_BLOCK_PROGRESSIVE_OWN_ROOT.
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
-//   LAST_CHANGE: v2.2.0 - 2026-11-02 C-LARGE-DOC-WAVE-A T-003: added
+//   LAST_CHANGE: v2.3.0 - 2026-11-23 tab-switch render cost: collectLabels also builds the per-pass block key index (START_BLOCK_RENDER_KEY_INDEX) and the C-24 callout first-line check resolves its quote block through getBlockForKey. That check ran contentState.getBlock — a whole-tree scan — for the first paragraph of every list item, table cell and quote, so each full render (tab switch, document open, theme/font re-render) was O(n²) in the block count.
+//   PREV: v2.2.0 - 2026-11-02 C-LARGE-DOC-WAVE-A T-003: added
 //                resolveOwnRoot/renderRegion/extendRegion — instance-scoped
 //                variants of render/partialRender for the progressive mount
 //                subsystem (own-container root/anchor resolution; the legacy
@@ -105,6 +106,9 @@ class StateRender {
     this.diagramCache = new Map()
     this.tokenCache = new Map()
     this.labels = new Map()
+    // Render-pass key index; see START_BLOCK_RENDER_KEY_INDEX.
+    this.blockIndex = new Map()
+    this.blockIndexRoot = null
     this.urlMap = new Map()
     this.renderingTable = null
     this.renderingRowContainer = null
@@ -226,11 +230,19 @@ class StateRender {
   }
   // END_BLOCK_PROGRESSIVE_OWN_ROOT
 
-  // collect link reference definition
+  // START_BLOCK_RENDER_KEY_INDEX_BUILD
+  // collect link reference definition. Every render entry runs this walk
+  // first, so it also indexes each block by key for getBlockForKey. A later
+  // visit overwrites an earlier one: a duplicated key resolves to the block
+  // contentState.getBlock returns.
   collectLabels(blocks) {
     this.labels.clear()
+    const index = this.blockIndex
+    index.clear()
+    this.blockIndexRoot = blocks
 
     const travel = (block) => {
+      index.set(block.key, block)
       const { text, children } = block
       if (children && children.length) {
         children.forEach((c) => travel(c))
@@ -250,6 +262,24 @@ class StateRender {
 
     blocks.forEach((b) => travel(b))
   }
+  // END_BLOCK_RENDER_KEY_INDEX_BUILD
+
+  // START_BLOCK_RENDER_KEY_INDEX
+  // Render-time block lookup. A full render asks for the owning block of
+  // every first paragraph (callout check); through getBlock that was one
+  // whole-tree scan per question. The index belongs to the tree collectLabels
+  // last walked; any other tree, or a key it never saw, goes to getBlock, so
+  // the answer is the one getBlock gives.
+  getBlockForKey(key) {
+    const { contentState } = this.muya
+    const index = this.blockIndex
+    if (index && this.blockIndexRoot === contentState.blocks) {
+      const block = index.get(key)
+      if (block) return block
+    }
+    return contentState.getBlock(key)
+  }
+  // END_BLOCK_RENDER_KEY_INDEX
 
   checkConflicted(block, token, cursor) {
     // START_BLOCK_RENDER_CONFLICT_CURSOR_GUARD

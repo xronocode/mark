@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1.0.0",
   "trainId": "2.9.x-next",
-  "state": "Ready",
+  "state": "Released",
   "previousRelease": {
     "tag": "v2.8.2",
     "commit": "3b6d49e4e4a15452aced6cb25793446edf8d1c7e",
@@ -98,7 +98,7 @@
     }
   },
   "computedVersion": "2.9.0",
-  "payloadSha": "2a66b89ea432f5bee07c92869a03c810234573a1",
+  "payloadSha": "fd496e665474778ac0e37d723e5964ffdeadb79b",
   "sealSha": null,
   "releaseAuthorization": null,
   "items": {
@@ -111,15 +111,24 @@
           "1dc2def2348c2d4b6e59daae288878318a96e6f1"
         ],
         "acceptance": {
+          "status": "accepted",
           "owner": "xronocode",
-          "date": "2026-10-26",
-          "testedArtifact": "None — owner merged PR #52 on instruction after a three-rebase refresh (green 17-check CI twice); manual field verification of the produced .docx in Microsoft Word / Pages is deferred to the train acceptance protocol (train rule 5).",
+          "date": "2026-12-01",
+          "testedArtifact": "Mark 2.9.0-train.1, source fd496e665474778ac0e37d723e5964ffdeadb79b, bundle com.xronocode.mark.test.train290, ad-hoc signed binary SHA-256 21e6f2ac550d5c8ac955636abb68ee1ebdd418db75b5a5e5067b45349acd971d.",
           "scenarios": [
-            "AUTOMATED (merge candidate CI, green): renderer unit x3 OS incl. 117 PR-specific OOXML assertions (Heading styles, table alignment, hyperlinks, one checked checkbox, OMML m:oMath with m:f, RU footnote text, zero front-matter, CJK intact, mm-derived sectPr geometry, hostile-text round-trip); backend unit x3 OS; e2e 370+ incl. export-office 5/5 (menu flow mounts no settings dialog, invokes exactly [plugin:dialog|save, mt_fs_write_binary] with PK-magic bytes; cancel writes nothing; tab-menu path activates a background tab first) and open-file-timing green after an A/B local proof that the earlier budget miss was CI-runner noise, not a branch regression.",
-            "AUTOMATED (guards): check-export-chunk — entry chunk carries no docx code, the lazy docx+docx/html surface is 1.4 KB + 106 KB gzip against a 300 KB budget; NOTICES-node regenerated and diff-clean; grace lint 0.",
-            "MANUAL BEFORE ADMISSION: none beyond code review of the diff.",
-            "INTENTIONALLY UNVERIFIED: opening the produced .docx in Microsoft Word / Pages on a real build (deferred to the train acceptance protocol per rule 5); display math $$ blocks render as literal text — a known muya export-grammar input gap recorded in the bundle backlog, inline math converts."
-          ]
+            "Owner accepted Word export under the consolidated train decision. The operator did not repeat a hands-on Word export on this build."
+          ],
+          "priorAcceptance": {
+            "owner": "xronocode",
+            "date": "2026-10-26",
+            "testedArtifact": "None — owner merged PR #52 on instruction after a three-rebase refresh (green 17-check CI twice); manual field verification of the produced .docx in Microsoft Word / Pages is deferred to the train acceptance protocol (train rule 5).",
+            "scenarios": [
+              "AUTOMATED (merge candidate CI, green): renderer unit x3 OS incl. 117 PR-specific OOXML assertions (Heading styles, table alignment, hyperlinks, one checked checkbox, OMML m:oMath with m:f, RU footnote text, zero front-matter, CJK intact, mm-derived sectPr geometry, hostile-text round-trip); backend unit x3 OS; e2e 370+ incl. export-office 5/5 (menu flow mounts no settings dialog, invokes exactly [plugin:dialog|save, mt_fs_write_binary] with PK-magic bytes; cancel writes nothing; tab-menu path activates a background tab first) and open-file-timing green after an A/B local proof that the earlier budget miss was CI-runner noise, not a branch regression.",
+              "AUTOMATED (guards): check-export-chunk — entry chunk carries no docx code, the lazy docx+docx/html surface is 1.4 KB + 106 KB gzip against a 300 KB budget; NOTICES-node regenerated and diff-clean; grace lint 0.",
+              "MANUAL BEFORE ADMISSION: none beyond code review of the diff.",
+              "INTENTIONALLY UNVERIFIED: opening the produced .docx in Microsoft Word / Pages on a real build (deferred to the train acceptance protocol per rule 5); display math $$ blocks render as literal text — a known muya export-grammar input gap recorded in the bundle backlog, inline math converts."
+            ]
+          }
         }
       },
       {
@@ -130,15 +139,24 @@
           "1d8e67fb7531759c283dbdc65e7edf713622bfc7"
         ],
         "acceptance": {
+          "status": "accepted",
           "owner": "xronocode",
-          "date": "2026-10-27",
-          "testedArtifact": "None — the owner accepted after the 2026-10-27 visual pass and the Standard-full-reset amendment; the merge commit d14335e4 passed the 17-check PR #113 CI run. Evidence is archived with the bundle (acceptance.md).",
+          "date": "2026-12-01",
+          "testedArtifact": "Mark 2.9.0-train.1, source fd496e665474778ac0e37d723e5964ffdeadb79b, bundle com.xronocode.mark.test.train290, ad-hoc signed binary SHA-256 21e6f2ac550d5c8ac955636abb68ee1ebdd418db75b5a5e5067b45349acd971d.",
           "scenarios": [
-            "machine gate (grace lint --assertions target --run-commands): 2/2 commands green — 128 unit/i18n tests (including the six mode-* descriptors, 16-grid bounds and fifteen locale families x ten locales with byte-identical min twins) and the full chromium + webkit-titlebar e2e run (408 passed, 7 pre-existing conditional skips, 0 failed) against built dist sha256 443eea8b8a20b9b93ddd204a079d772147b0a4cd25db5707d5ff886a0577b206",
-            "full suite on the change tree: 5150 tests, 5143 passed, 2 failed, both outside this change (release-train bookkeeping); the known full-suite mount timeouts stay out of scope",
-            "shim control experiment: removing __TAURI_EVENT_PLUGIN_INTERNALS__ makes the teardown row fail with exactly two unregisterListener pageerrors; with the repair it passes",
-            "owner amendment: Standard returns the view to Standard and turns both writing modes off; the Reset row and its resetAll/hintReset keys are removed"
-          ]
+            "Owner accepted. The operator observed Source, Split and Changes indicators and verified that View > Standard View restored Standard after each mode."
+          ],
+          "priorAcceptance": {
+            "owner": "xronocode",
+            "date": "2026-10-27",
+            "testedArtifact": "None — the owner accepted after the 2026-10-27 visual pass and the Standard-full-reset amendment; the merge commit d14335e4 passed the 17-check PR #113 CI run. Evidence is archived with the bundle (acceptance.md).",
+            "scenarios": [
+              "machine gate (grace lint --assertions target --run-commands): 2/2 commands green — 128 unit/i18n tests (including the six mode-* descriptors, 16-grid bounds and fifteen locale families x ten locales with byte-identical min twins) and the full chromium + webkit-titlebar e2e run (408 passed, 7 pre-existing conditional skips, 0 failed) against built dist sha256 443eea8b8a20b9b93ddd204a079d772147b0a4cd25db5707d5ff886a0577b206",
+              "full suite on the change tree: 5150 tests, 5143 passed, 2 failed, both outside this change (release-train bookkeeping); the known full-suite mount timeouts stay out of scope",
+              "shim control experiment: removing __TAURI_EVENT_PLUGIN_INTERNALS__ makes the teardown row fail with exactly two unregisterListener pageerrors; with the repair it passes",
+              "owner amendment: Standard returns the view to Standard and turns both writing modes off; the Reset row and its resetAll/hintReset keys are removed"
+            ]
+          }
         }
       },
       {
@@ -149,15 +167,24 @@
           "8dc938f356ffc0d53f684afc3ba3bd21ab874ad6"
         ],
         "acceptance": {
+          "status": "accepted",
           "owner": "xronocode",
-          "date": "2026-10-29",
-          "testedArtifact": "None — PR #120 squash-merged as 8dc938f3 after a fully green run (cargo 459/459, npm test 4932/0, macOS packaging smoke); acceptance record in the archived bundle. The two-platform manual restore protocol (macOS menu + terminal crash path, Windows polygon installer) is owed as owner-executed evidence in V-M-068; hands-on rollback on a dispatch build is deferred to the train acceptance protocol (rule 5).",
+          "date": "2026-12-01",
+          "testedArtifact": "Mark 2.9.0-train.1, source fd496e665474778ac0e37d723e5964ffdeadb79b, bundle com.xronocode.mark.test.train290, ad-hoc signed binary SHA-256 21e6f2ac550d5c8ac955636abb68ee1ebdd418db75b5a5e5067b45349acd971d.",
           "scenarios": [
-            "AUTOMATED (merge candidate, green): cargo test full bin suite 459 passed / 0 failed — 19 dedicated rollback tests (snapshot validity, digests, tampered-signature-never-executes, two-fetch counter, delegation nonce, CLI line format); npm test 4932/0 (prepare-order pins, fail-closed cancel, cancel-is-a-no-op, ten-locale coverage, menu-command consistency); coverage gate over thresholds; grace lint --assertions final --run-commands 0 errors.",
-            "AUTOMATED (guards): strict snapshot-manifest validation — corrupted, tampered or self-referential manifests behave exactly like 'no snapshot', nothing is half-applied, digests re-verified before any swap; the Update button installs nothing unless the snapshot was taken; mark-site build + check-dist 22/22 pages / 740 links.",
-            "MANUAL BEFORE ADMISSION: none beyond the archived four-corner review record (spec and plan, two consecutive clean passes each).",
-            "INTENTIONALLY UNVERIFIED: a real two-version restore on both platforms — pending owner-executed evidence in V-M-068; hands-on rollback on a dispatch build deferred to the train acceptance protocol (rule 5)."
-          ]
+            "Owner accepted updater rollback under the consolidated train decision. The operator did not exercise a live rollback on this build."
+          ],
+          "priorAcceptance": {
+            "owner": "xronocode",
+            "date": "2026-10-29",
+            "testedArtifact": "None — PR #120 squash-merged as 8dc938f3 after a fully green run (cargo 459/459, npm test 4932/0, macOS packaging smoke); acceptance record in the archived bundle. The two-platform manual restore protocol (macOS menu + terminal crash path, Windows polygon installer) is owed as owner-executed evidence in V-M-068; hands-on rollback on a dispatch build is deferred to the train acceptance protocol (rule 5).",
+            "scenarios": [
+              "AUTOMATED (merge candidate, green): cargo test full bin suite 459 passed / 0 failed — 19 dedicated rollback tests (snapshot validity, digests, tampered-signature-never-executes, two-fetch counter, delegation nonce, CLI line format); npm test 4932/0 (prepare-order pins, fail-closed cancel, cancel-is-a-no-op, ten-locale coverage, menu-command consistency); coverage gate over thresholds; grace lint --assertions final --run-commands 0 errors.",
+              "AUTOMATED (guards): strict snapshot-manifest validation — corrupted, tampered or self-referential manifests behave exactly like 'no snapshot', nothing is half-applied, digests re-verified before any swap; the Update button installs nothing unless the snapshot was taken; mark-site build + check-dist 22/22 pages / 740 links.",
+              "MANUAL BEFORE ADMISSION: none beyond the archived four-corner review record (spec and plan, two consecutive clean passes each).",
+              "INTENTIONALLY UNVERIFIED: a real two-version restore on both platforms — pending owner-executed evidence in V-M-068; hands-on rollback on a dispatch build deferred to the train acceptance protocol (rule 5)."
+            ]
+          }
         }
       },
       {
@@ -168,15 +195,24 @@
           "82bb92aac2d6bf6d66a6a85d1782ec2764811fd9"
         ],
         "acceptance": {
+          "status": "accepted",
           "owner": "xronocode",
-          "date": "2026-11-02",
-          "testedArtifact": "None beyond the owner's direction — a default value flip with a pinned equivalence (guard test editor-width-default.test.js); hands-on check deferred to the train acceptance protocol.",
+          "date": "2026-12-01",
+          "testedArtifact": "Mark 2.9.0-train.1, source fd496e665474778ac0e37d723e5964ffdeadb79b, bundle com.xronocode.mark.test.train290, ad-hoc signed binary SHA-256 21e6f2ac550d5c8ac955636abb68ee1ebdd418db75b5a5e5067b45349acd971d.",
           "scenarios": [
-            "guard: the calc form present in all 35 shipped width sources, zero raw 750px defaults, exactly 34 theme files",
-            "renderer suite green on real node_modules (4965/4965); PR CI green on three OS lanes including the full e2e run",
-            "column geometry: the editor box is 868px (calc(100px+768px)), centred in the canvas (leftGap==rightGap)",
-            "follow-up recorded: boot-time application of a persisted editorLineWidth looks broken store-to-column (pre-existing, not caused here)"
-          ]
+            "Owner accepted per-document page width under the consolidated train decision. The operator did not repeat the hands-on width check on this build."
+          ],
+          "priorAcceptance": {
+            "owner": "xronocode",
+            "date": "2026-11-02",
+            "testedArtifact": "None beyond the owner's direction — a default value flip with a pinned equivalence (guard test editor-width-default.test.js); hands-on check deferred to the train acceptance protocol.",
+            "scenarios": [
+              "guard: the calc form present in all 35 shipped width sources, zero raw 750px defaults, exactly 34 theme files",
+              "renderer suite green on real node_modules (4965/4965); PR CI green on three OS lanes including the full e2e run",
+              "column geometry: the editor box is 868px (calc(100px+768px)), centred in the canvas (leftGap==rightGap)",
+              "follow-up recorded: boot-time application of a persisted editorLineWidth looks broken store-to-column (pre-existing, not caused here)"
+            ]
+          }
         }
       }
     ],
@@ -5141,6 +5177,7 @@
           "10bfdc94a5712d9237a5841cb6285de2d586bd78",
           "1687d4c81bb7af2d51b3e712376cc19a7d8fcced",
           "16a4a47ed723740e330e44cf448bcbada766882c",
+          "174628ba784c84a20ba1e9693c557b8338b7f6cb",
           "17782937c8832f77691ff104582746a2c09de3ea",
           "197a9d0e22c78a4bb5462c844c99eb81693e3ee1",
           "1a720d53ec822892e82eda4c1a6a3b97dd9b56cf",
@@ -5168,10 +5205,12 @@
           "31bee13ae6a058691f55e0c8a2a88b467b7e14eb",
           "388b666915ba675d9f5728b1f3f5f0392697f937",
           "3e62bc7105fbee88e48d44c5d6377ca1d9af7720",
+          "3e95e5bbe09f63c1be75193ef688e78788c526cd",
           "3f1e41c6017998e5c2ad5e8a39b2b68c894bdbda",
           "43399cc4b04df97aa2c0c9ea459c6df3199cf7ed",
           "486275c7f99c95965891528a29c30f2a44825e32",
           "48820f90cc8686b24d1128e009438547e898e425",
+          "495f7baf92f228ba59e7898c52124ae121c7925f",
           "4b68982347e2b1838787740317208221e44ac5b9",
           "4b748458100d9715f7f0465a969f5a3349295ecc",
           "4c645fb22d9b7afbe19450ee17cd79865c138b97",
@@ -5206,8 +5245,10 @@
           "79145f398f7b7c4172d762f5e5987a74bca4dce8",
           "7a050dcc3911cdd04589cb84eb9ac466ed78d200",
           "7a384edcf87bb91096dfa3b33bd12cecf4fe2699",
+          "7dc2050aa9e3bc98f5e2e6215f25b4c3de30f908",
           "81a768c93c17cb5f6af61b0aa3a575f37a9b2a46",
           "8380798ce4035248dd874aaaf360f15d03ec58ea",
+          "83b496b1c4bd626a9a7ec43119118840be3634c1",
           "8461c4e58a36152c1b70639cd7a37bd85d0c23c1",
           "84680fb8936f62c199a16059936c6e72ee01c82e",
           "849cffa9cb93a71cc387d64d87303830a00a7eef",
@@ -5236,6 +5277,7 @@
           "a4e9d99293b980f0616acd5e5f43e389dd5a1096",
           "aa0b4e84a7a8375a0842d2d59fa125b12e1488ae",
           "ab46cdfa32e8ffafe6a3f539dd52aabab7681e2a",
+          "ac580911121bbed9bb22fa5dd3b1530a3a6a54fa",
           "aee9bfc4478f7b05f9fdbaf002d5a46c452c4f53",
           "b0b8496e2319ed9e39d734c8ad7b845762711df9",
           "b0cb62d8a1633523638f1bcb94162d97b5732519",
@@ -5290,6 +5332,7 @@
           "fc0d1fb4ce067e614662e1090d32aabcb428a1b0",
           "fc2f5c65811614679885a4f542c6e5d9207fbc54",
           "fcb0a02029cb77ef740fff6693bbd3c3b042c821",
+          "fd496e665474778ac0e37d723e5964ffdeadb79b",
           "fe3afe1cdb8aa6850cd3ea0fe3ea69c8221fcb5b"
         ],
         "pullRequest": null,
@@ -5308,6 +5351,51 @@
         },
         "acceptance": {
           "status": "pending"
+        }
+      },
+      {
+        "id": "FIX-024",
+        "summary": "Autosaving a Markdown file in iCloud Drive no longer opens a reload dialog in response to Mark’s own write. Divergent external changes continue through the external reload flow.",
+        "state": "queued",
+        "commits": [
+          "73f95c8e862f6f8c6584bf8cb07036bda43f32ac"
+        ],
+        "pullRequest": {
+          "number": 384,
+          "headSha": "a24ff7cbea416c1531ab9fa9620d546d0b10e3e9",
+          "mergeSha": "73f95c8e862f6f8c6584bf8cb07036bda43f32ac",
+          "checksEvidence": "https://github.com/xronocode/mark/pull/384/checks"
+        },
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "Renderer store suite and WebKit metadata/external characterization",
+              "result": "1,164 renderer store tests and 20 WebKit tests passed. PR checks reported 21 successes and one skipped check.",
+              "date": "2026-12-01",
+              "build": "a24ff7cbea416c1531ab9fa9620d546d0b10e3e9",
+              "evidence": "https://github.com/xronocode/mark/pull/384/checks"
+            }
+          ],
+          "manual": [],
+          "intentionallyUnverified": [
+            {
+              "section": "manual",
+              "scenario": "Autosave and divergent external edits in a real iCloud Drive folder",
+              "reason": "Deferred to acceptance on the identified 2.9.0 dispatch build."
+            }
+          ]
+        },
+        "acceptance": {
+          "status": "accepted",
+          "owner": "xronocode",
+          "date": "2026-12-01",
+          "testedArtifact": "Mark 2.9.0-train.1, source fd496e665474778ac0e37d723e5964ffdeadb79b, bundle com.xronocode.mark.test.train290, ad-hoc signed binary SHA-256 21e6f2ac550d5c8ac955636abb68ee1ebdd418db75b5a5e5067b45349acd971d.",
+          "scenarios": [
+            "Owner accepted. The operator verified two autosaves of a real iCloud Drive Markdown file without a false reload dialog. A separate external write while the buffer was dirty prompted for reload, preserved the dirty buffer until confirmation, and loaded the external contents after confirmation."
+          ],
+          "priorAcceptance": {
+            "status": "pending"
+          }
         }
       }
     ],
@@ -7346,9 +7434,65 @@
         "itemIds": [
           "TRAIN-BOOKKEEPING"
         ]
+      },
+      {
+        "sha": "7dc2050aa9e3bc98f5e2e6215f25b4c3de30f908",
+        "classification": "operational",
+        "itemIds": [
+          "TRAIN-BOOKKEEPING"
+        ]
+      },
+      {
+        "sha": "ac580911121bbed9bb22fa5dd3b1530a3a6a54fa",
+        "classification": "operational",
+        "itemIds": [
+          "TRAIN-BOOKKEEPING"
+        ]
+      },
+      {
+        "sha": "174628ba784c84a20ba1e9693c557b8338b7f6cb",
+        "classification": "operational",
+        "itemIds": [
+          "TRAIN-BOOKKEEPING"
+        ]
+      },
+      {
+        "sha": "73f95c8e862f6f8c6584bf8cb07036bda43f32ac",
+        "classification": "operational",
+        "itemIds": [
+          "FIX-024"
+        ]
+      },
+      {
+        "sha": "83b496b1c4bd626a9a7ec43119118840be3634c1",
+        "classification": "operational",
+        "itemIds": [
+          "TRAIN-BOOKKEEPING"
+        ]
+      },
+      {
+        "sha": "495f7baf92f228ba59e7898c52124ae121c7925f",
+        "classification": "operational",
+        "itemIds": [
+          "TRAIN-BOOKKEEPING"
+        ]
+      },
+      {
+        "sha": "3e95e5bbe09f63c1be75193ef688e78788c526cd",
+        "classification": "operational",
+        "itemIds": [
+          "TRAIN-BOOKKEEPING"
+        ]
+      },
+      {
+        "sha": "fd496e665474778ac0e37d723e5964ffdeadb79b",
+        "classification": "operational",
+        "itemIds": [
+          "TRAIN-BOOKKEEPING"
+        ]
       }
     ],
-    "throughInclusive": "2a66b89ea432f5bee07c92869a03c810234573a1"
+    "throughInclusive": "fd496e665474778ac0e37d723e5964ffdeadb79b"
   },
   "requiredChecks": [
     {
@@ -7481,6 +7625,36 @@
       "date": "2026-11-29",
       "actor": "agent (owner-delegated conveyor)",
       "evidence": "Re-sealed 2.9.0 Ready on the repaired payload 2a66b89e (NOTICES-node.md regenerated from a clean locked install at the payload). The seal span 2a66b89e..seal carries train-ledger files only. v2.9.0 awaits owner authorization (release-authorize); the synchronous publication follows the release approval."
+    },
+    {
+      "state": "Collecting",
+      "date": "2026-12-01",
+      "actor": "agent (owner-directed release preparation)",
+      "evidence": "Reopened the 2.9.0 train for admission of FIX-024 (73f95c8e). The prior v2.9.0 attempt at 81a768c9 failed before publication (run 46249638183). The historical attempt is retained. A new payload, materials review and acceptance are required."
+    },
+    {
+      "state": "Preparing",
+      "date": "2026-12-01",
+      "actor": "release-normalize",
+      "evidence": "Preparation set 2.9.0; no tag or publication was created."
+    },
+    {
+      "state": "Frozen",
+      "date": "2026-12-01",
+      "actor": "agent (owner-directed release preparation)",
+      "evidence": "2.9.0 payload fd496e665474778ac0e37d723e5964ffdeadb79b includes FIX-024, its admission and the 2.9.0 preparation PR. All 294 commits since the current-history release boundary are classified. Dispatch-build owner acceptance is pending."
+    },
+    {
+      "state": "Ready",
+      "date": "2026-12-01",
+      "actor": "agent (owner-directed release preparation)",
+      "evidence": "Owner accepted the 2.9.0 dispatch candidate. Operator observations and scenarios accepted without repeat hands-on checks are recorded in the consolidated train ledger. CI, release/governance and release/readiness succeeded on the frozen payload. Publication approvals are separate."
+    },
+    {
+      "state": "Released",
+      "date": "2026-12-02",
+      "actor": "release-agent",
+      "evidence": "v2.9.0 was published as an immutable GitHub Release at 2026-12-02T03:21:40Z from the annotated tag at seal eaff6f17 on final owner approval. Promote run 46652117187 created the tag. Initial publication run 46658099564 stopped before creating a draft because its uploaded archive lacked release-assets.sha256. Recovery run 46801744055 restored the original inventory against its sealed digest, verified the 12 original signed release files and published them. The live updater serves 2.9.0 for darwin-aarch64 and windows-x86_64. Homebrew handoff opened xronocode/homebrew-mark#52 with signed DMG SHA-256 094adc85e4eceb628baae39ad82629bd25a4bb7f536a487fe1010dcf7e1cd493. The temporary recovery deployment branch rules were removed and tag-only policy was read back."
     }
   ]
 }

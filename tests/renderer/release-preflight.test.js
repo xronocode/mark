@@ -1,5 +1,5 @@
 // FILE: tests/renderer/release-preflight.test.js
-// VERSION: 2.26.0
+// VERSION: 2.27.0
 // START_MODULE_CONTRACT
 //   PURPOSE: Verify exact release metadata/tag consistency, unprivileged candidate packaging, production workflow gates, updater-feed release classification, and Homebrew artifact routing for M-046.
 //   SCOPE: Pure mismatch tests, current-workspace integration, CLI marker evidence, and static dry-run/production workflow assertions.
@@ -10,7 +10,7 @@
 // END_MODULE_CONTRACT
 //
 // START_MODULE_MAP
-//   consistentEvidence - Complete v2.9.0 version fixture.
+//   consistentEvidence - Complete v2.9.1 version fixture.
 //   workspaceRoot - GRACE 4 synchronized symbol
 // END_MODULE_MAP
 //
@@ -74,22 +74,22 @@ import {
 
 const workspaceRoot = resolve(import.meta.dirname, '../..')
 const consistentEvidence = {
-  packageJson: '2.9.0',
-  packageLock: '2.9.0',
-  packageLockRoot: '2.9.0',
-  cargoWorkspace: '2.9.0',
-  cargoLockMark: '2.9.0',
-  tauriConfig: '2.9.0'
+  packageJson: '2.9.1',
+  packageLock: '2.9.1',
+  packageLockRoot: '2.9.1',
+  cargoWorkspace: '2.9.1',
+  cargoLockMark: '2.9.1',
+  tauriConfig: '2.9.1'
 }
 
 // START_BLOCK_RELEASE_VERSION_TESTS
 describe('M-046 release version preflight', () => {
   it('accepts one exact metadata version and matching release tag', () => {
     expect(
-      validateVersionEvidence(consistentEvidence, 'v2.9.0')
+      validateVersionEvidence(consistentEvidence, 'v2.9.1')
     ).toEqual({
-      version: '2.9.0',
-      tag: 'v2.9.0',
+      version: '2.9.1',
+      tag: 'v2.9.1',
       sourceCount: 6
     })
   })
@@ -98,7 +98,7 @@ describe('M-046 release version preflight', () => {
     expect(() =>
       validateVersionEvidence(
         { ...consistentEvidence, packageLockRoot: '2.0.6-alpha' },
-        'v2.9.0'
+        'v2.9.1'
       )
     ).toThrowError(
       expect.objectContaining({
@@ -125,7 +125,7 @@ describe('M-046 release version preflight', () => {
   it('CLI emits the stable success marker for the target tag', () => {
     const result = spawnSync(
       process.execPath,
-      ['tools/release-preflight.mjs', '--tag', 'v2.9.0'],
+      ['tools/release-preflight.mjs', '--tag', 'v2.9.1'],
       { cwd: workspaceRoot, encoding: 'utf8' }
     )
 

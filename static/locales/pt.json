@@ -1075,7 +1075,7 @@
   },
   "whatsNew": {
     "title": "Novidades",
-    "also": "Também: salvamento automático, temas GitHub, central de notificações, lugar memorizado, Windows corrigido.",
+    "also": "Correções de edição e navegação.",
     "seeEverything": "Ver todas as novidades",
     "eyebrow": "Mark {version}",
     "v2_4_0": {
@@ -1234,6 +1234,24 @@
       "rollback": {
         "title": "Reversão em um passo",
         "text": "O atualizador do Mark guarda um instantâneo; Roll Back na ajuda o restaura."
+      }
+    },
+    "v2_9_1": {
+      "sheet": {
+        "title": "Novidades mais legíveis",
+        "text": "Os títulos ficam alinhados aos ícones e o texto ocupa menos espaço."
+      },
+      "delete": {
+        "title": "Apagar entre blocos",
+        "text": "Ao apagar ou recortar vários blocos, o cursor fica na posição correta."
+      },
+      "tabs": {
+        "title": "Abas mais rápidas",
+        "text": "Alternar para um documento longo exige menos trabalho de renderização."
+      },
+      "outline": {
+        "title": "Título ativo no sumário",
+        "text": "O sumário destaca o título para o qual você pulou."
       }
     }
   },
