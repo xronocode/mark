@@ -68,6 +68,32 @@
             }
           ]
         }
+      },
+      {
+        "id": "OPS-RELOAD-CHECKPOINT",
+        "summary": "Reuse one saved document checkpoint check across external reload paths.",
+        "commits": [
+          "0d2e523b20b28814e32d48ea476514420850dad2"
+        ],
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "node node_modules/vitest/vitest.mjs run tests/renderer/store/live-reload.test.js",
+              "result": "All 74 tests passed. The three runtime files and the test file match the reviewed PR head at the port commit.",
+              "date": "2026-12-07",
+              "build": "027251b871c055639f09e4fb34f40bd7cff3c011",
+              "evidence": "tests/renderer/store/live-reload.test.js"
+            }
+          ],
+          "manual": [],
+          "intentionallyUnverified": [
+            {
+              "section": "manual",
+              "scenario": "Reload an externally changed document in the final installed candidate.",
+              "reason": "The exact installed candidate will be tested as part of the combined acceptance matrix."
+            }
+          ]
+        }
       }
     ],
     "notPresent": []
@@ -88,6 +114,13 @@
         "classification": "operational",
         "itemIds": [
           "OPS-DEPENDABOT-387"
+        ]
+      },
+      {
+        "sha": "0d2e523b20b28814e32d48ea476514420850dad2",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-RELOAD-CHECKPOINT"
         ]
       }
     ]
