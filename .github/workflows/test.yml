@@ -74,6 +74,11 @@ on:
   pull_request:
     branches: [main, integ/techdebt]
   workflow_dispatch:
+    inputs:
+      installed_previous_profile:
+        description: Exercise the installed previous macOS release with the exact candidate session projection
+        type: boolean
+        default: false
 
 concurrency:
   group: test-${{ github.ref }}
@@ -87,8 +92,41 @@ permissions:
   pull-requests: read
 
 jobs:
+  installed-previous-profile:
+    name: Previous macOS release session compatibility
+    if: github.event_name == 'workflow_dispatch' && inputs.installed_previous_profile
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - name: Checkout the candidate-bound QA recipe
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Exercise the published package
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$(cd "$RUNNER_TEMP" && pwd -P)/mark-previous-profile"
+          mkdir "$evidence"
+          archive="$evidence/Mark_2.9.1_aarch64.app.tar.gz"
+          curl --fail --location --silent --show-error --proto '=https' --retry 2 \
+            --output "$archive" https://github.com/xronocode/mark/releases/download/v2.9.1/Mark_2.9.1_aarch64.app.tar.gz
+          node .github/qa/macos-previous-profile/run.mjs "$evidence" "$archive"
+          rm "$archive"
+      - name: Retain compatibility receipts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: previous-profile-0f3ccf8e
+          path: |
+            ${{ runner.temp }}/mark-previous-profile/portable-input-profile.json
+            ${{ runner.temp }}/mark-previous-profile/previous-version-native.log
+            ${{ runner.temp }}/mark-previous-profile/verified-previous-version-session.json
+          if-no-files-found: warn
+
   changes:
     name: change classification
+    if: ${{ !inputs.installed_previous_profile }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -113,7 +151,7 @@ jobs:
   renderer-unit:
     name: renderer unit (${{ matrix.os }})
     needs: [changes]
-    if: github.event_name != 'pull_request' || needs.changes.outputs.docs_only != 'true'
+    if: ${{ !inputs.installed_previous_profile && (github.event_name != 'pull_request' || needs.changes.outputs.docs_only != 'true') }}
     strategy:
       fail-fast: false
       matrix:
@@ -169,7 +207,7 @@ jobs:
   backend-unit:
     name: backend unit (${{ matrix.os }})
     needs: [changes]
-    if: github.event_name != 'pull_request' || needs.changes.outputs.docs_only != 'true'
+    if: ${{ !inputs.installed_previous_profile && (github.event_name != 'pull_request' || needs.changes.outputs.docs_only != 'true') }}
     strategy:
       fail-fast: false
       matrix:
@@ -277,7 +315,7 @@ jobs:
   renderer-e2e:
     name: renderer e2e playwright (macos-15)
     needs: [changes]
-    if: github.event_name != 'pull_request' || needs.changes.outputs.docs_only != 'true'
+    if: ${{ !inputs.installed_previous_profile && (github.event_name != 'pull_request' || needs.changes.outputs.docs_only != 'true') }}
     runs-on: macos-15
     # C-LARGE-DOC-STAGE-0: raised from 25 — the webkit-perf characterization
     # oracles add ~5 minutes of WebKit suites; the first full green run took
@@ -372,7 +410,7 @@ jobs:
   quicklook-native:
     name: QuickLook native boundary (macos-15)
     needs: [changes]
-    if: github.event_name != 'pull_request' || needs.changes.outputs.docs_only != 'true'
+    if: ${{ !inputs.installed_previous_profile && (github.event_name != 'pull_request' || needs.changes.outputs.docs_only != 'true') }}
     runs-on: macos-15
     timeout-minutes: 5
     permissions:
@@ -403,7 +441,7 @@ jobs:
     name: status check
     needs: [changes, renderer-unit, backend-unit, renderer-e2e, quicklook-native]
     runs-on: ubuntu-latest
-    if: always()
+    if: ${{ always() && !inputs.installed_previous_profile }}
     steps:
       - name: aggregate
         run: |
