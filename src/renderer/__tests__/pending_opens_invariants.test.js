@@ -14,7 +14,7 @@
 
 // CHANGE_SUMMARY:
 //   - C-BOOKMARK-BOOTSTRAP-CONTRACT: compare ready counts with actual main
-//     and Settings registrations; only main may consume bookmark warnings.
+//     and Settings registrations; ready editors may consume bookmark warnings.
 
 // ─── per-file mocks (mirror bootstrap-ipc.test.js) ─────────────────
 
@@ -322,7 +322,7 @@ describe('V-M-025 trace-invariants (log-grep parser)', () => {
 
   it.each([
     ['main', 18],
-    ['editor-1234', 17],
+    ['editor-1234', 18],
     ['settings', 10]
   ])('LISTENERS_READY matches all %s registrations (count=%i)', async (windowLabel, expectedCount) => {
     const { trace, handlers, invoke } = await runBootstrapWithTrace({ drainPaths: [], windowLabel })
@@ -336,8 +336,8 @@ describe('V-M-025 trace-invariants (log-grep parser)', () => {
     expect(handlers.has('mt::open-file-failed')).toBe(isEditor)
     expect(handlers.has('mt::activate-owned-document')).toBe(isEditor)
     expect(invoke.mock.calls.some(([command]) => command === 'mt_drain_pending_opens')).toBe(isEditor)
-    expect(handlers.has('mt::bookmark-persistence-warning')).toBe(windowLabel === 'main')
+    expect(handlers.has('mt::bookmark-persistence-warning')).toBe(isEditor)
     expect(invoke.mock.calls.some(([command]) => command === 'mt_take_bookmark_persistence_warning'))
-      .toBe(windowLabel === 'main')
+      .toBe(isEditor)
   })
 })
