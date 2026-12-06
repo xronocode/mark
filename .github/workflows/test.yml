@@ -99,7 +99,7 @@ permissions:
 jobs:
   windows-graphics-probe:
     name: Windows 11 ARM graphics probe
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qa/mark-2.9.2-windows-11-graphics'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qa/mark-2.9.2-windows-11-mica-final'
     runs-on: windows-11-arm
     timeout-minutes: 8
     permissions: {}
@@ -144,7 +144,7 @@ jobs:
 
   windows-arm-coverage-probe:
     name: Windows ARM LLVM coverage runtime probe
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qa/mark-2.9.2-windows-11-graphics' && inputs.probe_arm_coverage
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qa/mark-2.9.2-windows-11-mica-final' && inputs.probe_arm_coverage
     runs-on: windows-11-arm
     timeout-minutes: 10
     permissions: {}
@@ -245,8 +245,8 @@ jobs:
           if-no-files-found: error
 
   windows-installed-mica:
-    name: Windows 11 ARM host, x64 installed Mica (0f3ccf8e)
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qa/mark-2.9.2-windows-11-graphics' && inputs.installed_mica
+    name: Windows 11 ARM host, x64 installed Mica (26216c17)
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qa/mark-2.9.2-windows-11-mica-final' && inputs.installed_mica
     runs-on: windows-11-arm
     timeout-minutes: 55
     permissions:
@@ -255,7 +255,7 @@ jobs:
       - name: Checkout the exact candidate
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: 0f3ccf8e1484f2856904635a4f02f8af8e09a566
+          ref: 26216c17f9a93fbb3f8872e34efa5ff1ccf67f77
           path: candidate
           persist-credentials: false
       - name: Set up the pinned Node version
@@ -267,12 +267,12 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           Set-StrictMode -Version Latest
-          $revision = '0f3ccf8e1484f2856904635a4f02f8af8e09a566'
-          $tree = '406c1105d6ea0be3d4eb6e26e057cab5cf305c71'
+          $revision = '26216c17f9a93fbb3f8872e34efa5ff1ccf67f77'
+          $tree = 'dad9622016b1ea2e0b7a4343a4ae676e32589923'
           $hostTriple = 'aarch64-pc-windows-msvc'
           $triple = 'x86_64-pc-windows-msvc'
-          $identity = 'com.xronocode.mark.qa.multiwindow.0f3ccf8e-mica-x64'
-          $root = Join-Path $env:RUNNER_TEMP 'mark-mica-0f3ccf8e'
+          $identity = 'com.xronocode.mark.qa.multiwindow.26216c17-mica-x64'
+          $root = Join-Path $env:RUNNER_TEMP 'mark-mica-26216c17'
           $evidence = Join-Path $root 'evidence'
           $fixtureRoot = Join-Path $root 'documents'
           $target = Join-Path $root 'target'
@@ -706,13 +706,13 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: windows-11-arm-host-x64-installed-mica-0f3ccf8e
-          path: ${{ runner.temp }}/mark-mica-0f3ccf8e/evidence
+          name: windows-11-arm-host-x64-installed-mica-26216c17
+          path: ${{ runner.temp }}/mark-mica-26216c17/evidence
           if-no-files-found: warn
 
   changes:
     name: change classification
-    if: github.ref != 'refs/heads/qa/mark-2.9.2-windows-11-graphics'
+    if: github.ref != 'refs/heads/qa/mark-2.9.2-windows-11-mica-final'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -1027,7 +1027,7 @@ jobs:
     name: status check
     needs: [changes, renderer-unit, backend-unit, renderer-e2e, quicklook-native]
     runs-on: ubuntu-latest
-    if: ${{ always() && github.ref != 'refs/heads/qa/mark-2.9.2-windows-11-graphics' }}
+    if: ${{ always() && github.ref != 'refs/heads/qa/mark-2.9.2-windows-11-mica-final' }}
     steps:
       - name: aggregate
         run: |
