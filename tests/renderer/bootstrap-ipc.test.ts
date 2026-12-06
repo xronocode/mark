@@ -212,7 +212,33 @@ describe('bootstrap-ipc / setupIpcListeners', () => {
     invoke.mockReset()
   })
 
-  it('Settings boot cannot register or consume the main-window permission warning', async () => {
+  it('a ready secondary editor consumes a pending bookmark warning', async () => {
+    const { getCurrentWindow } = await import('@tauri-apps/api/window')
+    const { invoke } = await import('@tauri-apps/api/core')
+    const previous = getCurrentWindow()
+    getCurrentWindow.mockReturnValue({ ...previous, label: 'editor-secondary' })
+    invoke.mockImplementation(async (command: string) => command === 'mt_take_bookmark_persistence_warning' ? true : [])
+    try {
+      const { setupIpcListeners, handlers } = await freshBootstrap()
+      const notification = (await import('@/services/notification')).default
+      const notify = vi.spyOn(notification, 'notify').mockImplementation(() => {})
+      try {
+        await setupIpcListeners()
+        expect(handlers.has('mt::bookmark-persistence-warning')).toBe(true)
+        expect(invoke).toHaveBeenCalledWith('mt_take_bookmark_persistence_warning')
+        expect(notify).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+          dedupKey: 'bookmark-persistence-failure', sticky: true
+        }))
+      } finally {
+        notify.mockRestore()
+      }
+    } finally {
+      invoke.mockReset()
+      getCurrentWindow.mockReturnValue(previous)
+    }
+  })
+
+  it('Settings boot cannot register or consume the editor permission warning', async () => {
     const { getCurrentWindow } = await import('@tauri-apps/api/window')
     const { invoke } = await import('@tauri-apps/api/core')
     const mainWindow = getCurrentWindow()

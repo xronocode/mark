@@ -22,6 +22,7 @@
 //            retained as migration provenance.
 //
 // CHANGE_SUMMARY:
+//   - C-EDITOR-MULTIWINDOW: cover bookmark warning recovery in a ready secondary editor.
 //   - 2026-12-05 C-EDITOR-MULTIWINDOW: register native Close before reporting editor readiness.
 //   - 2026-11-15 C-BOOKMARK-PERSISTENCE-DURABILITY: queued permission warnings
 //     recover after pending opens and on content-free live wakeups.
@@ -151,7 +152,7 @@ const setupIpcListenersImpl = async () => {
   const editorStore = useEditorStore()
   const label = getCurrentWindow().label
   const isEditor = label === 'main' || label.startsWith('editor-')
-  const drainBookmarkWarning = label === 'main'
+  const drainBookmarkWarning = isEditor
     ? createBookmarkPersistenceWarningDrain({
       invoke, notify: (options) => notice.notify(options), translate: t
     })

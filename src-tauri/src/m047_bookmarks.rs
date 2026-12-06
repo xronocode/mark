@@ -22,8 +22,8 @@
 //   BookmarkError - typed creation, state, serialization and persistence failure.
 //   remember - atomically persist a granted bookmark or return a typed failure
 //   report_persistence_failure - queue a content-free warning while keeping current access
-//   install_warning_notifier - install the main-renderer wakeup callback
-//   take_persistence_warning - consume a pending warning only for the main window.
+//   install_warning_notifier - install the live editor wakeup callback
+//   take_persistence_warning - consume a pending warning only after native editor admission.
 //   ensure_access - Resolve a stored bookmark and carry its temporary access through a file operation.
 //   BookmarkAccess - Resolved filesystem path and its optional native scope lease.
 //   BookmarkAccess::as_str - Borrow the resolved filesystem path while retaining access.
@@ -31,6 +31,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-MULTIWINDOW: coalesce bookmark warnings for consumption by a ready editor.
 //   - 2026-11-15 C-BOOKMARK-PERSISTENCE-DURABILITY: atomic snapshot commit
 //     before memory/eviction; typed failures and queued visible warnings.
 //   - 2026-09-21 C-15 T-113: initial module — sandbox persistence for
@@ -300,10 +301,8 @@ pub fn report_persistence_failure(error: &BookmarkError) {
     }
 }
 
-pub fn take_persistence_warning(window_label: &str) -> bool {
-    // Settings has a separate Pinia store and no mounted notification stack.
-    // Only the window that can render the visible notice owns consumption.
-    window_label == "main" && WARNING_PENDING.swap(false, std::sync::atomic::Ordering::SeqCst)
+pub fn take_persistence_warning(ready_editor: bool) -> bool {
+    ready_editor && WARNING_PENDING.swap(false, std::sync::atomic::Ordering::SeqCst)
 }
 // END_BLOCK_BOOKMARK_WARNING_QUEUE
 
@@ -857,18 +856,16 @@ mod tests {
 
     #[test]
     fn failure_warning_is_content_free_and_consumed_once() {
-        while take_persistence_warning("main") {}
+        while take_persistence_warning(true) {}
         let error = BookmarkError::Io {
             stage: "write",
             source: std::io::Error::other("sensitive fixture details"),
         };
         report_persistence_failure(&error);
         report_persistence_failure(&error);
-        assert!(!take_persistence_warning("settings"));
-        assert!(!take_persistence_warning("other"));
-        assert!(!take_persistence_warning(""));
-        assert!(take_persistence_warning("main"));
-        assert!(!take_persistence_warning("main"));
+        assert!(!take_persistence_warning(false));
+        assert!(take_persistence_warning(true));
+        assert!(!take_persistence_warning(true));
         assert!(!error.to_string().contains("sensitive"));
     }
 }

@@ -48,6 +48,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-MULTIWINDOW: deliver bookmark warnings to a live editor and authorize the drain by readiness.
 //   - C-EDITOR-MULTIWINDOW T-005: register the AppKit Quit guard during macOS setup.
 //   - C-EDITOR-MULTIWINDOW T-003: bind the cold launch drain to readiness and retain each request’s own open options.
 //   - 2026-11-23 C-EXT-DELIVERY-HONESTY T-003: the in-source M-045 B5a setup
@@ -293,8 +294,11 @@ impl PendingOpens {
 
 /// Consume the content-free pending permission warning after renderer readiness.
 #[tauri::command]
-fn mt_take_bookmark_persistence_warning(window: tauri::WebviewWindow) -> bool {
-    m047_bookmarks::take_persistence_warning(window.label())
+fn mt_take_bookmark_persistence_warning(
+    window: tauri::WebviewWindow,
+    editors: tauri::State<'_, m001_editor_windows::EditorWindows>,
+) -> bool {
+    m047_bookmarks::take_persistence_warning(editors.ready_target(window.label()).is_some())
 }
 
 #[tauri::command]
@@ -790,9 +794,9 @@ fn main() {
             let bookmark_warning_handle = handle.clone();
             m047_bookmarks::install_warning_notifier(move || {
                 let editors = bookmark_warning_handle.state::<m001_editor_windows::EditorWindows>();
-                let delivered = editors.target("main").is_some_and(|editor| {
+                let delivered = editors.attention_target().is_some_and(|editor| {
                     matches!(
-                        editor.emit_to_registered(
+                        editor.emit_private(
                             &bookmark_warning_handle,
                             "mt::bookmark-persistence-warning",
                             (),
