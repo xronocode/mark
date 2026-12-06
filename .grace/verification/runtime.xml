@@ -502,6 +502,7 @@
       <Command>cargo test --manifest-path src-tauri/Cargo.toml --bin mark m013b</Command>
       </Commands>
       <Scenarios>
+        <Scenario>C-EDITOR-MULTIWINDOW T-003: retain the absence of a Save As destination at native picker approval. File creation fails if the destination appears before writing. Test exact, case and Unicode-equivalent names after both paths have passed validation, and verify that distinct names remain writable and explicit replacement still works.</Scenario>
         <Scenario>C-EDITOR-MULTIWINDOW T-003: a shared grant does not authorize mutation of a document adopted by another editor. The native reservation refuses the competing write and preserves the original bytes. The owning editor can write the same path. Move rejects an alias to a foreign source and occupied destinations, retains the old claim after an I/O failure, and transfers the claim to the successful destination. The Trash check distinguishes a foreign file or parent from an authorized call on a build without native Trash.</Scenario>
         <scenario-metadata-t001-vm002>T-001: common byte writer retains sandbox/symlink/size and text/binary facade behavior. In-place writer is not atomic; encoding rejection occurs before this function is called.</scenario-metadata-t001-vm002>
         <Scenario>scenario-1: read/write UTF-8 roundtrip preserves bytes.</Scenario>

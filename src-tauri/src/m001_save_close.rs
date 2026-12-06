@@ -47,6 +47,7 @@
 //   AppQuit::defer_window_launch - Retain an explicit CLI window batch while cancelling Quit.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-MULTIWINDOW T-003: save a newly chosen pathname only through an exclusive file open.
 //   - C-EDITOR-MULTIWINDOW T-005: show a native notice when startup prevents Close or Quit.
 //   - C-EDITOR-MULTIWINDOW T-004/T-005: carry only native-authorized paths into the final session.
 //   - C-EDITOR-MULTIWINDOW T-005: return focus to the owner of an active Close when Quit is blocked.
@@ -234,6 +235,7 @@ fn save_to_owned_path(
 ) -> Result<Option<SavedTabState>, String> {
     let bookmark = crate::m047_bookmarks::ensure_access(target_path);
     let target = resolve_snapshot_path(bookmark.as_str())?;
+    let create_new = was_picked && !target.try_exists().unwrap_or(false);
     let access = security.authorize(editor, &target, "mt::response-file-save");
     let legacy_fence;
     let fence = match access.as_ref() {
@@ -248,7 +250,7 @@ fn save_to_owned_path(
     let source = (!was_picked).then_some(target.as_path());
     let _reservation = editors.reserve_save_target(editor, source, &target)?;
     let canonical = target.to_str().ok_or("MT_DOCUMENT_INVALID_PATH")?;
-    let mut saved = save_to_path_inner(fence, id, canonical, markdown, was_picked)?;
+    let mut saved = save_to_path_with_mode(fence, id, canonical, markdown, was_picked, create_new)?;
     if let Some(result) = &mut saved {
         result.pathname = target_path.into();
         result.filename = Path::new(target_path).file_name().and_then(|name| name.to_str()).unwrap_or("").into();
@@ -263,18 +265,30 @@ fn save_to_owned_path(
 /// success, and produces the same error text the renderer expects.
 /// Extracted so unit tests can exercise the save flow without an
 /// AppHandle / Tauri runtime.
+#[cfg(test)]
 pub(crate) fn save_to_path_inner(
-    sandbox: &std::path::Path,
+    sandbox: &Path,
     id: &str,
     target_path: &str,
     markdown: &str,
     was_picked: bool,
 ) -> Result<Option<SavedTabState>, String> {
+    save_to_path_with_mode(sandbox, id, target_path, markdown, was_picked, false)
+}
+
+fn save_to_path_with_mode(
+    sandbox: &Path,
+    id: &str,
+    target_path: &str,
+    markdown: &str,
+    was_picked: bool,
+    create_new: bool,
+) -> Result<Option<SavedTabState>, String> {
     // C-SEC-SAVE-HANDLE: this is the only disk write of the save route; it
     // funnels through the hardened M-002 writer (fence-before-open), so a
     // planted race-window mutation surfaces here as the renderer-expected
     // MT_FS_PATH_DENIED-family error string.
-    match crate::m013b::fs::fs_write_inner(target_path, markdown, sandbox) {
+    match crate::m013b::fs::write_document_bytes(target_path, markdown.as_bytes(), sandbox, create_new) {
         Ok(()) => {
             safe_eprintln!("[m001][save_close][BLOCK_FILE_SAVED id={id} path={target_path} was_picked={was_picked}]");
             let filename = std::path::Path::new(target_path)
@@ -412,13 +426,14 @@ pub(crate) fn write_document_snapshot_inner(
     sandbox: &std::path::Path,
     request: DocumentWriteRequest,
 ) -> Result<DocumentWriteReply, String> {
-    write_document_snapshot_at(sandbox, request, None)
+    write_document_snapshot_at(sandbox, request, None, false)
 }
 
 fn write_document_snapshot_at(
     sandbox: &Path,
     request: DocumentWriteRequest,
     authorized_path: Option<&Path>,
+    create_new: bool,
 ) -> Result<DocumentWriteReply, String> {
     if request.request_id.is_empty() || request.document_token.is_empty() || request.id.is_empty() {
         return Err("MT_DOCUMENT_INVALID_OWNER".into());
@@ -454,8 +469,14 @@ fn write_document_snapshot_at(
         Some(path) => path.to_str().ok_or("MT_DOCUMENT_INVALID_PATH")?,
         None => &request.target_path,
     };
-    crate::m013b::fs::fs_write_bytes_inner(write_path, &bytes, sandbox)
-        .map_err(|_| "MT_DOCUMENT_WRITE_FAILED")?;
+    crate::m013b::fs::write_document_bytes(write_path, &bytes, sandbox, create_new)
+        .map_err(|error| {
+            if error.code == crate::m013b::fs::MT_FS_DESTINATION_EXISTS {
+                "MT_DOCUMENT_DESTINATION_OWNED"
+            } else {
+                "MT_DOCUMENT_WRITE_FAILED"
+            }
+        })?;
     safe_eprintln!(
         "[m001][save_close][BLOCK_DOCUMENT_SNAPSHOT_WRITTEN revision={}]",
         request.revision
@@ -484,14 +505,14 @@ fn write_owned_document_snapshot(
     request: DocumentWriteRequest,
 ) -> Result<DocumentWriteReply, String> {
     let target = resolve_snapshot_path(&request.target_path)?;
-    let picked = editors.consume_save_target(
+    let picked_create_new = editors.consume_save_target(
         editor, &request.document_token, &request.request_id, &target,
     );
     let source = (!request.source_path.is_empty())
         .then(|| resolve_snapshot_path(&request.source_path))
         .transpose()?;
     let current_document = source.as_deref() == Some(&target);
-    if !picked && !current_document {
+    if picked_create_new.is_none() && !current_document {
         return Err("MT_DOCUMENT_PATH_DENIED".into());
     }
 
@@ -499,7 +520,7 @@ fn write_owned_document_snapshot(
     let legacy_fence;
     let fence = match access.as_ref() {
         Ok(access) => access.fence(),
-        Err(_) if picked => &target,
+        Err(_) if picked_create_new.is_some() => &target,
         Err(_) if editor.label() == "main" => {
             legacy_fence = security.sandbox();
             &legacy_fence
@@ -512,10 +533,10 @@ fn write_owned_document_snapshot(
     let previous = editors.save_source_claim(
         editor, source.as_deref(), request.native_open_ticket.as_deref(),
     )?;
-    let mut reply = write_document_snapshot_at(fence, request, Some(&target))?;
+    let mut reply = write_document_snapshot_at(fence, request, Some(&target), picked_create_new.unwrap_or(false))?;
     reply.open_ticket = reservation.prepare_saved_document(editor, &target, previous)?
         .map(|ticket| ticket.wire());
-    if picked && access.is_err() {
+    if picked_create_new.is_some() && access.is_err() {
         let _ = security.grant(editor, &target, GrantKind::File, None);
     }
     Ok(reply)
@@ -1469,6 +1490,40 @@ mod tests {
         assert!(editors.begin_save_picker(&a, "new-tab", "replaced-window"));
         editors.remove(&a);
         assert!(!editors.settle_save_picker(&a, "new-tab", "replaced-window", None));
+    }
+
+    #[test]
+    fn native_save_as_only_creates_a_destination_that_was_absent_at_selection() {
+        let editors = EditorWindows::default();
+        let editor = editors.register_primary().unwrap();
+        let security = SecurityCtx::default();
+        security.register_editor(&editor);
+        let root = TempDir::new().unwrap();
+        let destination = root.path().canonicalize().unwrap().join("new.md");
+        let request = snapshot_request(&destination);
+        assert!(editors.begin_save_picker(&editor, &request.document_token, &request.request_id));
+        assert!(editors.settle_save_picker(
+            &editor, &request.document_token, &request.request_id, Some(destination.clone()),
+        ));
+
+        std::fs::write(&destination, b"another writer").unwrap();
+        assert_eq!(
+            write_owned_document_snapshot(&editors, &security, &editor, request).unwrap_err(),
+            "MT_DOCUMENT_DESTINATION_OWNED"
+        );
+        assert_eq!(std::fs::read(&destination).unwrap(), b"another writer");
+        assert!(editors.document_ticket(&editor, &destination).is_none());
+        assert!(security.authorize(&editor, &destination, "save").is_err());
+
+        let mut confirmed = snapshot_request(&destination);
+        confirmed.request_id = "explicit-replacement".into();
+        assert!(editors.begin_save_picker(&editor, &confirmed.document_token, &confirmed.request_id));
+        assert!(editors.settle_save_picker(
+            &editor, &confirmed.document_token, &confirmed.request_id, Some(destination.clone()),
+        ));
+        let saved = write_owned_document_snapshot(&editors, &security, &editor, confirmed).unwrap();
+        assert!(saved.open_ticket.is_some());
+        assert_eq!(std::fs::read(&destination).unwrap(), b"fresh\n");
     }
 
     #[test]

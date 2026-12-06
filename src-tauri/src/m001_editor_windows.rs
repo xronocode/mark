@@ -54,7 +54,7 @@
 //   PathMutation::commit_move - Transfer the source document claim after a successful native move.
 //   EditorWindows::begin_save_picker - Capture the invoking editor and document before showing a save dialog.
 //   EditorWindows::settle_save_picker - Record or cancel only the current dialog request.
-//   EditorWindows::consume_save_target - Consume a matching destination for a single snapshot write.
+//   EditorWindows::consume_save_target - Consume a matching destination and preserve its exclusive-create requirement.
 //   EditorWindows::reserve_save_target - Reserve the source and destination for a snapshot write.
 //   EditorWindows::save_source_claim - Validate the writer against its current document ticket.
 //   PathMutation::prepare_saved_document - Hold the saved destination until the originating tab acknowledges it.
@@ -81,6 +81,7 @@
 //   EditorWindows::unfreeze_editor - Release one editor after a failed individual Close.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-MULTIWINDOW T-003: bind an absent destination to exclusive creation for its entire picker approval.
 //   - C-EDITOR-MULTIWINDOW T-005: defer Close through startup and distinguish starting editors in Quit.
 //   - C-EDITOR-MULTIWINDOW T-003: time out reserved and attaching open tickets without touching adopted documents.
 //   - C-EDITOR-MULTIWINDOW T-005: identify the active Close owner when an existing prompt blocks app Quit.
@@ -326,7 +327,12 @@ struct DocumentClaim {
 
 struct SaveSelection {
     request: String,
-    path: Option<PathBuf>,
+    target: Option<SaveDestination>,
+}
+
+struct SaveDestination {
+    path: PathBuf,
+    create_new: bool,
 }
 
 struct MutationReservation {
@@ -999,7 +1005,7 @@ impl EditorWindows {
         }
         state.save_selections.insert(
             (editor.clone(), document.into()),
-            SaveSelection { request: request.into(), path: None },
+            SaveSelection { request: request.into(), target: None },
         );
         true
     }
@@ -1011,16 +1017,21 @@ impl EditorWindows {
         request: &str,
         path: Option<PathBuf>,
     ) -> bool {
+        // Check existence before locking the registry. If it is unknown, only allow creation.
+        let target = path.map(|path| SaveDestination {
+            create_new: !path.try_exists().unwrap_or(false),
+            path,
+        });
         let mut state = self.lock();
         let key = (editor.clone(), document.into());
         let Some(selection) = state.save_selections.get_mut(&key) else {
             return false;
         };
-        if selection.request != request || selection.path.is_some() {
+        if selection.request != request || selection.target.is_some() {
             return false;
         }
-        if path.is_some() {
-            selection.path = path;
+        if target.is_some() {
+            selection.target = target;
         } else {
             state.save_selections.remove(&key);
         }
@@ -1033,16 +1044,14 @@ impl EditorWindows {
         document: &str,
         request: &str,
         path: &Path,
-    ) -> bool {
+    ) -> Option<bool> {
         let mut state = self.lock();
         let key = (editor.clone(), document.into());
-        if !state.save_selections.get(&key).is_some_and(|selection| {
-            selection.request == request && selection.path.as_deref() == Some(path)
-        }) {
-            return false;
-        }
+        let selection = state.save_selections.get(&key).filter(|selection| selection.request == request)?;
+        let target = selection.target.as_ref().filter(|target| target.path == path)?;
+        let create_new = target.create_new;
         state.save_selections.remove(&key);
-        true
+        Some(create_new)
     }
 
     pub(crate) fn reserve_mutation(
@@ -2458,11 +2467,11 @@ mod open_ownership {
         assert!(editors.settle_save_picker(&first, "shared-tab", "shared-request", Some(first_path.clone())));
         assert!(!editors.settle_save_picker(&first, "shared-tab", "shared-request", Some(second_path.clone())));
         assert!(editors.settle_save_picker(&second, "shared-tab", "shared-request", None));
-        assert!(!editors.consume_save_target(&second, "shared-tab", "shared-request", &first_path));
-        assert!(!editors.consume_save_target(&first, "shared-tab", "shared-request", &second_path));
-        assert!(!editors.consume_save_target(&first, "shared-tab", "old-request", &first_path));
-        assert!(editors.consume_save_target(&first, "shared-tab", "shared-request", &first_path));
-        assert!(!editors.consume_save_target(&first, "shared-tab", "shared-request", &first_path));
+        assert!(editors.consume_save_target(&second, "shared-tab", "shared-request", &first_path).is_none());
+        assert!(editors.consume_save_target(&first, "shared-tab", "shared-request", &second_path).is_none());
+        assert!(editors.consume_save_target(&first, "shared-tab", "old-request", &first_path).is_none());
+        assert_eq!(editors.consume_save_target(&first, "shared-tab", "shared-request", &first_path), Some(true));
+        assert!(editors.consume_save_target(&first, "shared-tab", "shared-request", &first_path).is_none());
 
         assert!(editors.begin_save_picker(&first, "shared-tab", "retiring"));
         assert!(editors.begin_save_picker(&second, "shared-tab", "retiring"));
@@ -2470,7 +2479,7 @@ mod open_ownership {
         assert!(!editors.begin_save_picker(&first, "shared-tab", "retiring"));
         assert!(!editors.settle_save_picker(&first, "shared-tab", "retiring", Some(first_path)));
         assert!(editors.settle_save_picker(&second, "shared-tab", "retiring", Some(second_path.clone())));
-        assert!(editors.consume_save_target(&second, "shared-tab", "retiring", &second_path));
+        assert_eq!(editors.consume_save_target(&second, "shared-tab", "retiring", &second_path), Some(true));
     }
 
     #[test]

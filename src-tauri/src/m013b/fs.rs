@@ -7,7 +7,7 @@
 //          C-SEC-SAVE-HANDLE fence-before-open invariant: write_validated_bytes
 //          runs its LAST m010_security::check_path re-fence AFTER all directory
 //          mutation (create_dir_all) and immediately before the only opening
-//          syscall (fs::File::create on the re-validated path), denying any
+//          syscall (create or exclusive create on the re-validated path), denying any
 //          canonical-resolution change introduced inside the window with the
 //          MT_FS_PATH_DENIED family (BLOCK_REVALIDATION_CHANGED). Deny-only-NEW-
 //          links: a link planted in the window changes the re-fence canonical
@@ -37,6 +37,8 @@
 //   mt_fs_read - native text read command.
 //   fs_write_inner - UTF-8 compatibility facade.
 //   fs_write_bytes_inner - sandboxed byte writer after caller prevalidation.
+//   MT_FS_DESTINATION_EXISTS - a destination appeared after explicit creation was authorized.
+//   write_document_bytes - preserve an exclusive-create request through the validated writer.
 //   mt_fs_write - native UTF-8 write command.
 //   set_race_window_hook - Test-only (cfg(test)) race-injection seam setter;
 //     registers a path-keyed action fired between directory mutation and the
@@ -61,6 +63,7 @@
 //   mt_fs_move - native move command.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-MULTIWINDOW T-003: use exclusive filesystem creation for newly chosen document paths.
 //   - C-EDITOR-MULTIWINDOW T-003: direct writes and deletion reserve the authorized destination.
 //     Native move reserves both paths and transfers the open document claim on success.
 //   - 2026-11-21 C-SEC-SAVE-HANDLE: fence-before-open invariant in the shared
@@ -256,13 +259,23 @@ pub(crate) fn fs_write_inner(path: &str, content: &str, sandbox: &Path) -> Resul
 }
 
 /// Validated byte writer. Encoding errors must be resolved before this boundary.
+pub(crate) const MT_FS_DESTINATION_EXISTS: &str = "MT_FS_DESTINATION_EXISTS";
+
 pub(crate) fn fs_write_bytes_inner(path: &str, bytes: &[u8], sandbox: &Path) -> Result<(), IpcError> {
-    write_validated_bytes(path, bytes, sandbox, "mt::fs::write")?;
+    write_document_bytes(path, bytes, sandbox, false)
+}
+
+pub(crate) fn write_document_bytes(
+    path: &str, bytes: &[u8], sandbox: &Path, create_new: bool,
+) -> Result<(), IpcError> {
+    write_validated_bytes(path, bytes, sandbox, "mt::fs::write", create_new)?;
     safe_eprintln!("[FsCmd][write][BLOCK_WRITE_TO_DISK path={} bytes={} fsync=true]", redact(path), bytes.len());
     Ok(())
 }
 
-fn write_validated_bytes(path: &str, bytes: &[u8], sandbox: &Path, cmd: &str) -> Result<(), IpcError> {
+fn write_validated_bytes(
+    path: &str, bytes: &[u8], sandbox: &Path, cmd: &str, create_new: bool,
+) -> Result<(), IpcError> {
     safe_eprintln!("[FsCmd][write][BLOCK_VALIDATE_PATH path={}]", redact(path));
     // (1) C-SEC-SAVE-HANDLE first fence — unchanged M-010 boundary check.
     let validated = m010_security::check_path(sandbox, Path::new(path))
@@ -296,11 +309,23 @@ fn write_validated_bytes(path: &str, bytes: &[u8], sandbox: &Path, cmd: &str) ->
     //     with no filesystem work between (4) and here (the comparison is pure).
     //     Residual single-pathwalk race between (4) and this open is stated in
     //     the module contract, not hidden.
-    let mut file = fs::File::create(&revalidated).map_err(|e| IpcError::from_io(cmd, e))?;
-    // (7) unchanged in-place, non-atomic write semantics.
+    let mut file = open_validated_write_target(&revalidated, cmd, create_new)?;
+    // (7) write and sync through the validated handle.
     file.write_all(bytes).map_err(|e| IpcError::from_io(cmd, e))?;
     file.sync_all().map_err(|e| IpcError::from_io(cmd, e))?;
     Ok(())
+}
+
+fn open_validated_write_target(path: &Path, command: &str, create_new: bool) -> Result<fs::File, IpcError> {
+    let result = if create_new { fs::File::create_new(path) } else { fs::File::create(path) };
+    result.map_err(|error| {
+        let exists = create_new && error.kind() == std::io::ErrorKind::AlreadyExists;
+        let mut error = IpcError::from_io(command, error);
+        if exists {
+            error.code = MT_FS_DESTINATION_EXISTS.into();
+        }
+        error
+    })
 }
 
 // ── C-SEC-SAVE-HANDLE: fence-before-open race-window seam ──
@@ -617,7 +642,7 @@ pub(crate) fn fs_write_binary_inner(
     data: &[u8],
     sandbox: &Path,
 ) -> Result<(), IpcError> {
-    write_validated_bytes(path, data, sandbox, "mt::fs::write_binary")?;
+    write_validated_bytes(path, data, sandbox, "mt::fs::write_binary", false)?;
     safe_eprintln!(
         "[FsCmd][write_binary][BLOCK_WRITE_TO_DISK path={} bytes={} fsync=true]",
         redact(path),
@@ -794,6 +819,37 @@ fn redact(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exclusive_document_open_preserves_an_entry_published_after_both_paths_were_validated() {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, alias) in [
+            ("exact.md", "exact.md"),
+            ("Case.md", "case.md"),
+            ("État.md", "E\u{301}tat.md"),
+        ] {
+            let first = m010_security::check_path(dir.path(), &dir.path().join(name)).unwrap();
+            let second = m010_security::check_path(dir.path(), &dir.path().join(alias)).unwrap();
+            assert!(!first.exists() && !second.exists(), "{name}, {alias}");
+
+            let mut first_file = open_validated_write_target(&first, "mt::fs::write", true).unwrap();
+            first_file.write_all(b"winning bytes").unwrap();
+            first_file.sync_all().unwrap();
+
+            // The final open uses the same validated paths even though the other
+            // writer has now published a name in this directory.
+            if second.exists() {
+                let error = open_validated_write_target(&second, "mt::fs::write", true).unwrap_err();
+                assert_eq!(error.code, MT_FS_DESTINATION_EXISTS, "{name}, {alias}");
+                assert_eq!(std::fs::read(&second).unwrap(), b"winning bytes");
+            } else {
+                let mut second_file = open_validated_write_target(&second, "mt::fs::write", true).unwrap();
+                second_file.write_all(b"independent name").unwrap();
+                assert_eq!(std::fs::read(&second).unwrap(), b"independent name");
+            }
+            assert_eq!(std::fs::read(&first).unwrap(), b"winning bytes");
+        }
+    }
 
     #[test]
     fn native_file_mutation_refuses_another_editors_document_inside_a_shared_grant() {
