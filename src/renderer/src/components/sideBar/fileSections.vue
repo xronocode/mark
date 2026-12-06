@@ -235,6 +235,7 @@
 //   openPath - select a local tab or request an explicit native open with its row source.
 //   recentGroups - the visible foldable snapshot, separate from the latest dated list.
 //   refreshRecent - coalesce invalidations and reject obsolete responses.
+//   connectHistory - recover a failed invalidation listener while Recent is visible.
 //   activateRecent - validate the captured target against current history before dispatch.
 //   runRecentMutation - apply just the successful local change and reconcile on release.
 //   visiblePaths / pathsToStat / pumpStats - bound verification of visible rows and missing open documents.
@@ -247,6 +248,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-SIDEBAR-FILES-RECENTS T-030: retry a failed history listener while Recent is visible and reconcile missed changes after reconnecting.
 //   - C-EDITOR-TAB-STRIP-DEFAULT: use the effective tab strip for the Pinned prompt on Welcome.
 //   - C-SIDEBAR-FILES-RECENTS T-030: expire pinned menus with their captured rows and bind actions to one opening.
 //   - C-SIDEBAR-FILES-RECENTS T-030: invalidate unfinished availability checks when their paths stop being eligible.
@@ -902,6 +904,7 @@ function onGlobalPointerDown(event) {
 
 function onWindowBlur() {
   windowActive.value = false
+  updateHistoryRetry()
   scheduleStats(pathsToStat.value)
   clearGestures()
   dismissPinMenu()
@@ -916,9 +919,32 @@ function onWindowFocus() {
   windowActive.value = true
   if (props.activePane === 'recent') {
     invalidateRecent()
+    updateHistoryRetry()
     scheduleNextDay()
   }
   scheduleStats(pathsToStat.value)
+}
+
+const ipcDisposers = []
+let historyListening = false
+let historyConnecting = false
+let historyRetryTimer
+const historySubscription = connectHistory()
+void subscribe(WATCH_EVENT_CHANNEL, onFileChanged)
+
+function updateHistoryRetry() {
+  clearTimeout(historyRetryTimer)
+  if (!historyListening && !historyConnecting && canReadRecent()) {
+    historyRetryTimer = setTimeout(() => void connectHistory(true), 1000)
+  }
+}
+
+async function connectHistory(reconnecting = false) {
+  historyConnecting = true
+  historyListening = await subscribe('mt::recent::changed', invalidateRecent)
+  historyConnecting = false
+  if (historyListening && reconnecting && canReadRecent()) invalidateRecent()
+  updateHistoryRetry()
 }
 
 watch(() => props.activePane, (pane) => {
@@ -930,6 +956,7 @@ watch(() => props.activePane, (pane) => {
   recentVersion += 1
   rebuildOnEntry.value = true
   if (pane === 'recent') void refreshRecent()
+  updateHistoryRetry()
   scheduleNextDay()
 }, { immediate: true, flush: 'sync' })
 
@@ -941,10 +968,6 @@ const windowListeners = [
   ['keydown', (event) => { if (event.key === 'Escape') clearGestures() }],
   ['resize', () => dismissPinMenu(true)]
 ]
-
-const ipcDisposers = []
-const historySubscription = subscribe('mt::recent::changed', invalidateRecent)
-void subscribe(WATCH_EVENT_CHANNEL, onFileChanged)
 
 async function subscribe(channel, handler) {
   try {
@@ -964,6 +987,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   disposed = true
+  clearTimeout(historyRetryTimer)
   clearTimeout(midnightTimer)
   resetStats()
   for (const args of windowListeners) window.removeEventListener(...args)

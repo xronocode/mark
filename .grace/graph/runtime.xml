@@ -2656,6 +2656,7 @@
           <SummaryDelta>C-SEC-SAVE-HANDLE: check_path semantics unchanged (stdlib-only); the shared writer now calls it a second time immediately before the open and denies when the canonical answer changed in the race window.</SummaryDelta>
 </M-010>
     <M-011>
+      <SummaryDelta>C-SIDEBAR-FILES-RECENTS T-030: an unsuccessful Recent event registration retries only while the pane is visible in the active editor. Reconnecting reconciles missed history once through the existing coalesced reader.</SummaryDelta>
       <SummaryDelta>C-SIDEBAR-FILES-RECENTS: pressing the sidebar divider suppresses the browser default so a file row exposed under the moving divider cannot take over the resize gesture.</SummaryDelta>
       <SummaryDelta>C-EDITOR-MULTIWINDOW T-003: the save coordinator acknowledges an addressed native document ticket before changing a tab to the saved destination. It declines the pending claim when the write response arrives for a stale tab.</SummaryDelta>
       <SummaryDelta>C-EDITOR-TAB-STRIP-DEFAULT T-040: the editor derives one stable pinned-first projection from canonical tabs and committed pathname pins. The strip, Open documents, cycling and close successor consume that order. Recently Closed stores batch positions before removal. Strip drag commits a group-local canonical move or a sidebar pin, and validates membership before using the drop destination.</SummaryDelta>

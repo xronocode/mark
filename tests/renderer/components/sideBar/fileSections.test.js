@@ -20,6 +20,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-SIDEBAR-FILES-RECENTS T-030: verify recovery after a failed history invalidation listener, including while the pane is inactive.
 //   - C-EDITOR-TAB-STRIP-DEFAULT: verify the empty Pinned hint before opening the first tab.
 //   - C-SIDEBAR-FILES-RECENTS T-030: verify delayed history mutations, watcher identity and pinned-menu positioning.
 //   - C-SIDEBAR-FILES-RECENTS T-030: check initial pin availability and focus and drag cancellation.
@@ -1567,6 +1568,52 @@ describe('components/sideBar/fileSections.vue', () => {
     expect(removeListener.mock.calls.filter(([event]) => event === watchName)).toEqual(watchRegistrations)
     addListener.mockRestore()
     removeListener.mockRestore()
+  })
+
+  it('restores a failed history subscription and catches up without changing focus or pane', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    vi.setSystemTime(TODAY)
+    listen.mockRejectedValueOnce(new Error('history event registration failed'))
+    await mountSections()
+    expect(names('recent')).toEqual(['z-newest.md', 'y-second.md'])
+
+    recentList = [dated('/tmp/missed-during-failure.md', TODAY)]
+    emitNative('mt::recent::changed')
+    await vi.advanceTimersByTimeAsync(1000)
+    await flushPromises()
+    expect(names('recent')).toEqual(['missed-during-failure.md'])
+
+    recentList = [dated('/tmp/received-after-recovery.md', TODAY)]
+    emitNative('mt::recent::changed')
+    await flushPromises()
+    expect(names('recent')).toEqual(['received-after-recovery.md'])
+    expect(listen.mock.calls.filter(([event]) => event === 'mt::recent::changed')).toHaveLength(2)
+  })
+
+  it('pauses history registration retries while Recent is hidden or the editor is blurred', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    vi.setSystemTime(TODAY)
+    listen.mockRejectedValueOnce(new Error('history event registration failed'))
+    await mountSections()
+
+    await wrapper.setProps({ activePane: 'pinned' })
+    await vi.advanceTimersByTimeAsync(3000)
+    const historyRegistrations = () => listen.mock.calls.filter(([event]) => event === 'mt::recent::changed')
+    expect(historyRegistrations()).toHaveLength(1)
+
+    await wrapper.setProps({ activePane: 'recent' })
+    window.dispatchEvent(new Event('blur'))
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(historyRegistrations()).toHaveLength(1)
+
+    window.dispatchEvent(new Event('focus'))
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(historyRegistrations()).toHaveLength(2)
+    wrapper.unmount()
+    wrapper = null
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(historyRegistrations()).toHaveLength(2)
+    expect(unlisten.mock.calls).toEqual([['mt::recent::changed']])
   })
 
   it('refreshes Recent on focus if the history listener could not register', async () => {
