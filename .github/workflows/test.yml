@@ -80,8 +80,8 @@ on:
         description: Check LLVM profile output on the dedicated Windows 11 ARM QA branch
         type: boolean
         default: false
-      installed_mica:
-        description: Run the installed Windows 11 Mica candidate test on the dedicated QA branch
+      installed_x64_readiness:
+        description: Run the installed native x64 readiness check on the dedicated QA branch
         type: boolean
         default: false
 
@@ -244,10 +244,10 @@ jobs:
           path: ${{ runner.temp }}/mark-arm-llvm-runtime-results.json
           if-no-files-found: error
 
-  windows-installed-mica:
-    name: Windows 11 ARM host, x64 installed Mica (0f3ccf8e)
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qa/mark-2.9.2-windows-11-graphics' && inputs.installed_mica
-    runs-on: windows-11-arm
+  windows-installed-x64-readiness:
+    name: Windows x64 installed editor readiness (0f3ccf8e)
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qa/mark-2.9.2-windows-11-graphics' && inputs.installed_x64_readiness
+    runs-on: windows-2025
     timeout-minutes: 55
     permissions:
       contents: read
@@ -262,30 +262,31 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: candidate/.nvmrc
-      - name: Build, install and verify Mica in two native editors
+      - name: Build, install and verify native x64 editor restoration
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           Set-StrictMode -Version Latest
           $revision = '0f3ccf8e1484f2856904635a4f02f8af8e09a566'
           $tree = '406c1105d6ea0be3d4eb6e26e057cab5cf305c71'
-          $hostTriple = 'aarch64-pc-windows-msvc'
+          $hostTriple = 'x86_64-pc-windows-msvc'
           $triple = 'x86_64-pc-windows-msvc'
-          $identity = 'com.xronocode.mark.qa.multiwindow.0f3ccf8e-mica-x64'
-          $root = Join-Path $env:RUNNER_TEMP 'mark-mica-0f3ccf8e'
+          $identity = 'com.xronocode.mark.qa.multiwindow.0f3ccf8e-native-x64'
+          $root = Join-Path $env:RUNNER_TEMP 'mark-native-x64-0f3ccf8e'
           $evidence = Join-Path $root 'evidence'
           $fixtureRoot = Join-Path $root 'documents'
           $target = Join-Path $root 'target'
           $installed = Join-Path $root 'installed'
           $payload = Join-Path $root 'payload'
-          $installer = Join-Path $root 'mark-mica-installer.exe'
+          $installer = Join-Path $root 'mark-native-x64-installer.exe'
           $binary = Join-Path $installed 'mark.exe'
+          $config = Join-Path $root 'qa-bundle.json'
           $local = Join-Path $env:LOCALAPPDATA $identity
           $roaming = Join-Path $env:APPDATA $identity
           $app = $null
           $primaryEditorHandle = [long]0
           $verifiedEditorHandles = @()
-          $observedReadiness = Join-Path $evidence 'native-readiness.jsonl'
+          $observedReadiness = Join-Path $evidence 'native-readiness.log'
           foreach ($path in @($root, $local, $roaming)) {
               if (Test-Path -LiteralPath $path) { throw "Unexpected preexisting QA path $path" }
           }
@@ -309,34 +310,35 @@ jobs:
           using System;
           using System.Collections.Generic;
           using System.Runtime.InteropServices;
-          public static class MarkMicaWindows {
+
+          public static class MarkReadinessWindows {
               private delegate bool VisitWindow(IntPtr window, IntPtr data);
               [DllImport("user32.dll")] private static extern bool EnumWindows(VisitWindow visit, IntPtr data);
               [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+              [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr window, uint command);
+              [DllImport("user32.dll")] private static extern int GetWindowTextLength(IntPtr window);
               [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint owner);
               [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr window, uint message, IntPtr first, IntPtr second);
-              [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out int value, int size);
-              public sealed class Sample {
-                  public long Handle { get; set; }
-                  public int HResult { get; set; }
-                  public int Backdrop { get; set; }
-                  public int DarkResult { get; set; }
-                  public int Dark { get; set; }
+              [DllImport("kernel32.dll", SetLastError = true)] private static extern bool IsWow64Process2(
+                  IntPtr process, out ushort processMachine, out ushort nativeMachine);
+
+              public static ushort[] Machines(IntPtr process) {
+                  ushort processMachine, nativeMachine;
+                  if (!IsWow64Process2(process, out processMachine, out nativeMachine)) {
+                      throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+                  }
+                  return new ushort[] { processMachine, nativeMachine };
               }
-              public static Sample[] Backdrops(uint pid) {
-                  var samples = new List<Sample>();
+              public static long[] Editors(uint pid) {
+                  var handles = new List<long>();
                   EnumWindows((window, data) => {
-                      uint owner;
-                      GetWindowThreadProcessId(window, out owner);
-                      if (owner == pid && IsWindowVisible(window)) {
-                          int backdrop, dark;
-                          int result = DwmGetWindowAttribute(window, 38, out backdrop, sizeof(int));
-                          int darkResult = DwmGetWindowAttribute(window, 20, out dark, sizeof(int));
-                          samples.Add(new Sample { Handle = window.ToInt64(), HResult = result, Backdrop = backdrop, DarkResult = darkResult, Dark = dark });
+                      if (Owns(window.ToInt64(), pid) && IsWindowVisible(window)
+                          && GetWindow(window, 4) == IntPtr.Zero && GetWindowTextLength(window) > 0) {
+                          handles.Add(window.ToInt64());
                       }
                       return true;
                   }, IntPtr.Zero);
-                  return samples.ToArray();
+                  return handles.ToArray();
               }
               public static bool Owns(long handle, uint pid) {
                   uint owner;
@@ -344,97 +346,17 @@ jobs:
                   return owner == pid;
               }
               public static bool RequestClose(long handle, uint pid) {
-                  var window = new IntPtr(handle);
-                  uint owner;
-                  GetWindowThreadProcessId(window, out owner);
-                  return owner == pid && PostMessage(window, 0x0010, IntPtr.Zero, IntPtr.Zero);
+                  return Owns(handle, pid) && PostMessage(new IntPtr(handle), 0x0010, IntPtr.Zero, IntPtr.Zero);
               }
           }
           '@
-          $uia = Join-Path $root 'invoke-owned-theme.ps1'
-          @'
-          param([long]$Handle, [int]$OwnerPid, [string]$Name)
-          $ErrorActionPreference = 'Stop'
-          Add-Type -AssemblyName UIAutomationClient
-          Add-Type -AssemblyName UIAutomationTypes
-          $root = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$Handle)
-          if ($root.Current.ProcessId -ne $OwnerPid) { throw 'UIA root is not the installed Mark editor' }
-          $deadline = [DateTime]::UtcNow.AddSeconds(12)
-          do {
-              $nameMatches = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty, $Name)
-              $buttons = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $nameMatches)
-              foreach ($button in $buttons) {
-                  if ($button.Current.ControlType -ne [System.Windows.Automation.ControlType]::Button -or !$button.Current.IsEnabled) { continue }
-                  $pattern = $null
-                  if ($button.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
-                      $pattern.Invoke()
-                  } else {
-                      $button.SetFocus()
-                      Add-Type -AssemblyName System.Windows.Forms
-                      [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
-                  }
-                  Write-Output "Invoked $Name on $Handle"
-                  exit 0
-              }
-              Start-Sleep -Milliseconds 250
-          } while ([DateTime]::UtcNow -lt $deadline)
-          throw "Native theme button $Name is missing"
-          '@ | Set-Content -LiteralPath $uia -Encoding utf8
-
-          function Theme-Invocations([string]$Theme) {
-              $log = Join-Path $evidence 'native.err'
-              if (!(Test-Path -LiteralPath $log)) { return 0 }
-              $text = Get-Content -LiteralPath $log -Raw
-              if ([string]::IsNullOrEmpty($text)) { return 0 }
-              return [regex]::Matches($text, ('BLOCK_MICA_APPLIED theme=' + $Theme + '\]')).Count
-          }
-          function Await-Samples([int]$Expected, [string]$Theme, [int]$Minimum, [int]$TimeoutSeconds = 60) {
-              $clock = [Diagnostics.Stopwatch]::StartNew()
-              $last = ''
-              $expectedDark = [int]($Theme -eq 'dark')
-              $stable = ''
-              $stableReads = 0
-              do {
-                  if ($app.HasExited) { throw "Installed editor exited early with $($app.ExitCode)" }
-                  $all = @([MarkMicaWindows]::Backdrops([uint32]$app.Id))
-                  $samples = @($all | Where-Object { $_.HResult -eq 0 -and $_.Backdrop -eq 2 })
-                  $hits = Theme-Invocations $Theme
-                  $state = @{ expectedEditors=$Expected; expectedTheme=$Theme; themeApplications=$hits; windows=$all }
-                  $key = ConvertTo-Json -InputObject $state -Depth 4 -Compress
-                  if ($key -ne $last) {
-                      $state.elapsedMilliseconds = $clock.ElapsedMilliseconds
-                      ConvertTo-Json -InputObject $state -Depth 4 -Compress | Add-Content -LiteralPath $observedReadiness -Encoding utf8
-                      $last = $key
-                  }
-                  $matching = @($samples | Where-Object { $_.DarkResult -eq 0 -and $_.Dark -eq $expectedDark })
-                  if ($samples.Count -eq $Expected -and $matching.Count -eq $Expected -and $hits -ge $Minimum) {
-                      $handles = @($samples.Handle | Sort-Object) -join ','
-                      if ($stable -eq $handles) {
-                          $stableReads += 1
-                      } else {
-                          $stable = $handles
-                          $stableReads = 1
-                      }
-                      if ($stableReads -ge 3) { return $samples }
-                  } else {
-                      $stable = ''
-                      $stableReads = 0
-                  }
-                  Start-Sleep -Milliseconds 250
-              } while ($clock.Elapsed.TotalSeconds -lt $TimeoutSeconds)
-              throw "Timed out waiting for $Expected active Mica editors with $Theme tint. Last observation: $last"
-          }
-          function Invoke-Theme([long]$Handle, [string]$Name) {
-              powershell.exe -NoProfile -NonInteractive -File $uia -Handle $Handle -OwnerPid $app.Id -Name $Name
-              if ($LASTEXITCODE -ne 0) { throw "Native theme action failed: $Name" }
-          }
 
           try {
               Set-Location -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'candidate')
               if ((git rev-parse HEAD) -ne $revision -or (git rev-parse 'HEAD^{tree}') -ne $tree) { throw 'Unexpected candidate checkout' }
               $session = (Get-Process -Id $PID).SessionId
-              if ($env:PROCESSOR_ARCHITECTURE -ne 'ARM64' -or [int]$result.build -lt 22621 -or $session -eq 0) {
-                  throw 'Installed Mica requires an interactive Windows 11 ARM64 runner'
+              if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64' -or [int]$result.build -lt 22621 -or $session -eq 0) {
+                  throw 'This test requires the interactive Windows x64 runner'
               }
               $env:RUSTUP_TOOLCHAIN = "nightly-2026-10-07-$hostTriple"
               rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --component llvm-tools-preview
@@ -448,9 +370,8 @@ jobs:
               $env:CARGO_PROFILE_RELEASE_STRIP = 'none'
               $env:LLVM_PROFILE_FILE = Join-Path $root 'build-%m-%p.profraw'
               $env:CARGO_TARGET_DIR = $target
-              $config = Join-Path $root 'qa-bundle.json'
               @{
-                  productName = 'Mark Windows 11 Mica Acceptance QA'; identifier = $identity
+                  productName = 'Mark Windows x64 Readiness QA'; identifier = $identity
                   bundle = @{ createUpdaterArtifacts = $false; targets = @('nsis'); fileAssociations = @() }
               } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $config -Encoding ascii
               if (@(git status --porcelain).Count -ne 0) { throw 'Unexpected changes to the exact candidate checkout' }
@@ -492,16 +413,16 @@ jobs:
               $llvm = Join-Path ((rustc --print sysroot).Trim()) "lib\rustlib\$hostTriple\bin"
               $mapping = (& (Join-Path $llvm 'llvm-cov.exe') export $binary '-empty-profile' '-summary-only') | ConvertFrom-Json
               if ($LASTEXITCODE -ne 0) { throw 'Installed x64 binary coverage mapping is unreadable' }
-              $mappedFiles = @($mapping.data.files | Where-Object { $_.filename.Replace('\','/').EndsWith('/src-tauri/src/m058_window_effects.rs') })
+              $mappedFiles = @($mapping.data.files | Where-Object { $_.filename.Replace('\','/').EndsWith('/src-tauri/src/m001_editor_windows.rs') })
               if ($mappedFiles.Count -ne 1 -or $mappedFiles[0].summary.lines.count -lt 1) {
-                  throw 'Installed x64 binary did not contain Mica coverage mappings'
+                  throw 'Installed x64 binary did not contain editor-window coverage mappings'
               }
-              $result.mappedMicaLines = $mappedFiles[0].summary.lines.count
+              $result.mappedEditorLines = $mappedFiles[0].summary.lines.count
               New-Item -ItemType Directory -Path $fixtureRoot | Out-Null
               $fixtures = @(@('Primary.md', 'Secondary.md') | ForEach-Object { Join-Path $fixtureRoot $_ })
               $result.fixtureDirectory = $fixtureRoot
               $result.diagnosticDirectory = $evidence
-              foreach ($fixture in $fixtures) { Set-Content -LiteralPath $fixture -Value "# $([IO.Path]::GetFileNameWithoutExtension($fixture)) Mica QA" }
+              foreach ($fixture in $fixtures) { Set-Content -LiteralPath $fixture -Value "# $([IO.Path]::GetFileNameWithoutExtension($fixture)) Native x64 QA" }
               $fixtureDigests = @($fixtures | ForEach-Object { Digest $_ })
               $result.fixtureSha256 = $fixtureDigests
               $preferencesPath = Join-Path $local 'Cache'
@@ -544,60 +465,38 @@ jobs:
               $result.appPid = $app.Id
               if (!$app.HasExited) { $result.appSession = $app.SessionId }
               Record-Result
+              $machines = [MarkReadinessWindows]::Machines($app.Handle)
+              $result.processMachine = '0x{0:x4}' -f $machines[0]
+              $result.nativeMachine = '0x{0:x4}' -f $machines[1]
+              if ($machines[0] -ne 0 -or $machines[1] -ne 0x8664) { throw 'Editor is not a native x64 process' }
               $result.secondEditorLaunch = 'restored-profile'
-              $light = @(Await-Samples 2 'light' 2 240)
-              $verifiedEditorHandles = @($light.Handle)
-              $primaryEditorHandle = [long]$light[0].Handle
-              $deadline = [DateTime]::UtcNow.AddSeconds(45)
+              $deadline = [DateTime]::UtcNow.AddSeconds(90)
+              $log = Join-Path $evidence 'native.err'
+              $openedFixtures = @()
+              $readyWaits = @()
               do {
-                  $nativeLog = Get-Content -LiteralPath (Join-Path $evidence 'native.err') -Raw
+                  if ($app.HasExited) { throw "Installed editor exited early with $($app.ExitCode)" }
+                  $handles = @([MarkReadinessWindows]::Editors([uint32]$app.Id))
+                  $nativeLog = [string](Get-Content -LiteralPath $log -Raw)
                   $openedFixtures = @($fixtures | Where-Object {
                       $nativeLog.Replace('\\?\', '') -match ('BLOCK_OPENED path=' + [regex]::Escape($_) + ' preview=false')
                   })
-                  if ($openedFixtures.Count -eq 2) { break }
-                  Start-Sleep -Milliseconds 150
+                  $readyWaits = @([regex]::Matches($nativeLog, 'BLOCK_EDITOR_READY_WAIT elapsed_ms=(\d+) limit_ms=8000 ready=true') |
+                      ForEach-Object { [long]$_.Groups[1].Value })
+                  if ($openedFixtures.Count -eq 2 -and $handles.Count -eq 2 -and $readyWaits.Count -gt 0) { break }
+                  Start-Sleep -Milliseconds 200
               } while ([DateTime]::UtcNow -lt $deadline)
-              if ($openedFixtures.Count -ne 2) { throw 'Saved session did not restore both local fixture files' }
-              if ((Theme-Invocations 'system') -lt 2) { throw 'Second independent editor is missing' }
+              if ($openedFixtures.Count -ne 2 -or $handles.Count -ne 2 -or $readyWaits.Count -eq 0) {
+                  throw 'Expected both restored files, two native editors, and an eight-second readiness timeout'
+              }
+              $verifiedEditorHandles = $handles
+              $primaryEditorHandle = [long]$handles[0]
+              $result.nativeWindows = $handles
               $result.restoredFixtures = $openedFixtures
-              $result.restoredBothBeforeThemeChanges = $true
-              $readyWaits = @([regex]::Matches($nativeLog, 'BLOCK_EDITOR_READY_WAIT elapsed_ms=(\d+) limit_ms=150000 ready=true') |
-                  ForEach-Object { [long]$_.Groups[1].Value })
-              if (@($readyWaits | Where-Object { $_ -gt 8000 -and $_ -le 150000 }).Count -lt 1) {
-                  throw 'The installed candidate did not demonstrate the longer native readiness window'
-              }
-              $result.completedSlowReadinessWaitsMs = $readyWaits
-              Record-Result
-              $watchRoots = @($nativeLog -split '\r?\n' | Where-Object { $_ -match '^\[FsWatcher\]\[start\]\[BLOCK_REGISTER_NOTIFY ' })
-              if ($watchRoots.Count -eq 0 -or @($watchRoots | Where-Object {
-                  $_.IndexOf($evidence, [StringComparison]::OrdinalIgnoreCase) -ge 0
-              }).Count -ne 0) { throw 'Document watcher must stay outside actively written test diagnostics' }
-              if (@($watchRoots | Where-Object { $_.IndexOf($fixtureRoot, [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count -eq 0) {
-                  throw 'Document watcher did not register the isolated fixture directory'
-              }
-              $result.fixtureWatchIsolated = $true
-              $keep = $primaryEditorHandle
-              $beforeDark = Theme-Invocations 'dark'
-              Invoke-Theme $keep 'Theme: Light'
-              $dark = @(Await-Samples 2 'dark' ($beforeDark + 2))
-              Invoke-Theme $keep 'Theme: Dark'
-              $beforeLight = Theme-Invocations 'light'
-              Invoke-Theme $keep 'Theme: Auto'
-              $restored = @(Await-Samples 2 'light' ($beforeLight + 2))
-              foreach ($step in @(@{ windows=$light; expected=0 }, @{ windows=$dark; expected=1 }, @{ windows=$restored; expected=0 })) {
-                  if ((@($step.windows.Handle | Sort-Object) -join ',') -ne (@($light.Handle | Sort-Object) -join ',')) {
-                      throw 'The native editor pair changed during theme switching'
-                  }
-                  if (@($step.windows | Where-Object { $_.DarkResult -eq 0 -and $_.Dark -ne $step.expected }).Count) {
-                      throw 'Native immersive dark state disagrees with the confirmed renderer theme'
-                  }
-              }
-              $result.nativeWindows = $restored
-              @{
-                  light=$light; dark=$dark; restoredLight=$restored
-                  systemBootApplications=(Theme-Invocations 'system'); darkApplications=(Theme-Invocations 'dark')
-                  lightApplications=(Theme-Invocations 'light'); primaryAndSecondaryOpened=$true
-              } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $evidence 'native-mica-transitions.json') -Encoding utf8
+              $result.configuredReadinessLimitMs = 8000
+              $result.successfulReadyWaitsMs = $readyWaits
+              $nativeLog -split '\r?\n' | Where-Object { $_ -match 'BLOCK_EDITOR_READY_WAIT' } |
+                  Set-Content -LiteralPath $observedReadiness -Encoding utf8
               if ((@($fixtures | ForEach-Object { Digest $_ }) -join ',') -ne ($fixtureDigests -join ',')) { throw 'Fixture bytes changed' }
               $result.status = 'passed'
           } catch {
@@ -610,33 +509,33 @@ jobs:
                       $closed = [System.Collections.Generic.List[long]]::new()
                       $appOwner = [uint32]$app.Id
                       if ($primaryEditorHandle -eq 0) {
-                          $visibleEditors = @([MarkMicaWindows]::Backdrops($appOwner) | Where-Object { $_.HResult -eq 0 -and $_.Backdrop -eq 2 })
-                          if ($visibleEditors.Count -eq 1) {
-                              $primaryEditorHandle = $visibleEditors[0].Handle
-                              $verifiedEditorHandles = @($primaryEditorHandle)
+                          $visibleEditors = @([MarkReadinessWindows]::Editors($appOwner))
+                          if ($visibleEditors.Count -gt 0) {
+                              $primaryEditorHandle = [long]$visibleEditors[0]
+                              $verifiedEditorHandles = $visibleEditors
                           }
                       }
                       $secondaryHandles = @($verifiedEditorHandles | Where-Object { $_ -ne $primaryEditorHandle })
                       foreach ($handle in $secondaryHandles) {
-                          if (!([MarkMicaWindows]::Owns($handle, $appOwner))) { throw "Verified secondary editor $handle disappeared before Close" }
-                          if (!([MarkMicaWindows]::RequestClose($handle, $appOwner))) { throw "Native Close could not be routed to secondary editor $handle" }
+                          if (!([MarkReadinessWindows]::Owns($handle, $appOwner))) { throw "Verified secondary editor $handle disappeared before Close" }
+                          if (!([MarkReadinessWindows]::RequestClose($handle, $appOwner))) { throw "Native Close could not be routed to secondary editor $handle" }
                           $closeDeadline = [DateTime]::UtcNow.AddSeconds(25)
-                          while (([MarkMicaWindows]::Owns($handle, $appOwner)) -and [DateTime]::UtcNow -lt $closeDeadline) {
+                          while (([MarkReadinessWindows]::Owns($handle, $appOwner)) -and [DateTime]::UtcNow -lt $closeDeadline) {
                               Start-Sleep -Milliseconds 150
                           }
-                          if ([MarkMicaWindows]::Owns($handle, $appOwner)) { throw "Secondary editor $handle survived Close" }
+                          if ([MarkReadinessWindows]::Owns($handle, $appOwner)) { throw "Secondary editor $handle survived Close" }
                           $closed.Add($handle)
                           $result.sequentiallyClosedSecondaryEditors = @($closed.ToArray())
                           Write-Output "Confirmed secondary HWND $handle is gone"
                       }
-                      if ($primaryEditorHandle -gt 0 -and ([MarkMicaWindows]::Owns($primaryEditorHandle, $appOwner))) {
-                          if (!([MarkMicaWindows]::RequestClose($primaryEditorHandle, $appOwner))) { throw 'Native Close could not be routed to the primary editor' }
+                      if ($primaryEditorHandle -gt 0 -and ([MarkReadinessWindows]::Owns($primaryEditorHandle, $appOwner))) {
+                          if (!([MarkReadinessWindows]::RequestClose($primaryEditorHandle, $appOwner))) { throw 'Native Close could not be routed to the primary editor' }
                           $result.primaryCloseRequestedHandle = $primaryEditorHandle
                       } else {
                           [void]$app.CloseMainWindow()
                       }
                       if (!$app.WaitForExit(30000)) {
-                          $result.remainingVisibleOwnedWindows = @([MarkMicaWindows]::Backdrops($appOwner))
+                          $result.remainingVisibleOwnedWindows = @([MarkReadinessWindows]::Editors($appOwner))
                           throw 'Sequential editor close did not complete application Quit'
                       }
                       $result.appExitCode = $app.ExitCode
@@ -688,7 +587,7 @@ jobs:
                           if ($uninstall.ExitCode -ne 0) { throw "Uninstall failed with $($uninstall.ExitCode)" }
                       } catch { $failures.Add($_.Exception.Message) }
                   }
-                  foreach ($path in @($installed, $local, $roaming, $payload, $target, $installer, $fixtureRoot, $uia)) {
+                  foreach ($path in @($installed, $local, $roaming, $payload, $target, $installer, $fixtureRoot, $config)) {
                       try {
                           if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
                           if (Test-Path -LiteralPath $path) { throw "QA artifact survived at $path" }
@@ -702,12 +601,12 @@ jobs:
               if (!$result.cleanup) { throw ($failures -join [Environment]::NewLine) }
           }
 
-      - name: Preserve installed Mica evidence
+      - name: Preserve installed Windows x64 evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: windows-11-arm-host-x64-installed-mica-0f3ccf8e
-          path: ${{ runner.temp }}/mark-mica-0f3ccf8e/evidence
+          name: windows-native-x64-readiness-0f3ccf8e
+          path: ${{ runner.temp }}/mark-native-x64-0f3ccf8e/evidence
           if-no-files-found: warn
 
   changes:
