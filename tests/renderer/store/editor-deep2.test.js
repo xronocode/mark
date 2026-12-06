@@ -206,6 +206,35 @@ describe('store/editor — deep coverage (wave 2)', () => {
     notice = (await import('@/services/notification')).default
   })
 
+  describe('REJECT_UNCONFIRMED_OPEN', () => {
+    it('keeps the edited buffer as a draft without its old pathname or native ticket', () => {
+      const tab = makeTab({
+        pathname: '/scope/draft.md', markdown: '# User input', isSaved: false, nativeOpenTicket: 'expired'
+      })
+      editor.tabs = [tab]
+      editor.currentFile = editor.tabs[0]
+      const unwatch = vi.spyOn(editor, '_unsubscribeFileWatch')
+      editor.REJECT_UNCONFIRMED_OPEN('expired')
+
+      expect(editor.currentFile).toMatchObject({
+        id: tab.id, markdown: '# User input', pathname: '', isSaved: false, requiresExplicitSave: true
+      })
+      expect(editor.currentFile.nativeOpenTicket).toBeUndefined()
+      expect(unwatch).toHaveBeenCalledExactlyOnceWith('/scope/draft.md')
+    })
+
+    it('leaves the replacement ticket alone and closes only a matching unchanged tab', () => {
+      const tab = makeTab({ pathname: '/scope/retry.md', isSaved: true, nativeOpenTicket: 'retry' })
+      editor.tabs = [tab]
+      const close = vi.spyOn(editor, 'FORCE_CLOSE_TAB').mockImplementation(() => {})
+      editor.REJECT_UNCONFIRMED_OPEN('expired')
+      expect(close).not.toHaveBeenCalled()
+      expect(editor.tabs[0].nativeOpenTicket).toBe('retry')
+      editor.REJECT_UNCONFIRMED_OPEN('retry')
+      expect(close).toHaveBeenCalledExactlyOnceWith(tab, undefined, undefined, { recordHistory: false })
+    })
+  })
+
   // ─── FORMAT_LINK_CLICK ──────────────────────────────────────────
 
   describe('FORMAT_LINK_CLICK', () => {

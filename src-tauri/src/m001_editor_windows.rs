@@ -40,7 +40,9 @@
 //   EditorWindows::reserve_open - Reserve a document or return its existing editor.
 //   EditorWindows::reserve_document_open - Associate an external request with the pending document claim.
 //   EditorWindows::document_ticket - Resolve the current ticket for a known editor and path.
-//   EditorWindows::await_document_adoption - Observe acknowledged ownership or the disappearance of its exact claim.
+//   OPEN_ADOPTION_TIMEOUT - Maximum wait for a delivered open claim.
+//   EditorWindows::await_document_adoption - Observe ownership or the disappearance of its exact claim.
+//   EditorWindows::open_delivery_expired - Track a direct delivery and report a timeout only if it retired the claim.
 //   EditorWindows::begin_adoption - Admit exactly one renderer handler for a ticket.
 //   EditorWindows::commit_adoption - Confirm ownership after the renderer adopts the tab.
 //   EditorWindows::cancel_delivery - Release an undelivered reservation.
@@ -74,6 +76,7 @@
 //   EditorWindows::unfreeze_editor - Release one editor after a failed individual Close.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-MULTIWINDOW T-003: time out reserved and attaching open tickets without touching adopted documents.
 //   - C-EDITOR-MULTIWINDOW T-005: identify the active Close owner when an existing prompt blocks app Quit.
 //   LAST_CHANGE: Retire all resources after failed or unclaimed native editor creation.
 // END_CHANGE_SUMMARY
@@ -242,6 +245,8 @@ fn is_windows_x64_on_arm64() -> bool {
 fn is_windows_x64_on_arm64() -> bool {
     false
 }
+
+pub(crate) const OPEN_ADOPTION_TIMEOUT: Duration = Duration::from_secs(5);
 
 const WINDOW_CLOSE_REQUEST_TTL: std::time::Duration = std::time::Duration::from_secs(120);
 
@@ -833,6 +838,36 @@ impl EditorWindows {
         pathname: &Path,
         ticket: OpenTicket,
     ) -> bool {
+        self.wait_for_open_adoption(editor, pathname, ticket, OPEN_ADOPTION_TIMEOUT).await
+    }
+
+    pub(crate) async fn open_delivery_expired(
+        &self,
+        editor: &EditorTarget,
+        pathname: &Path,
+        ticket: OpenTicket,
+        limit: Duration,
+    ) -> bool {
+        if self.wait_for_open_adoption(editor, pathname, ticket, limit).await {
+            return false;
+        }
+        let mut state = self.lock();
+        if state.documents.get(pathname).is_some_and(|claim| {
+            claim.editor == *editor && claim.ticket == ticket && claim.adoption != Adoption::Adopted
+        }) {
+            state.documents.remove(pathname);
+            return true;
+        }
+        false
+    }
+
+    async fn wait_for_open_adoption(
+        &self,
+        editor: &EditorTarget,
+        pathname: &Path,
+        ticket: OpenTicket,
+        limit: Duration,
+    ) -> bool {
         let mut adopted = {
             let state = self.lock();
             let Some(claim) = state.documents.get(pathname).filter(|claim| claim.editor == *editor && claim.ticket == ticket) else {
@@ -840,9 +875,8 @@ impl EditorWindows {
             };
             claim.adopted.subscribe()
         };
-        let completed = tokio::time::timeout(
-            std::time::Duration::from_secs(5), adopted.wait_for(|adopted| *adopted),
-        ).await.is_ok_and(|result| result.is_ok());
+        let completed = tokio::time::timeout(limit, adopted.wait_for(|adopted| *adopted))
+            .await.is_ok_and(|result| result.is_ok());
         completed && self.lock().documents.get(pathname).is_some_and(|claim| {
             claim.ticket == ticket && claim.adoption == Adoption::Adopted
         })
@@ -1956,6 +1990,39 @@ mod workspace_leases {
 #[cfg(test)]
 mod open_ownership {
     use super::*;
+
+    #[test]
+    fn unconfirmed_open_timeout_releases_the_path_for_save_and_retry() {
+        tauri::async_runtime::block_on(async {
+            let editors = EditorWindows::default();
+            let owner = editors.register_primary().unwrap();
+            let peer = editors.reserve_editor(None).unwrap();
+            let folder = tempfile::tempdir().unwrap();
+            for (filename, began) in [("reserved.md", false), ("attaching.md", true)] {
+                let path = folder.path().join(filename);
+                let OpenAdmission::Deliver(ticket) = editors.reserve_open(&owner, path.clone()).unwrap() else {
+                    panic!("expected an open ticket");
+                };
+                if began {
+                    assert!(editors.begin_adoption(&owner, &ticket.wire()));
+                }
+                assert_eq!(editors.reserve_open(&peer, path.clone()), Ok(OpenAdmission::Pending(owner.clone())));
+                assert!(editors.reserve_save_target(&peer, None, &path).is_err());
+                assert!(editors.open_delivery_expired(&owner, &path, ticket, Duration::ZERO).await);
+                assert!(editors.reserve_save_target(&peer, None, &path).is_ok());
+                let OpenAdmission::Deliver(retry) = editors.reserve_open(&peer, path.clone()).unwrap() else {
+                    panic!("the old ticket still owns the path after elapsed delivery");
+                };
+                assert!(!editors.begin_adoption(&owner, &ticket.wire()));
+                assert!(!editors.commit_adoption(&owner, &ticket.wire()));
+                assert!(editors.begin_adoption(&peer, &retry.wire()));
+                assert!(editors.commit_adoption(&peer, &retry.wire()));
+                assert!(!editors.open_delivery_expired(&owner, &path, ticket, Duration::ZERO).await);
+                assert!(!editors.open_delivery_expired(&peer, &path, retry, Duration::ZERO).await);
+                assert_eq!(editors.adopted_owner(&path), Some(peer.clone()));
+            }
+        });
+    }
 
     #[test]
     fn observed_adoption_resolves_only_for_the_exact_live_claim() {

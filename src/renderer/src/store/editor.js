@@ -1535,6 +1535,26 @@ export const useEditorStore = defineStore('editor', {
       })
     },
 
+    REJECT_UNCONFIRMED_OPEN(ticket) {
+      const tab = this.tabs.find(tab => tab.nativeOpenTicket === ticket)
+      if (!tab) return
+      const composing = inspectDocumentComposition([documentOwner(tab)]).composingOwners.length > 0
+      if (tab.isSaved && !tab.requiresExplicitSave && !composing) {
+        this.FORCE_CLOSE_TAB(tab, undefined, undefined, { recordHistory: false })
+        return
+      }
+      // Keep any new input or restored unsaved format as an independent draft.
+      // A stale delivery no longer owns the original pathname.
+      this._unsubscribeFileWatch(tab.pathname)
+      clearTimeout(autoSaveTimers.get(tab.id))
+      autoSaveTimers.delete(tab.id)
+      delete tab.nativeOpenTicket
+      tab.pathname = ''
+      tab.requiresExplicitSave = true
+      tab.isSaved = false
+      if (this.currentFile.id === tab.id) window.DIRNAME = ''
+    },
+
     FORCE_CLOSE_TAB(file, displayed = this.displayedTabs, removed = new Set([file.id]), { recordHistory = true } = {}) {
       const { tabs, currentFile } = this
       const index = tabs.findIndex((t) => t.id === file.id)
@@ -2641,7 +2661,7 @@ export const useEditorStore = defineStore('editor', {
     _notifyFileOpenError(code) {
       const key = code === 'MT_ENC_LOSSY' ? 'lossyRead' : code === 'MT_ENC_UNSUPPORTED' ? 'unsupported' : 'readFailed'
       notice.notify({ source:'file',severity:'error', title:i18n.global.t('workspace.fileOpenFailedTitle'),
-        message:i18n.global.t(`fileFormat.errors.${key}`) })
+        message:code === 'MT_OPEN_ADOPTION_TIMEOUT' ? '' : i18n.global.t(`fileFormat.errors.${key}`) })
     },
 
     _notifyFormatError(code) {
@@ -3096,6 +3116,7 @@ export const useEditorStore = defineStore('editor', {
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-MULTIWINDOW T-003: preserve edits as a draft if an open ticket expires.
 //   - C-EDITOR-MULTIWINDOW T-003: retarget open-file watchers after a successful path change.
 //   - C-SIDEBAR-FILES-RECENTS: keep pin availability missing after an unverified modify event.
 //   - 2026-12-03 C-SIDEBAR-FILES-RECENTS T-050: share open, save and watcher availability with pin eligibility without extra filesystem checks.

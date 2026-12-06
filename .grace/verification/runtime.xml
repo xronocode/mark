@@ -20,6 +20,7 @@
       <Command>cargo test --manifest-path src-tauri/Cargo.toml --bin mark link_click_</Command>
       </Commands>
       <Scenarios>
+        <Scenario>C-EDITOR-MULTIWINDOW T-003: exercise expiry before and after the begin acknowledgement, then successfully reserve the path for Save As or retry opening it. Reject old acknowledgements, preserve the adopted retry and retain an edited expired tab as a draft.</Scenario>
         <Scenario>C-EDITOR-MULTIWINDOW T-003: a title-bar rename, folder-picker move and sidebar move rebind the open tab watcher after native success. Old callbacks are ignored and edits at the destination reach the existing tab.</Scenario>
         <Scenario>C-EDITOR-MULTIWINDOW T-007: the browser Welcome scenario uses the product index URL, a secondary editor label, and the native bootstrap payload. The installed companion scenario selects native New Window, verifies two native window IDs and observes readiness before the secondary receives its document.</Scenario>
         <Scenario>C-EDITOR-MULTIWINDOW: the embedded IPC fixture matches the typed registrations used by the Tauri dispatcher, and deleting a required multiwindow registration fails validation.</Scenario>

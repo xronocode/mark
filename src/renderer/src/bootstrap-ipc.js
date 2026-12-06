@@ -22,6 +22,7 @@
 //            retained as migration provenance.
 //
 // CHANGE_SUMMARY:
+//   - C-EDITOR-MULTIWINDOW T-003: discard an unconfirmed tab only through the ticket-aware store action.
 //   - C-EDITOR-MULTIWINDOW: cover bookmark warning recovery in a ready secondary editor.
 //   - 2026-12-05 C-EDITOR-MULTIWINDOW: register native Close before reporting editor readiness.
 //   - 2026-11-15 C-BOOKMARK-PERSISTENCE-DURABILITY: queued permission warnings
@@ -284,7 +285,9 @@ const setupIpcListenersImpl = async () => {
         await invoke('mt_confirm_editor_restore_folders', { token, count })
       }),
       listenEditorEvent('mt::open-file-failed', (event) => {
-        editorStore._notifyFileOpenError(event?.payload?.code)
+        const { code, openTicket, notify } = event?.payload || {}
+        if (typeof openTicket === 'string') editorStore.REJECT_UNCONFIRMED_OPEN(openTicket)
+        if (notify !== false) editorStore._notifyFileOpenError(code)
       }),
       listenEditorEvent('mt::activate-owned-document', (event) => {
         const { pathname, openTicket } = event?.payload || {}
@@ -366,9 +369,7 @@ const setupIpcListenersImpl = async () => {
             return
           }
           if (!await acknowledge('commit')) {
-            if (editorStore.tabs.some(tab => tab.id === adopted.id)) {
-              editorStore.FORCE_CLOSE_TAB(adopted, undefined, undefined, { recordHistory: false })
-            }
+            editorStore.REJECT_UNCONFIRMED_OPEN(ticket)
             return
           }
         }

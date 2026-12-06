@@ -61,6 +61,7 @@
 // END_MODULE_MAP
 //
 // CHANGE_SUMMARY:
+//   - C-EDITOR-MULTIWINDOW T-003: track delivered tickets and notify their owner on expiry.
 //   - 2026-11-15 C-SETTINGS-WINDOW-RESTORE: unminimize and show existing
 //     Settings before focus; preserve identity, section routing and best-effort activation.//   - 2026-11-15 C-BOOKMARK-PERSISTENCE-DURABILITY: folder grants preserve
 //     current access while queuing explicit bookmark persistence failures.
@@ -709,7 +710,7 @@ fn emit_open_new_tab_with_options(
     options: OpenOptions<'_>,
 ) -> Result<OpenedDocument, String> {
     let OpenOptions { preview: preview_mode, watch: watch_mode, diff: diff_mode, restored, external, picker, restore_owner, defer_selection, pinned } = options;
-    use crate::m001_editor_windows::{EditorWindows, OpenAdmission};
+    use crate::m001_editor_windows::{EditorWindows, OpenAdmission, OPEN_ADOPTION_TIMEOUT};
     use std::path::Path;
 
     let editors = app.state::<EditorWindows>();
@@ -809,6 +810,22 @@ fn emit_open_new_tab_with_options(
         }
         let _ = editor.emit_private(app, "mt::open-file-failed", json!({ "code": code }));
         return Err(code);
+    }
+    {
+        let app = app.clone();
+        let editor = editor.clone();
+        let path = canonical.clone();
+        tauri::async_runtime::spawn(async move {
+            let editors = app.state::<EditorWindows>();
+            if editors.open_delivery_expired(&editor, &path, ticket, OPEN_ADOPTION_TIMEOUT).await {
+                safe_eprintln!("[v1_compat][open_new_tab][BLOCK_OPEN_ADOPTION_TIMEOUT]");
+                let _ = editor.emit_private(&app, "mt::open-file-failed", json!({
+                    "code": "MT_OPEN_ADOPTION_TIMEOUT",
+                    "openTicket": ticket.wire(),
+                    "notify": !defer_selection,
+                }));
+            }
+        });
     }
     if external.is_some() && !defer_selection {
         focus_opened_editor(app, &editor);

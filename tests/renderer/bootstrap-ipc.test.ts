@@ -61,6 +61,7 @@ const __editorStub: Record<string, any> = {
   NEW_TAB_WITH_CONTENT: vi.fn(),
   NEW_UNTITLED_TAB: vi.fn(),
   FORCE_CLOSE_TAB: vi.fn(),
+  REJECT_UNCONFIRMED_OPEN: vi.fn(),
   CLOSE_TABS: vi.fn(),
   END_BOOT_PHASE: vi.fn(),
   UPDATE_CURRENT_FILE: vi.fn(),
@@ -304,6 +305,16 @@ describe('bootstrap-ipc / setupIpcListeners', () => {
     handlers.get('mt::open-file-failed')!({payload:{code:'MT_ENC_LOSSY'}})
     expect(__editorStub._notifyFileOpenError).toHaveBeenCalledWith('MT_ENC_LOSSY')
     expect(__editorStub.NEW_TAB_WITH_CONTENT).not.toHaveBeenCalled()
+  })
+
+  it('cleans the expired ticket through the private event without waiting for a commit reply', async () => {
+    const { setupIpcListeners, handlers } = await freshBootstrap()
+    await setupIpcListeners()
+    const failed = handlers.get('mt::open-file-failed')!
+    failed({ payload: { code: 'MT_OPEN_ADOPTION_TIMEOUT', openTicket: 'direct' } })
+    failed({ payload: { code: 'MT_OPEN_ADOPTION_TIMEOUT', openTicket: 'batch', notify: false } })
+    expect(__editorStub.REJECT_UNCONFIRMED_OPEN.mock.calls).toEqual([['direct'], ['batch']])
+    expect(__editorStub._notifyFileOpenError).toHaveBeenCalledExactlyOnceWith('MT_OPEN_ADOPTION_TIMEOUT')
   })
 
   it('activates only the document that owns the native open ticket', async () => {
@@ -787,7 +798,7 @@ describe('bootstrap-ipc / setupIpcListeners', () => {
       }
     })
 
-    it('ignores refused tickets and closes a tab whose commit was refused', async () => {
+    it('ignores a refused begin and passes a refused commit with its exact ticket', async () => {
       const { setupIpcListeners, handlers } = await freshBootstrap()
       await setupIpcListeners()
       const { invoke } = await import('@tauri-apps/api/core')
@@ -802,39 +813,7 @@ describe('bootstrap-ipc / setupIpcListeners', () => {
         await open({ payload: { pathname: '/other.md', openTicket: 'foreign-ticket' } })
         expect(__editorStub.NEW_TAB_WITH_CONTENT).not.toHaveBeenCalled()
         await open({ payload: { pathname: '/local.md', openTicket: 'valid-ticket' } })
-        expect(__editorStub.FORCE_CLOSE_TAB).toHaveBeenCalledWith(tab, undefined, undefined, {
-          recordHistory: false
-        })
-      } finally {
-        delete __editorStub.tabs
-        invoke.mockReset()
-      }
-    })
-
-    it('leaves a replacement tab alone when native commit declines after the opened tab closed', async () => {
-      const { setupIpcListeners, handlers } = await freshBootstrap()
-      const { invoke } = await import('@tauri-apps/api/core')
-      await setupIpcListeners()
-      const original = { id: 'opening', pathname: '/owned.md' }
-      const replacement = { id: 'reopened', pathname: original.pathname, markdown: '# keep this draft' }
-      __editorStub.tabs = [original]
-      __editorStub.NEW_TAB_WITH_CONTENT.mockResolvedValueOnce(original)
-      invoke.mockImplementation(async (command, args) => {
-        if (command !== 'mt_document_transition') return undefined
-        if (args?.action === 'begin') return true
-        __editorStub.tabs = [replacement]
-        return false
-      })
-      try {
-        await handlers.get('mt::open-new-tab')!({
-          payload: { pathname: original.pathname, openTicket: 'expired-ticket', markdown: '# loaded' }
-        })
-        expect(invoke).toHaveBeenCalledWith('mt_document_transition', {
-          ticket: 'expired-ticket', action: 'commit'
-        })
-        expect(__editorStub.FORCE_CLOSE_TAB).not.toHaveBeenCalled()
-        expect(__editorStub.tabs).toEqual([replacement])
-        expect(replacement.markdown).toBe('# keep this draft')
+        expect(__editorStub.REJECT_UNCONFIRMED_OPEN).toHaveBeenCalledExactlyOnceWith('valid-ticket')
       } finally {
         delete __editorStub.tabs
         invoke.mockReset()
