@@ -116,6 +116,7 @@
       <File>src-tauri/src/m017_recent.rs</File>
       <File>test/fixtures/ipc-channels/tauri.v2.json</File>
       <File>tests/e2e/fixtures/tauri-shim.ts</File>
+      <File>tests/e2e/fixtures/native-ipc-parity.json</File>
       <File>tests/e2e/sidebar-tree-redesign.spec.ts</File>
       <File>tests/e2e/sidebar-toggle.spec.ts</File>
       <File>tests/e2e/sidebar-empty-state.spec.ts</File>

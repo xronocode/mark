@@ -15,6 +15,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-SIDEBAR-FILES-RECENTS: test Welcome Undo through the epoch-aware recent receipt double.
 //   LAST_CHANGE: v1.2.0 - 2026-10-18 fix: a short window keeps the brand row
 //     reachable — at scrollTop 0 the brand sits inside the scroll box (the
 //     old align-items:center clipped it above the scrollable area).
@@ -203,19 +204,8 @@ test.describe('welcome screen (C-46)', () => {
     await page.evaluate(() => {
       const w = window as any
       const paths: string[] = w.__mockInvoke.mt_recent_list()
+      w.__shimRecentHistory = { paths, epoch: 1, promotions: {} }
       w.__mockInvoke.mt_recent_list = () => paths.slice()
-      w.__mockInvoke.mt_recent_remove_with_receipt = async ({ path }: { path: string }) => {
-        await w.__recentRemove(path)
-        const index = paths.indexOf(path)
-        if (index < 0) return null
-        paths.splice(index, 1)
-        return { path, index, promotedAt: null, epoch: 1 }
-      }
-      w.__mockInvoke.mt_recent_restore = async ({ receipt }: { receipt: RecentRemoval }) => {
-        await w.__recentRestore(receipt)
-        paths.splice(receipt.index, 0, receipt.path)
-        return true
-      }
     })
 
     const fileRows = page.locator('.welcome-screen .welcome-section').first().locator('.recent-item')
@@ -243,6 +233,28 @@ test.describe('welcome screen (C-46)', () => {
     expect(restores).toEqual([
       { path: '/Users/<fixture>/docs/release-notes.md', index: 1, promotedAt: null, epoch: 1 }
     ])
+  })
+
+  test('Undo after another window clears Recent leaves the history empty', async ({ page }) => {
+    await bootWelcome(page)
+    await page.evaluate(() => {
+      const w = window as any
+      const paths: string[] = w.__mockInvoke.mt_recent_list()
+      w.__shimRecentHistory = { paths, epoch: 1, promotions: {} }
+      w.__mockInvoke.mt_recent_list = () => paths.slice()
+    })
+    const files = page.locator('.welcome-screen .welcome-section').first()
+    const removed = files.locator('.recent-item').filter({ hasText: 'release-notes.md' })
+    await removed.hover()
+    await removed.locator('.row-remove').click()
+    const undo = page.locator('.undo-toast .toast-undo')
+    await expect(undo).toBeVisible()
+    await page.evaluate(() => (window as any).__TAURI_INTERNALS__.invoke('mt_recent_clear', {}))
+    await expect(files.locator('.recent-item')).toHaveCount(1)
+    await undo.click()
+    await expect(undo).toBeHidden()
+    await expect(files.locator('.recent-item')).toHaveCount(1)
+    expect(await page.evaluate(() => (window as any).__shimRecentHistory.paths)).toEqual([])
   })
 
   test('the What’s-new footer link stays hidden without a lastUpdateAt preference', async ({

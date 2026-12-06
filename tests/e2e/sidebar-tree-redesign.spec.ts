@@ -28,6 +28,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-SIDEBAR-FILES-RECENTS: exercise Pin File with the strict adopted-path fixture.
 //   LAST_CHANGE: v1.3.0 - 2026-12-03 C-SIDEBAR-FILES-RECENTS: explicit sidebar panes, tab pin actions and exclusive editor drag.
 //   v1.2.0 - 2026-10-17 C-51 T-013: the typography describe —
 //   computed font-weight 600 for folder rows and the root folder switcher,
@@ -517,6 +518,7 @@ test.describe('Recent and Pinned panes', () => {
     // An empty Pinned panel keeps its destination.
     await expect(page.locator('[data-section="pinned"] .section-file')).toHaveCount(0)
 
+    await page.evaluate(path => { (window as any).__shimAdoptedPinPaths = [path] }, `${ROOT}/notes.md`)
     await openFileTab(page, `${ROOT}/notes.md`, DOC)
     const source = page.locator(`.tabs-container li[title="${ROOT}/notes.md"]`)
     await source.press('Shift+F10')

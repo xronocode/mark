@@ -1,6 +1,8 @@
 import { expect, test, type Page } from '@playwright/test'
+import { readFileSync } from 'node:fs'
 import { bootEditor, openFileTab } from './fixtures/helpers'
 import { installTauriShim } from './fixtures/tauri-shim'
+import type { RecentRemoval } from '../../src/renderer/src/ipc/contract/types'
 
 // START_MODULE_CONTRACT
 //   PURPOSE: Exercise addressed editor menus and shared tab visibility across renderer instances.
@@ -13,8 +15,12 @@ import { installTauriShim } from './fixtures/tauri-shim'
 // START_MODULE_MAP
 //   prepareEditor - Install the shim and a shared preference transport double.
 //   emit - Deliver an event to one prepared renderer page.
+//   loadShimContract - Load a blank page for testing the isolated browser IPC double.
+//   NativeIpcParity - Shapes of the shared native and browser fixture cases.
+//   parity - Contract cases shared by browser checks and native Rust tests.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-MULTIWINDOW: exercise the browser IPC double against the native contract fixture.
 //   - C-EDITOR-MULTIWINDOW T-007: boot the secondary page with the product URL and native bootstrap payload.
 // END_CHANGE_SUMMARY
 
@@ -143,4 +149,97 @@ test('a native window close only reaches the addressed editor', async ({ page, c
   await expect.poll(() => second.evaluate(() => (window as any).__invokeLog.includes('mt_close_window'))).toBe(true)
   await expect(page.getByRole('dialog', { name: 'Unsaved changes' })).toHaveCount(0)
   await expect(heading).toContainText('First editor draft')
+})
+
+
+interface NativeIpcParity {
+  pins: Array<{
+    name: string; before: string[]; claimed?: string; owner?: string; adopted?: boolean
+    intent: { kind: string; path: string; pinned?: boolean; destination?: string; position?: string }
+    result: boolean | string; after: string[]
+  }>
+  recentRestores: Array<{
+    name: string; epoch: number; before: string[]; receipt: RecentRemoval; result: boolean; after: string[]
+  }>
+  sessions: Array<{ label: string; revision: number; path: string; legacyProjection: boolean }>
+}
+
+const parity = JSON.parse(readFileSync(new URL('./fixtures/native-ipc-parity.json', import.meta.url), 'utf8')) as NativeIpcParity
+
+async function loadShimContract(page: Page, label = 'main') {
+  await installTauriShim(page, label)
+  await page.route('**/native-ipc-contract', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }))
+  await page.goto('/native-ipc-contract')
+}
+
+test('the browser pin double matches native adopted-owner and ordering cases', async ({ page }) => {
+  await loadShimContract(page)
+  for (const fixture of parity.pins) {
+    const result = await page.evaluate(async (fixture) => {
+      const w = window as any
+      const pathOf = (name: string) => `/parity/${name}`
+      let stored = fixture.before.map(pathOf)
+      w.__shimAdoptedPinPaths = fixture.owner === 'main' && fixture.adopted && fixture.claimed
+        ? [pathOf(fixture.claimed)] : []
+      w.__mockInvoke.mt_prefs_get = () => stored
+      w.__mockInvoke.mt_prefs_set = ({ value }: { value: string[] }) => { stored = value }
+      const intent = { ...fixture.intent, path: pathOf(fixture.intent.path) }
+      if (fixture.intent.destination) intent.destination = pathOf(fixture.intent.destination)
+      let outcome
+      try {
+        outcome = await w.__TAURI_INTERNALS__.invoke('mt_prefs_mutate_pin', { intent })
+      } catch (error) {
+        outcome = String((error as Error).message)
+      }
+      return { outcome, paths: stored.map(path => path.slice('/parity/'.length)) }
+    }, fixture)
+    expect(result, fixture.name).toEqual({ outcome: fixture.result, paths: fixture.after })
+  }
+})
+
+test('the browser recent double matches native receipt eligibility and order', async ({ page }) => {
+  await loadShimContract(page)
+  for (const fixture of parity.recentRestores) {
+    const result = await page.evaluate(async (fixture) => {
+      const w = window as any
+      w.__shimRecentHistory = { paths: [...fixture.before], epoch: fixture.epoch, promotions: {} }
+      const restored = await w.__TAURI_INTERNALS__.invoke('mt_recent_restore', { receipt: fixture.receipt })
+      const paths = await w.__TAURI_INTERNALS__.invoke('mt_recent_list')
+      const dated = await w.__TAURI_INTERNALS__.invoke('mt_recent_list_dated')
+      return { restored, paths, promotion: dated.find((row: any) => row.path === fixture.receipt.path)?.promotedAt ?? null }
+    }, fixture)
+    expect(result, fixture.name).toEqual({
+      restored: fixture.result, paths: fixture.after,
+      promotion: fixture.result ? fixture.receipt.promotedAt : null
+    })
+  }
+})
+
+test('the browser session double keeps secondary writes out of the native legacy projection', async ({ context }) => {
+  for (const fixture of parity.sessions) {
+    const editor = await context.newPage()
+    await loadShimContract(editor, fixture.label)
+    const result = await editor.evaluate(async (fixture) => {
+      const w = window as any
+      const legacy = new Map()
+      w.__mockInvoke.mt_prefs_set = ({ key, value }: { key: string; value: unknown }) => legacy.set(key, value)
+      const args = {
+        revision: fixture.revision,
+        snapshot: { tabs: [fixture.path], active: fixture.path, folders: [], formats: [] }
+      }
+      await w.__TAURI_INTERNALS__.invoke('mt_commit_editor_session', args)
+      const own = await w.__TAURI_INTERNALS__.invoke('mt_prefs_get_many', { keys: ['lastSessionTabs'] })
+      let stale = ''
+      try {
+        await w.__TAURI_INTERNALS__.invoke('mt_commit_editor_session', args)
+      } catch (error) {
+        stale = String((error as Error).message)
+      }
+      return { own: own.lastSessionTabs, legacy: legacy.get('lastSessionTabs') ?? null, stale }
+    }, fixture)
+    expect(result, fixture.label).toEqual({
+      own: [fixture.path], legacy: fixture.legacyProjection ? [fixture.path] : null, stale: 'MT_EDITOR_SESSION_STALE'
+    })
+    await editor.close()
+  }
 })

@@ -30,6 +30,7 @@
 //   STATUS:  Phase-B3 step-1 lite shipped.
 //
 // CHANGE_SUMMARY:
+//   - C-SIDEBAR-FILES-RECENTS: verify the browser pin fixture against adopted ownership and persisted intent outcomes.
 //   - C-EDITOR-MULTIWINDOW: number public preference reads and notifications in capture order.
 //   - C-EDITOR-MULTIWINDOW T-004: serve a private one-shot recovery notice to the ready primary editor.
 //   - 2026-12-03 C-SIDEBAR-FILES-RECENTS T-020: atomic grouped read/modify/save and path-keyed pin intent with post-commit invalidation.
@@ -1028,6 +1029,56 @@ mod tests {
     }
     use serde_json::json;
     use tempfile::TempDir;
+
+    #[test]
+    fn pin_intent_matches_browser_contract_fixture() {
+        use crate::m001_editor_windows::{EditorWindows, OpenAdmission};
+
+        let fixtures: Value = serde_json::from_str(include_str!("../../tests/e2e/fixtures/native-ipc-parity.json")).unwrap();
+        for case in fixtures["pins"].as_array().unwrap() {
+            let name = case["name"].as_str().unwrap();
+            let dir = TempDir::new().unwrap();
+            let root = dir.path().canonicalize().unwrap();
+            let path_for = |name: &str| root.join(name).to_str().unwrap().to_owned();
+            let as_paths = |names: &Value| names.as_array().unwrap().iter()
+                .map(|name| path_for(name.as_str().unwrap())).collect::<Vec<_>>();
+            let prefs = PrefsState::from_path(root.join("preferences.json"));
+            prefs.set(KEY_PINNED_FILES.into(), json!(as_paths(&case["before"]))).unwrap();
+
+            let windows = EditorWindows::default();
+            let main = windows.register_primary().unwrap();
+            let peer = windows.reserve_editor(None).unwrap();
+            windows.mark_ready(&main);
+            windows.mark_ready(&peer);
+            if let Some(claimed) = case["claimed"].as_str() {
+                let path = root.join(claimed);
+                std::fs::write(&path, "fixture").unwrap();
+                let owner = if case["owner"] == "main" { &main } else { &peer };
+                let OpenAdmission::Deliver(ticket) = windows.reserve_open(owner, path).unwrap() else {
+                    panic!("{name}: expected a claim");
+                };
+                if case["adopted"] == true {
+                    assert!(windows.begin_adoption(owner, &ticket.wire()));
+                    assert!(windows.commit_adoption(owner, &ticket.wire()));
+                }
+            }
+
+            let mut args = case["intent"].clone();
+            for key in ["path", "destination"] {
+                if let Some(name) = args[key].as_str() {
+                    args[key] = json!(path_for(name));
+                }
+            }
+            let intent: PinIntent = serde_json::from_value(args).unwrap();
+            let result = match &intent {
+                PinIntent::Set { path, pinned: true }
+                    if !owns_saved_markdown_pin(&windows, &main, Path::new(path)) => json!("MT_DOCUMENT_PATH_DENIED"),
+                _ => json!(prefs.update_many(pin_edit(intent)).unwrap()),
+            };
+            assert_eq!(result, case["result"], "{name}");
+            assert_eq!(prefs.get(KEY_PINNED_FILES), Some(json!(as_paths(&case["after"]))), "{name}");
+        }
+    }
 
     #[test]
     fn pin_intent_requires_the_live_adopted_saved_markdown_owner() {

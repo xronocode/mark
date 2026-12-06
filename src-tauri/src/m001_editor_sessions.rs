@@ -28,6 +28,7 @@
 //   EditorSessions::remove_closed_editor - Retire a separately closed editor and remove its saved record.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-MULTIWINDOW: verify browser fixture parity for local sessions and the primary legacy projection.
 //   - C-EDITOR-MULTIWINDOW T-004: persist restorable paths only with native editor authority.
 //   - C-EDITOR-MULTIWINDOW T-004: report an unreadable boot profile to the primary editor.
 //   LAST_CHANGE: C-EDITOR-MULTIWINDOW T-004, repair an unreadable envelope with its private backup in the same transaction.
@@ -780,6 +781,35 @@ mod tests {
             tabs: vec![document.into()],
             active: Some(document.into()),
             ..Default::default()
+        }
+    }
+
+    #[test]
+    fn session_writes_match_browser_contract_fixture() {
+        let fixtures: Value = serde_json::from_str(include_str!("../../tests/e2e/fixtures/native-ipc-parity.json")).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let prefs = PrefsState::from_path(dir.path().join("prefs.json"));
+        let windows = EditorWindows::default();
+        let primary = windows.register_primary().unwrap();
+        let secondary = windows.reserve_editor(None).unwrap();
+        let sessions = EditorSessions::default();
+        let mut primary_tabs = None;
+        for case in fixtures["sessions"].as_array().unwrap() {
+            let editor = if case["label"] == "main" { &primary } else { &secondary };
+            let path = dir.path().join(Path::new(case["path"].as_str().unwrap()).file_name().unwrap());
+            let path = path.to_str().unwrap();
+            let revision = case["revision"].as_u64().unwrap();
+            sessions.commit(&prefs, &windows, editor, revision, snapshot(path)).unwrap();
+            if case["legacyProjection"] == true {
+                primary_tabs = Some(json!([path]));
+            }
+            assert_eq!(prefs.get(TABS), primary_tabs);
+            let record = SessionProfile::decode(&prefs.get(SESSION_KEY).unwrap()).unwrap();
+            let id = format!("{:032x}", windows.session_identity(editor).unwrap().0);
+            let own = record.records.iter().find(|record| record.id == id).unwrap();
+            assert_eq!(own.snapshot.tabs, [path]);
+            assert_eq!(sessions.commit(&prefs, &windows, editor, revision, snapshot(path)).unwrap_err(),
+                "MT_EDITOR_SESSION_STALE");
         }
     }
 

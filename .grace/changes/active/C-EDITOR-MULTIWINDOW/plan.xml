@@ -119,6 +119,7 @@
       <File>tests/renderer/components/sideBar/fileSections.test.js</File>
       <Glob>tests/renderer/ipc/contract-*.test.ts</Glob>
       <File>tests/e2e/fixtures/tauri-shim.ts</File>
+      <File>tests/e2e/fixtures/native-ipc-parity.json</File>
       <File>tests/e2e/editor-multiwindow.spec.ts</File>
       <File>tests/e2e/editor-tab-strip.spec.ts</File>
       <File>tests/e2e/recently-closed.spec.ts</File>

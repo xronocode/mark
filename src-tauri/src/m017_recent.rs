@@ -35,6 +35,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-SIDEBAR-FILES-RECENTS: verify the browser Recent fixture against native receipt eligibility and promotion.
 //   - 2026-12-03 C-SIDEBAR-FILES-RECENTS T-020: use a single atomic preferences edit for paths, UTC promotions and clear epoch. Add coherent dated snapshots and receipt-aware Undo.
 //   - 2026-11-23 C-RECENTS-SERIALIZE T-002: recent_add_inner moves onto
 //     the encompassing PrefsState::update — ONE store-mutex acquisition
@@ -401,6 +402,25 @@ mod tests {
 
     fn add_sync(prefs: &PrefsState, path: &str) {
         recent_add_inner(prefs, path).unwrap();
+    }
+
+    #[test]
+    fn recent_restore_matches_browser_contract_fixture() {
+        let fixtures: Value = serde_json::from_str(include_str!("../../tests/e2e/fixtures/native-ipc-parity.json")).unwrap();
+        for case in fixtures["recentRestores"].as_array().unwrap() {
+            let (_directory, prefs) = fresh_prefs();
+            let name = case["name"].as_str().unwrap();
+            prefs.set(KEY_RECENT_DOCS.into(), case["before"].clone()).unwrap();
+            prefs.set(KEY_RECENT_EPOCH.into(), case["epoch"].clone()).unwrap();
+            let receipt: RecentRemoval = serde_json::from_value(case["receipt"].clone()).unwrap();
+            let result = insert_history(&prefs, &receipt.path, receipt.index, Some(&receipt)).unwrap();
+            assert_eq!(result, case["result"].as_bool().unwrap(), "{name}");
+            assert_eq!(serde_json::json!(load(&prefs)), case["after"], "{name}");
+            if result {
+                assert_eq!(RecentState::from_prefs(&prefs.all()).dates.get(&receipt.path).copied(),
+                    receipt.promoted_at, "{name}");
+            }
+        }
     }
 
     #[test]

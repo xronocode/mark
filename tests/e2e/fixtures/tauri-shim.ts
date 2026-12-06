@@ -22,6 +22,8 @@
  * Multi-window features (theme broadcast to settings window etc.) WILL
  * NOT exercise — that's Phase-7 CI on a Linux runner with `tauri dev`.
  *
+ * D3 contract fixtures exercise pin ownership, recent receipts and the primary-only legacy projection.
+ *
  * 2026-11-23 C-SESSION-DURABILITY: a default mt_prefs_get_many fanout
  * handler rides beside the mt_prefs_set_many one — a get_many without
  * its own override fans each requested key through the resolved
@@ -38,6 +40,17 @@ export async function installTauriShim(page: Page, label = 'main'): Promise<void
 
     let pinnedFiles: string[] = []
     let pinWrites: Promise<boolean> = Promise.resolve(false)
+    const sessionKeys = {
+      lastSessionTabs: 'tabs',
+      lastSessionActive: 'active',
+      lastSessionFolders: 'folders',
+      lastSessionFormats: 'formats'
+    } as const
+    let ownSession: { revision: number; snapshot: Record<string, unknown> } | undefined
+    let sessionWrites: Promise<null> = Promise.resolve(null)
+    const recentHistory = () => (window as any).__shimRecentHistory as {
+      paths: string[]; epoch: number; promotions: Record<string, number>
+    } | undefined
     // Default fake handler table — return-on-call. Tests override via
     // window.__mockInvoke[cmd] = () => ...
     const defaults: Record<string, (args: any) => any> = {
@@ -80,8 +93,18 @@ export async function installTauriShim(page: Page, label = 'main'): Promise<void
         const mutate = async () => {
           const w = window as any
           const overrides = w.__mockInvoke
+          // Contract fixtures supply exact adopted paths for this editor.
+          // UI-only fixtures can still focus on rendering and gestures.
+          const adopted = w.__shimAdoptedPinPaths as string[] | undefined
+          if (adopted && intent.kind === 'set' && intent.pinned &&
+              (!adopted.includes(intent.path) ||
+               !/\.(md|markdown|mmd|mkd|mkdn|mdown|mdtxt|mdtext|mdx|text|txt)$/i.test(intent.path))) {
+            throw new Error('MT_DOCUMENT_PATH_DENIED')
+          }
           const stored = await (overrides.mt_prefs_get || defaults.mt_prefs_get)({ key: 'pinnedFiles' })
-          const before: string[] = Array.isArray(stored) ? stored : []
+          const before: string[] = Array.isArray(stored)
+            ? [...new Set(stored.filter(path => typeof path === 'string' && path && !path.includes('\0')))]
+            : []
           const paths = [...before]
           const index = paths.indexOf(intent.path)
           if (intent.kind === 'set') {
@@ -102,10 +125,43 @@ export async function installTauriShim(page: Page, label = 'main'): Promise<void
         pinWrites = request
         return request
       },
+      mt_recent_list: () => recentHistory()?.paths.slice() || [],
       mt_recent_list_dated: async () => {
-        const list = (window as any).__mockInvoke.mt_recent_list
-        const paths: string[] = list ? await list({}) : []
-        return (paths || []).map(path => ({ path, promotedAt: null }))
+        const list = (window as any).__mockInvoke.mt_recent_list || defaults.mt_recent_list
+        const paths: string[] = await list({})
+        return (paths || []).map(path => ({ path, promotedAt: recentHistory()?.promotions[path] ?? null }))
+      },
+      mt_recent_remove_with_receipt: async ({ path }) => {
+        const history = recentHistory()
+        if (!history) return null
+        const index = history.paths.indexOf(path)
+        if (index < 0) return null
+        const receipt = { path, index, promotedAt: history.promotions[path] ?? null, epoch: history.epoch }
+        history.paths.splice(index, 1)
+        delete history.promotions[path]
+        await (window as any).__recentRemove?.(path)
+        ;(window as any).__emitFakeEvent('mt::recent::changed', null)
+        return receipt
+      },
+      mt_recent_restore: async ({ receipt }) => {
+        await (window as any).__recentRestore?.(receipt)
+        const history = recentHistory()
+        if (!history || receipt.epoch !== history.epoch || history.paths.includes(receipt.path) ||
+            typeof receipt.path !== 'string' || !receipt.path || receipt.path.includes('\0')) return false
+        history.paths.splice(Math.min(receipt.index, history.paths.length), 0, receipt.path)
+        history.paths.length = Math.min(history.paths.length, 10)
+        if (Number.isSafeInteger(receipt.promotedAt) && receipt.promotedAt >= 0 &&
+            receipt.promotedAt <= 8_640_000_000_000_000) history.promotions[receipt.path] = receipt.promotedAt
+        ;(window as any).__emitFakeEvent('mt::recent::changed', null)
+        return true
+      },
+      mt_recent_clear: () => {
+        const history = recentHistory()
+        if (!history) return
+        history.paths.length = 0
+        history.promotions = {}
+        history.epoch++
+        ;(window as any).__emitFakeEvent('mt::recent::changed', null)
       },
       mt_menu_set_open_documents_label: () => null,
       mt_prefs_get_all: () => ({
@@ -291,17 +347,24 @@ export async function installTauriShim(page: Page, label = 'main'): Promise<void
         // set_many without its own override fans each entry through the
         // resolved mt_prefs_set handler.
         if (cmd === 'mt_commit_editor_session' && !overrides[cmd]) {
-          const snapshot = (args as { snapshot: Record<string, unknown> }).snapshot
-          const perKey = overrides['mt_prefs_set'] || defaults['mt_prefs_set']
-          if (perKey) {
-            for (const [key, field] of [
-              ['lastSessionTabs', 'tabs'], ['lastSessionActive', 'active'],
-              ['lastSessionFolders', 'folders'], ['lastSessionFormats', 'formats']
-            ]) {
-              await Promise.resolve(perKey({ key, value: snapshot[field] }))
+          const next = args as { revision: number; snapshot: Record<string, unknown> }
+          const commit = async () => {
+            if (label !== 'main' && !label.startsWith('editor-')) throw new Error('MT_EDITOR_UNAVAILABLE')
+            if (!Number.isSafeInteger(next.revision) || next.revision <= (ownSession?.revision ?? 0)) {
+              throw new Error('MT_EDITOR_SESSION_STALE')
             }
+            const perKey = overrides['mt_prefs_set'] || defaults['mt_prefs_set']
+            if (label === 'main' && perKey) {
+              for (const [key, field] of Object.entries(sessionKeys)) {
+                await Promise.resolve(perKey({ key, value: next.snapshot[field] }))
+              }
+            }
+            ownSession = next
+            return null
           }
-          return null
+          const request = sessionWrites.then(commit, commit)
+          sessionWrites = request
+          return request
         }
         if (cmd === 'mt_prefs_set_many' && !overrides[cmd]) {
           const perKey = overrides['mt_prefs_set'] || defaults['mt_prefs_set']
@@ -323,7 +386,9 @@ export async function installTauriShim(page: Page, label = 'main'): Promise<void
           const keys: string[] = args?.keys ?? []
           const out: Record<string, unknown> = {}
           for (const key of keys) {
-            out[key] = perKey ? await Promise.resolve(perKey({ key })) : null
+            out[key] = ownSession && Object.hasOwn(sessionKeys, key)
+              ? ownSession.snapshot[sessionKeys[key as keyof typeof sessionKeys]]
+              : (perKey ? await Promise.resolve(perKey({ key })) : null)
           }
           return out
         }
