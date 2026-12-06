@@ -14,6 +14,9 @@ import { installTauriShim } from './fixtures/tauri-shim'
 //   prepareEditor - Install the shim and a shared preference transport double.
 //   emit - Deliver an event to one prepared renderer page.
 // END_MODULE_MAP
+// START_CHANGE_SUMMARY
+//   - C-EDITOR-MULTIWINDOW T-007: boot the secondary page with the product URL and native bootstrap payload.
+// END_CHANGE_SUMMARY
 
 async function prepareEditor(page: Page, label = 'main') {
   await installTauriShim(page, label)
@@ -48,11 +51,21 @@ test('an addressed New Window preserves the source document and the second edito
     .filter((command: string) => command === 'mt_cmd_new_editor_window').length)).toBe(1)
 
   const second = await context.newPage()
-  await prepareEditor(second)
-  await second.goto('/?type=editor&wid=1&udp=/tmp/mark-e2e&debug=0')
+  await prepareEditor(second, 'editor-e2e-secondary')
+  await second.goto('/index.html')
   await second.waitForFunction(() => Array.from((window as any).__shimListeners?.values() ?? [])
     .some((entry: any) => entry.event === 'mt::bootstrap-editor'))
-  await emit(second, 'mt::bootstrap-editor', { addBlankTab: false, markdownList: [], tabBarVisibility: true })
+  await emit(second, 'mt::bootstrap-editor', {
+    addBlankTab: false,
+    nativeSessionRole: 'secondary',
+    markdownList: [],
+    lineEnding: 'default',
+    sideBarVisibility: true,
+    tabBarVisibility: true,
+    sourceCodeModeEnabled: false
+  })
+  await expect.poll(() => second.evaluate(() => (window as any).__invokeLog
+    .filter((command: string) => command === 'mt_drain_pending_opens').length)).toBe(1)
   await expect(second.locator('.welcome-screen')).toBeVisible()
   await expect(second.locator('.editor-tabs')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Document info' })).toHaveText('first.md')

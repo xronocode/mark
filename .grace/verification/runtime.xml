@@ -20,6 +20,7 @@
       <Command>cargo test --manifest-path src-tauri/Cargo.toml --bin mark link_click_</Command>
       </Commands>
       <Scenarios>
+        <Scenario>C-EDITOR-MULTIWINDOW T-007: the browser Welcome scenario uses the product index URL, a secondary editor label, and the native bootstrap payload. The installed companion scenario selects native New Window, verifies two native window IDs and observes readiness before the secondary receives its document.</Scenario>
         <Scenario>C-EDITOR-MULTIWINDOW: the embedded IPC fixture matches the typed registrations used by the Tauri dispatcher, and deleting a required multiwindow registration fails validation.</Scenario>
         <Scenario>C-EDITOR-MULTIWINDOW T-004: m001_editor_sessions.rs verifies owned session revisions, the primary legacy projection, independent restore, removal on Close, and persistence for all approved Quit participants.</Scenario>
         <Scenario>C-EDITOR-MULTIWINDOW T-001 to T-005: the m001_editor_ test command selects the registry, workspace leases, open ownership, Close and Quit, and owned session persistence suites.</Scenario>
