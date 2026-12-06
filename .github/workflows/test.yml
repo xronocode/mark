@@ -79,6 +79,13 @@ on:
         description: Verify the installed ARM64 candidate on Linux
         type: boolean
         default: false
+      linux_qa_slice:
+        description: Linux ARM64 test slice
+        type: choice
+        default: installed
+        options:
+          - installed
+          - native-policy
 
 concurrency:
   group: test-${{ github.ref }}
@@ -93,7 +100,7 @@ permissions:
 
 jobs:
   linux-installed-arm64:
-    name: Linux ARM64 installed watcher startup and shortcut
+    name: Linux ARM64 candidate verification
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qa/mark-2.9.2-linux-arm64' && inputs.installed_linux_arm64
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
@@ -123,13 +130,18 @@ jobs:
             libayatana-appindicator3-dev librsvg2-dev patchelf build-essential pkg-config \
             dbus-daemon xvfb xauth openbox xdotool wmctrl imagemagick tesseract-ocr tesseract-ocr-eng python3-gi gir1.2-atspi-2.0 at-spi2-core
       - name: Build and exercise the installed candidate
+        if: inputs.linux_qa_slice == 'installed'
         working-directory: candidate
         run: bash "$GITHUB_WORKSPACE/.github/qa/linux-installed/hosted-linux.sh" "$GITHUB_WORKSPACE/.github/qa/linux-watch-start-shortcut" "$RUNNER_TEMP/mark-linux-installed-evidence"
+      - name: Exercise native policy recovery in an isolated display
+        if: inputs.linux_qa_slice == 'native-policy'
+        working-directory: candidate
+        run: bash "$GITHUB_WORKSPACE/.github/qa/linux-native-policy-recovery/run.sh" "$GITHUB_WORKSPACE/.github/qa/linux-native-policy-recovery" "$RUNNER_TEMP/mark-linux-installed-evidence"
       - name: Upload test receipts and coverage
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: linux-arm64-watch-start-shortcut-26216c17
+          name: ${{ inputs.linux_qa_slice == 'native-policy' && 'linux-arm64-native-policy-recovery-26216c17' || 'linux-arm64-watch-start-shortcut-26216c17' }}
           path: ${{ runner.temp }}/mark-linux-installed-evidence
           if-no-files-found: warn
           retention-days: 7
