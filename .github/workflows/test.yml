@@ -86,6 +86,7 @@ on:
         options:
           - installed
           - native-policy
+          - native-window-cancel
 
 concurrency:
   group: test-${{ github.ref }}
@@ -137,11 +138,15 @@ jobs:
         if: inputs.linux_qa_slice == 'native-policy'
         working-directory: candidate
         run: bash "$GITHUB_WORKSPACE/.github/qa/linux-native-policy-recovery/run.sh" "$GITHUB_WORKSPACE/.github/qa/linux-native-policy-recovery" "$RUNNER_TEMP/mark-linux-installed-evidence"
+      - name: Exercise cancellation of a queued native window
+        if: inputs.linux_qa_slice == 'native-window-cancel'
+        working-directory: candidate
+        run: bash "$GITHUB_WORKSPACE/.github/qa/linux-native-window-cancel/run.sh" "$GITHUB_WORKSPACE/.github/qa/linux-native-window-cancel" "$RUNNER_TEMP/mark-linux-installed-evidence"
       - name: Upload test receipts and coverage
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: ${{ inputs.linux_qa_slice == 'native-policy' && 'linux-arm64-native-policy-recovery-26216c17' || 'linux-arm64-watch-start-shortcut-26216c17' }}
+          name: ${{ inputs.linux_qa_slice == 'native-window-cancel' && 'linux-arm64-native-window-cancel-26216c17' || inputs.linux_qa_slice == 'native-policy' && 'linux-arm64-native-policy-recovery-26216c17' || 'linux-arm64-watch-start-shortcut-26216c17' }}
           path: ${{ runner.temp }}/mark-linux-installed-evidence
           if-no-files-found: warn
           retention-days: 7
