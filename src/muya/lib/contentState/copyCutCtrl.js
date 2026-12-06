@@ -1,20 +1,21 @@
 // FILE: src/muya/lib/contentState/copyCutCtrl.js
-// VERSION: 1.1.0
+// VERSION: 1.2.0
 // START_MODULE_CONTRACT
 //   PURPOSE: ContentState copy/cut behavior — clipboard payloads for text, table-cell and image selections, plus the state updates a cut performs.
-//   SCOPE: Prototype methods installed on ContentState (clearStaleSelections, docCutHandler, cutHandler, getClipBoardData, docCopyHandler, copyHandler); no DOM rendering of its own beyond what cutHandler's downstream partialRender performs.
-//   DEPENDS: muya selection module, muya config, muya utils (escapeHTML, exportHtml, exportMarkdown), parser/marked.
-//   LINKS: .grace/graph/runtime.xml M-012 fn-clearStaleSelections; .grace/verification/runtime.xml V-M-012; FIX-019.
+//   SCOPE: Prototype methods installed on ContentState (clearStaleSelections, docCutHandler, cutHandler, getClipBoardData, docCopyHandler, copyHandler); no DOM rendering of its own beyond the cross-block splice cutHandler's downstream renderCrossBlockRemoval performs.
+//   DEPENDS: muya selection module, muya config, muya utils (escapeHTML, exportHtml, exportMarkdown), parser/marked, ContentState cross-block render range (index.js).
+//   LINKS: .grace/graph/runtime.xml M-012 fn-clearStaleSelections; .grace/verification/runtime.xml V-M-012; .grace/changes/active/C-FIX-025-NATIVE-CROSS-BLOCK-DELETE; FIX-019; FIX-025.
 //   ROLE: RUNTIME
 //   MAP_MODE: EXPORTS
 // END_MODULE_CONTRACT
 //
 // START_MODULE_MAP
-//   default - copyCutCtrl(ContentState): installs the copy/cut prototype methods — clearStaleSelections (FIX-019 stale-anchor guard), docCutHandler, cutHandler, getClipBoardData, docCopyHandler, copyHandler.
+//   default - copyCutCtrl(ContentState): installs the copy/cut prototype methods — clearStaleSelections (FIX-019 stale-anchor guard), docCutHandler, cutHandler (FIX-025: a cross-block cut records the removed range's neighbours and splices exactly that range), getClipBoardData, docCopyHandler, copyHandler.
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
-//   LAST_CHANGE: v1.1.0 - FIX-019: clearStaleSelections guards every cut/copy
+//   LAST_CHANGE: v1.2.0 - 2026-12-01 FIX-025 (C-FIX-025-NATIVE-CROSS-BLOCK-DELETE): cutHandler records the top-level neighbours of the removed range before removeBlocks() and renders through renderCrossBlockRemoval. A Cut over a keyboard selection made away from the previous edit used to partialRender around that earlier edit's cursor, so the removed blocks stayed in the DOM (Gamma/Delta in the six-paragraph reproducer, both engines) while the model and the saved file had lost them.
+//   PREV: v1.1.0 - FIX-019: clearStaleSelections guards every cut/copy
 //   entry point; a tab switch (setMarkdown) also resets both selection flags,
 //   so a selection made on a previous document can no longer turn the next
 //   cut/copy into a silent no-op.
@@ -78,7 +79,11 @@ const copyCutCtrl = (ContentState) => {
     const endBlock = this.getBlock(end.key)
     startBlock.text =
       startBlock.text.substring(0, start.offset) + endBlock.text.substring(end.offset)
-    if (start.key !== end.key) {
+    const crossBlock = start.key !== end.key
+    if (crossBlock) {
+      // FIX-025: splice the DOM between the neighbours of the removed range, not
+      // around wherever the previous render happened (keyboard selections do not render).
+      this.setCrossBlockRenderRange(startBlock, endBlock)
       this.removeBlocks(startBlock, endBlock)
     }
     this.cursor = {
@@ -87,7 +92,11 @@ const copyCutCtrl = (ContentState) => {
       isEdit: true
     }
     this.checkInlineUpdate(startBlock)
-    this.partialRender()
+    if (crossBlock) {
+      this.renderCrossBlockRemoval()
+    } else {
+      this.partialRender()
+    }
     this.muya.dispatchChange()
   }
 

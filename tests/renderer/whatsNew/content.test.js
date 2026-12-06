@@ -221,11 +221,9 @@ describe('whatsNew 2.5.3 sheet', () => {
 // END_BLOCK_CONTENT_2_5_3
 
 // START_BLOCK_CONTENT_2_5_4
-// Release 2.9.0 draft: Export to Word, the titlebar page-width button and
-// honest table modes, titlebar mode chips and one-step rollback — four
-// items; autosave, themes/notices, reading positions and the Windows
-// repairs live in the «Also» line.
-const RELEASE_DRAFT_ITEM_KEYS = ['word', 'pages', 'modes', 'rollback']
+// Release 2.9.1 draft: What’s New layout, cross-block deletion, long
+// document tab switching and outline navigation.
+const RELEASE_DRAFT_ITEM_KEYS = ['sheet', 'delete', 'tabs', 'outline']
 
 describe('current release-draft sheet', () => {
   it('ships the four accepted-train items in order with distinct one-char icons', () => {
@@ -252,10 +250,11 @@ describe('current release-draft sheet', () => {
         expect(`${title} ${text}`, `${code}: vue-i18n syntax`).not.toMatch(/[{}|@]/)
       }
       expect(table.whatsNew.also.length, `${code}: also`).toBeLessThanOrEqual(120)
-      expect(section.word.text, `${code}: word names Word`).toContain('Word')
-      expect(`${section.word.title} ${section.word.text}`, `${code}: word keeps .docx`).toContain('.docx')
-      expect(section.pages.text, `${code}: pages names the Aa button`).toContain('Aa')
-      expect(section.rollback.text, `${code}: rollback keeps Roll Back`).toContain('Roll Back')
+      const previous = table.whatsNew.v2_9_0
+      expect(previous.word.text, `${code}: word names Word`).toContain('Word')
+      expect(`${previous.word.title} ${previous.word.text}`, `${code}: word keeps .docx`).toContain('.docx')
+      expect(previous.pages.text, `${code}: pages names the Aa button`).toContain('Aa')
+      expect(previous.rollback.text, `${code}: rollback keeps Roll Back`).toContain('Roll Back')
     }
   })
 

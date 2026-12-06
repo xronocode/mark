@@ -1,5 +1,5 @@
 // FILE: tests/renderer/components/editor-coverage.test.js
-// VERSION: 1.18.0
+// VERSION: 1.19.0
 // START_MODULE_CONTRACT
 //   PURPOSE: Verify editorWithTabs/editor.vue methods, watchers, computed state, event handlers, and lifecycle behavior beyond the base editor test.
 //   SCOPE: Deterministic Vue/jsdom tests with mocked Muya, stores, bus, services, and browser scheduling; the two restored table-dialog cases use an opt-in real Element Plus mount.
@@ -41,7 +41,8 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
-//   LAST_CHANGE: v1.18.0 - 2026-11-20 C-SEC-EDIT-TARGETING: the editor_ext_targeting describe invokes the captured ext insert/transform/undo bus handlers directly on a normally rendered document — foreign/stale/null/absent bindings refuse before any mutation (setMarkdown, replace, insertParagraph and undo untouched) with the content-free BLOCK_EXT_TARGETING_MISMATCH marker, matched bindings read the real rendered identity (currentFile.id plus documentOwner(tab).documentToken through the real util) and apply exactly once (transform through the selection replace or the whole-document setMarkdown fallback, insert at the cursor, undo), and a diff-mode case proves the diff guard still drops the event before the binding check.
+//   LAST_CHANGE: v1.19.0 - 2026-11-24 heading-jump alignment fix: the describe 'heading jump lands inside the scrollspy activation band' drives the real scroll-to-header jump and the real muya scroll listener on one geometry — the jumped heading is published as toc-active-heading after worst-case scrollTop snapping and lands at/after the scroll container's top edge (the jump used to land it at the upstream 320 px viewport offset, below the 80 px band), and the 320 px landing control keeps the previous section current (the spy's band semantics, away from the doc-edge pin).
+//   - v1.18.0: C-SEC-EDIT-TARGETING: the editor_ext_targeting describe invokes the captured ext insert/transform/undo bus handlers directly on a normally rendered document — foreign/stale/null/absent bindings refuse before any mutation (setMarkdown, replace, insertParagraph and undo untouched) with the content-free BLOCK_EXT_TARGETING_MISMATCH marker, matched bindings read the real rendered identity (currentFile.id plus documentOwner(tab).documentToken through the real util) and apply exactly once (transform through the selection replace or the whole-document setMarkdown fallback, insert at the cursor, undo), and a diff-mode case proves the diff guard still drops the event before the binding check.
 //   - v1.17.0: C-TABLE-DIALOG-CREATION-VERIFICATION: the two skipped table-dialog cases run again on an opt-in real Element Plus mount (opening 4×3 defaults, declared limits, stable row focus after the dialog's opened lifecycle, no focus theft after a deliberate columns-input move, Cancel creating nothing, reopen reset, real 7×5 input confirmation dispatching exactly one createTable and closing) and the mutation-control block rejects missing open/reset/focus/createTable/close, transposed and ignored dimensions, a dropped trapDefault guard and a revert of the T-001 focus repair, restoring exact editor.vue bytes in finally after every mutation.
 //   - v1.16.0: C-TAB-CLOSE-OWNERSHIP: delayed cross-tab render events, missed activation recovery, edit ownership and duplicate-render regressions.
 //   - 2026-10-19 v1.15.0: C-70 — picture export transport: table copy/save (built svg, 1-based table index, bare-table fallback), undrawable table warning, diagram SVG save, copy/save failure notices.
@@ -1659,6 +1660,110 @@ describe('editor.vue — coverage', () => {
     getBusHandler('scroll-to-header')('my-heading')
     expect(animatedScrollToMock).toHaveBeenCalled()
     document.body.removeChild(heading)
+  })
+
+  /* ══════════════════════════════════════════════════════════════
+   *  Heading jump ↔ C-19 scrollspy alignment (2026-11-24 fix)
+   *
+   *  The scrollspy (emitActiveHeading) publishes the last heading at or
+   *  above a band measured from the scroll container's top edge. A jump
+   *  (scroll-to-header → scrollToHeader) used to land its heading at the
+   *  upstream STANDAR_Y viewport offset — far below that band — so after
+   *  a click the outline kept the PREVIOUS section current. Each case
+   *  drives the real jump and the real scroll listener on one geometry.
+   * ──────────────────────────────────────────────────────────────── */
+  describe('heading jump lands inside the scrollspy activation band', () => {
+    const CONTAINER_TOP = 120
+    const SCROLL_TOP = 1000
+    const PREVIOUS_Y = CONTAINER_TOP + 1400
+    // A fractional layout position: the requested scrollTop is fractional
+    // too, and the engine snaps it to a whole pixel.
+    const TARGET_Y = CONTAINER_TOP + 1500.75
+    const UPSTREAM_OFFSET_Y = 320 // the pre-fix landing (STANDAR_Y)
+
+    // A DOMRect exposes the same edge as `top` and `y`: the jump reads
+    // `y`, the spy reads `top`.
+    const setTop = (el, top) => {
+      el.getBoundingClientRect = () => ({ top, y: top, bottom: top + 30, left: 0, right: 0, width: 0, height: 30 })
+    }
+
+    const mountJumpGeometry = async () => {
+      const wrapper = await mountEditor()
+      const container = mockEditorInstance.container
+      container.scrollTop = SCROLL_TOP
+      // Away from the document end: the doc-edge pin must never answer
+      // for the geometric spy.
+      Object.defineProperty(container, 'clientHeight', { value: 600, configurable: true })
+      Object.defineProperty(container, 'scrollHeight', { value: 100000, configurable: true })
+      container.getBoundingClientRect = () => ({ top: CONTAINER_TOP })
+      const previous = document.createElement('h2')
+      const target = document.createElement('h2')
+      previous.id = 'jump-previous-heading'
+      target.id = 'jump-target-heading'
+      document.body.appendChild(previous)
+      document.body.appendChild(target)
+      container.querySelectorAll = () => [previous, target]
+      animatedScrollToMock.mockClear()
+      return { wrapper, container, previous, target }
+    }
+
+    // Drive the real muya 'scroll' listener and collect what the spy publishes.
+    const publishedActiveHeadings = (scrollTop) => {
+      const scroll = mockEditorInstance.on.mock.calls.find((c) => c[0] === 'scroll')[1]
+      busMock.emit.mockClear()
+      scroll({ scrollTop })
+      vi.advanceTimersByTime(250)
+      return busMock.emit.mock.calls.filter((c) => c[0] === 'toc-active-heading').map((c) => c[1])
+    }
+
+    it('publishes the jumped heading once the scroll settles (worst-case scrollTop snapping)', async () => {
+      vi.useFakeTimers()
+      try {
+        const { wrapper, container, previous, target } = await mountJumpGeometry()
+        setTop(previous, PREVIOUS_Y)
+        setTop(target, TARGET_Y)
+
+        getBusHandler('scroll-to-header')('jump-target-heading')
+        expect(animatedScrollToMock).toHaveBeenCalledTimes(1)
+        const [scrolled, to] = animatedScrollToMock.mock.calls[0]
+        expect(scrolled).toBe(container)
+
+        // The engine snaps a fractional scrollTop down to a whole pixel:
+        // up to 1 px short of the request, so the heading lands up to 1 px
+        // lower than requested.
+        const applied = Math.floor(to)
+        const shift = applied - SCROLL_TOP
+        container.scrollTop = applied
+        setTop(previous, PREVIOUS_Y - shift)
+        setTop(target, TARGET_Y - shift)
+
+        // Inside the scrollport: the jump never scrolls the heading past
+        // the container's top edge.
+        const landedOffset = target.getBoundingClientRect().top - CONTAINER_TOP
+        expect(landedOffset).toBeGreaterThanOrEqual(0)
+        // Inside the activation band: the jumped heading is the current one.
+        expect(publishedActiveHeadings(applied)).toEqual(['jump-target-heading'])
+        wrapper.unmount()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('keeps the previous section current for the upstream 320 px landing (the regression geometry)', async () => {
+      vi.useFakeTimers()
+      try {
+        const { wrapper, container, previous, target } = await mountJumpGeometry()
+        // The pre-fix jump landed the heading at the viewport-absolute
+        // STANDAR_Y — below the band, whichever offset the jump uses today.
+        setTop(previous, CONTAINER_TOP + 50)
+        setTop(target, UPSTREAM_OFFSET_Y)
+
+        expect(publishedActiveHeadings(SCROLL_TOP)).toEqual(['jump-previous-heading'])
+        wrapper.unmount()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
   })
 
   it('handleScreenShot calls document.execCommand paste', async () => {

@@ -3831,10 +3831,23 @@
           first heading), rendered since C-40 T-003 through the «On this
           page» outline rail (.outline-rail-item--current; exactly one
           item at a time; formerly the sidebar TOC tree's scoped slot).
-          Unit-pinned in tests/renderer/commands/heading-search.test.js;
-          visually pinned in tests/e2e/heading-navigation.spec.ts
+          Every heading jump lands its heading inside that band (60 px
+          below the scroll container's top edge), so the jumped section
+          is the highlighted one — the 2026-11-24 heading-jump alignment
+          fix (the jump used to land the heading at the upstream 320 px
+          viewport offset, below the band, leaving the previous section
+          current).
+          Unit-pinned in tests/renderer/commands/heading-search.test.js
+          and tests/renderer/components/editor-coverage.test.js ('heading
+          jump lands inside the scrollspy activation band': the real jump
+          plus the real scroll listener on one geometry, worst-case
+          scrollTop snapping; the 320 px landing control keeps the
+          previous section current); visually pinned in
+          tests/e2e/heading-navigation.spec.ts
           (highlight follows Alpha → Beta → Top through the rail; jump
-          lands the heading in view).
+          lands the heading in view) and tests/e2e/outline-rail.spec.ts
+          (a rail click makes the clicked item current and the jumped
+          heading lands inside the band).
         </Scenario>
         <Scenario>
           scenario-32: Link-path autocomplete (C-20): typing inside a
@@ -4220,8 +4233,10 @@
           help.rate only app-store macOS) + menu-consistency pins +
           e2e tests/e2e/whats-new.spec.ts (previous version in the
           shim prefs → sheet appears once with the four D-1 titles,
-          the also line and both footer links, Esc closes, reload does
-          not re-show; fresh install never shows; a 2.3.0 profile with
+          the also line and both footer links, each icon tile starting
+          at its item title's cap line (offset 5px +/- 1), Esc closes,
+          reload does not re-show; fresh install never shows; a 2.3.0
+          profile with
           an old migration marker + recentFolders and no lastSeenVersion
           shows the sheet once; «See everything new» routes the v2.3.1
           release URL through plugin:opener|open_url and keeps the
@@ -4486,7 +4501,10 @@
           marker tick on the rule line, and follows the C-19 scrollspy
           while scrolling (exactly one current item; a viewport inside an
           unlisted h4–h6 highlights its nearest listed ancestor); a click
-          smooth-jumps through the shared scroll-to-header path. Gates:
+          smooth-jumps through the shared scroll-to-header path and lands
+          the clicked heading inside the C-19 scrollspy band, so the
+          clicked item becomes current (2026-11-24 heading-jump alignment
+          fix). Gates:
           shown only with the persisted outlineRailVisible preference on
           (default on; View › Outline check item, id view.outline with no
           accelerator, toggles + persists via mt_prefs_set), a plain
@@ -4506,7 +4524,9 @@
           sidebar retirement) + tests/renderer/components/sideBar/toc.test.js
           (source-level retirement) + cargo test view_menu_outline_item
           (m009); visually pinned in tests/e2e/outline-rail.spec.ts
-          (chromium + webkit: rail lists headings and jumps, current item
+          (chromium + webkit: rail lists headings and jumps, a click
+          makes the clicked item current with the jumped heading inside
+          the scrollspy band, current item
           follows scroll, hidden below 1000 px / with the sidebar when it
           does not fit, hidden in source/split/diff, view.outline toggle
           persists, short documents) and tests/e2e/toc-sidebar-navigation.spec.ts
@@ -6004,6 +6024,7 @@
         <scenario-search-lifecycle-discard>C-SEARCH-LIFECYCLE-DISCARD: cancellation identity on every asynchronous answer of the search-and-workspace zone — stale-clear-does-not-resurrect (clearing the keyword, losing the opened roots or an invalid max file size while a search runs discards the prior generation's late completion: results stay empty, running stays false, the supersede-path cancel fires exactly once with no further cancel after settle; the searcher settles a cancel with resolve), delivered-match-cap-honest-partial (SEARCH_RESULT_CAP = 100 delivered matches — grouped envelopes counted on their matches, the crossing envelope sliced to the exact remaining count with no zero-match entry, the raw-promise cancel invoked exactly once, partialResults marked and the error voice untouched, a later keystroke clearing the partial state), no-searchedpaths-on-the-wire (the shim mt::search-event branch handles exactly match/complete/cancelled/error and the store and quickOpen pass no didSearchPaths option while the dormant ripgrepSearcher dispatch case stays present as documented dead-parallel), quickopen-unload-cancels (unload cancels the pending debounce timer or the active searcher walk exactly once through the _cancelFn seam while subcommands still clear, and the seam closes over the raw thenable so the chained-promise cancel drop cannot mute it) and palette-stale-request-dropped (the monotonic request sequence guards both the .then and .catch paths — a superseded resolution flashes nothing and a superseded rejection in either the factual undefined cancel form or a message-carrying form touches availableCommands, searcherBusy and selectedCommandIndex not at all, the newest request solely owns the list, dialog close resets searcherBusy, and the current-request message-less-rejection silence pin stays byte-for-byte) — verified by the T-001..T-006 pins in tests/renderer/store/search.test.ts, tests/renderer/store/search-coverage.test.js, tests/renderer/commands/quickOpen-deep.test.js, tests/renderer/components/commandPalette-deep.test.js and tests/renderer/_shims/install-window-globals.test.js.</scenario-search-lifecycle-discard>
         <scenario-export-document-pin>C-EXPORT-DOCUMENT-PIN: the export pin evidence — the failing-first component pins in editor-export-images.test.js (the export pin captured before the first consent raise through the binary-bridge read seam, the embed directory sourced from the pin surviving a live currentFile mutation, the identity mismatch after consent aborting with the localized refusal and no EXPORT dispatch and no embed pass, a consent decision never applied to another document, and the ten-locale completeness of the four editor.export refusal keys with the en placeholder sets), the store refusal pins in tests/renderer/store/export-document-pin.test.js (pre-dialog refusals for an owner swap and a revision move with saveMock never called, the disk-change refusal where an unchanged stat signature never waives the digest compare, the matching-pin write compatibility, the pin-absent today's-path guard and the corner-2 cancel silence), and the e2e artifact capture at the mt_fs_write double in tests/e2e/export-document-pin.spec.ts (a tab switch between consent and the final write refuses with nothing written — its pre-fix red recorded as the wrong-content signature where the switched tab's document was written; a disk change after consent refuses honestly with nothing written; the happy path still writes the consented document exactly once). Commands: npx --no-install vitest run tests/renderer/components/editor-export-images.test.js tests/renderer/store/export-docx-dispatch.test.js tests/renderer/store/export-defaults-dispatch.test.js tests/renderer/i18n/locale-keys.test.js; npx --no-install playwright test --project=chromium tests/e2e/export-document-pin.spec.ts tests/e2e/export-html-images.spec.ts tests/e2e/export-office.spec.ts.</scenario-export-document-pin>
         <scenario-surface-ownership-m011>C-SURFACE-OWNERSHIP (2026-11-24): the one-answer/one-closure evidence — the failing-first closure pins in tests/renderer/store/live-stream-ownership.test.js: force_close_tab_deactivates_a_live_binding_eagerly (OPEN_LIVE_DOCUMENT then FORCE_CLOSE_TAB of the live tab; the binding is inactive immediately after the close returns with no PATCH in between — recorded RED on the pre-change tree, where the binding stayed active pointing at the dead tabId until the lazy PATCH heal, and never relabeled) and commit_document_window_deactivates_the_live_binding (the committed window close deactivates through the same path — also recorded RED pre-change, where _commitDocumentWindow only raised documentWindowClosing), plus the neighborhood pins force_close_tab_of_an_unrelated_tab_keeps_the_live_binding (a sibling-tab close never touches the live binding — green by design) and close_live_document_keeps_its_documented_shape (binding-only stream-end deactivation, the streamed tab remains as a requiresExplicitSave document, a following PATCH is refused — the decided CLOSE_LIVE_DOCUMENT vocabulary, green by design); the five existing pins of the suite, including the lazy-heal pin, stay green unchanged. The predicate collapse carries NO behavioral red-first claim, recorded honestly as behavior-preserving-by-inclusion: the structural one-definition-owner suite tests/renderer/components/editor-surface-ownership.test.js (meaningful-proof pins) proves each of the four surface answers has exactly one definition site inside START_BLOCK_SURFACE_OWNERSHIP (the save-authority axis staying consumed verbatim at the OWNED_SAVE_SNAPSHOT registration), that the two baseline recombination guard strings no longer exist in editor.vue, and that the START_BLOCK_EXT_TEXT_OPS zone consumes the raw rendered identity with no owned-predicate reference — with the neighbor suites staying green byte-identically unweakened (document-save-surfaces, the split unit family, editor-lock, editor-page-width-host, editor-link-interaction). Commands: npx --no-install vitest run tests/renderer/store/live-stream-ownership.test.js and npx --no-install vitest run tests/renderer/components/editor-surface-ownership.test.js tests/renderer/components/document-save-surfaces.test.js tests/renderer/components/split-rich-history.test.js tests/renderer/components/split-dual-edit.test.js tests/renderer/components/split-anchor.test.js tests/renderer/components/editor-page-width-host.test.js.</scenario-surface-ownership-m011>
+        <scenario-render-key-index-host>Tab-switch render cost (2026-11-23): editor.vue holds the Muya instance in a shallowRef; no template, computed or watch source reads the engine's internals. Keep the editor, split and document-save component suites and the multi-tab, callout and tab-switch-scroll e2e scenarios green on each candidate. The focused commands are npx vitest run tests/renderer/components/editor-surface-ownership.test.js tests/renderer/components/document-save-surfaces.test.js tests/renderer/muya/render-key-index.test.js and npx playwright test tests/e2e/multi-tab.spec.ts tests/e2e/callouts.spec.ts tests/e2e/tab-switch-scroll.spec.ts --project=chromium. This verification asserts behavior, not a native timing result or owner acceptance.</scenario-render-key-index-host>
 </V-M-011>
     <V-M-012>
       <Priority>critical</Priority>
@@ -6104,6 +6125,7 @@
         <Command>npx playwright test tests/e2e/table-ui-regressions.spec.ts --project=chromium --project=webkit-tables</Command>
         <Command>npx vitest run tests/renderer/muya/content-state-active-blocks.test.js tests/renderer/muya/export-markdown-table.test.js tests/renderer/muya/copy-data.test.js</Command>
         <Command>npx vitest run tests/renderer/muya/state-render-selector.test.js</Command>
+        <Command>npx vitest run tests/renderer/muya/render-key-index.test.js</Command>
         <Command>npx vitest run tests/renderer/muya/content-state-cursor-restore.test.js</Command>
               <Command>npx vitest run tests/renderer/muya/copy-cut-stale-selection.test.js</Command>
               <Command>npx playwright test tests/e2e/table-bar-menu.spec.ts --project=chromium --project=webkit-tables</Command>
@@ -6111,6 +6133,8 @@
         <Command>node node_modules/@playwright/test/cli.js test tests/e2e/markdown-render.spec.ts --project chromium</Command>
         <Command>npx vitest run tests/renderer/util/export-plantuml-gate.test.js</Command>
         <Command>npx --no-install vitest run tests/renderer/muya/image-selector-path-hints.test.js tests/renderer/_shims/install-window-globals.test.js tests/renderer/i18n/locale-keys.test.js</Command>
+        <Command>npx vitest run tests/renderer/muya/native-cross-block-delete.test.js --maxWorkers=1</Command>
+        <Command>node node_modules/@playwright/test/cli.js test tests/e2e/cross-block-delete.spec.ts --project chromium --project webkit-cross-block-delete</Command>
       </Commands>
       <Scenarios>
         <scenario-mutation-empty-root>The actual Muya observer callback handles bulk root insertions without total-child-count reads while retaining observer registration, empty/text/comment-only root crash events and warnings, final-DOM replacement semantics, nested/non-child-list filtering, table-removal detection and live recovery between records. Existing open-file timing budgets remain unchanged; local profiles and renderer timings are diagnostic evidence, not native or hosted acceptance.</scenario-mutation-empty-root>
@@ -7275,6 +7299,34 @@
       <scenario-split-history-recovery>C-STABILIZE-SPLIT-PROJECTIONS: history-external-commit.test.js proves raw/block exclusive representation, constant-size metadata without selected text, bounded/coalesced entries, pre-split content retention, exact raw replay and unchanged legacy footnote history. Actual native keyboard/context undo is covered by split-dual-edit.spec.ts.</scenario-split-history-recovery>
         <scenario-checkbox-dirty>C-STABILIZE-CHECKBOX-DIRTY: checkbox-dirty.test.js pins exclusive routing and readonly cancellation without synthetic dispatch. Built checkbox-dirty.spec.ts proves single/cascaded toggles undo and redo in one semantic action; locked rich and locked split-companion clicks leave Markdown/revision/dirty/checked state unchanged. The existing keyboard click listener emits the single semantic store change; actual content-change deliveries and revision deltas are both one.</scenario-checkbox-dirty>
         <scenario-typed-atx-input>markdown-render.spec.ts types a hash, space and heading text through the live rich editor after the current bootstrap. It requires visible h1 semantics, no h2 and exact canonical Markdown in the store. The formerly skipped Chromium case now runs in the existing browser gate. Local Chromium/WebKit parity passed; a controlled temporary updateAtxHeader no-op made both cases fail, and restoring the exact original source and rebuilding made both pass. No runtime change, timing relaxation or new CI policy is introduced; native IPC remains outside the renderer shim.</scenario-typed-atx-input>
+        <Scenario>
+          scenario-fix-025-native-cross-block-delete (C-FIX-025-NATIVE-CROSS-BLOCK-DELETE, FIX-025):
+          a native Backspace/Delete over a selection that spans blocks is
+          recovered from the cursor recorded before the input. When the
+          engine destroys the DOM selection on that deletion (WebKit,
+          the macOS engine), or parks the caret in the previous block
+          such as the table cell above the removed heading and list,
+          inputHandler never reads the DOM cursor (that read blurs the
+          editor), rebuilds the merge from the recorded start and end
+          blocks, re-renders the removed range and restores the caret
+          to the start block; the model and the rendered Markdown no
+          longer keep the deleted heading and list. A usable DOM caret
+          keeps the ordinary path byte-for-byte, and a selection that
+          ends inside a table cell still never merges across cells.
+          inputHandler and cutHandler record the untouched top-level
+          neighbours of the removed range before the removal and splice
+          exactly that range, so a Backspace or Cut over a keyboard
+          selection made away from the previous edit leaves no removed
+          block in the DOM; a missing DOM anchor falls back to a full
+          render. Evidence: native-cross-block-delete.test.js emulates
+          the native deletion in jsdom (six of seven cases red before
+          the repair, seven green after); cross-block-delete.spec.ts
+          drives the real mouse and keyboard flows in Chromium and the
+          webkit-cross-block-delete project (four red before, eight
+          green after). The second Backspace on the empty line after
+          the table still merges that line into the last cell, which is
+          the existing upstream behavior and outside this change.
+        </Scenario>
       </Scenarios>
       <Markers>
         <Marker>[Muya][parse][BLOCK_TOKENIZE]</Marker>
@@ -8533,6 +8585,7 @@
         <scenario-image-action-rollback-pins>C-MUYA-MODEL-SURGERY: the three failing-first rollback/residue receipts recorded red on the pre-change tree and never relabeled — path branch: a rejected imageAction mutated the document from "hello world\n" to "hello![loading-ag-…](/tmp/shot.png) world\n" with return '' before the fix; bitmap branch: the empty-src token "hello world![loading-ag-…]()" persisted with the urlMap preview entry and the ag-empty-image wrapper; drop branch: the whole dropped paragraph "![loading-ag-…](/tmp/drop.png)" persisted through the catch. After the fix each branch returns today's code (''/null/''), leaves getMarkdown byte-identical with no loading-* token, no urlMap entry, no wrapper residue, the dropAnchor restored and the cursor untouched, and exactly one muya-image-action-failed dispatch carrying { id, error } parameters only — pinned by the three C-MUYA-MODEL-SURGERY pins in tests/renderer/muya/image-drop.test.js; the four existing C-24 pins stay green unchanged.</scenario-image-action-rollback-pins>
         <scenario-task-list-conversion-guards>C-MUYA-MODEL-SURGERY: the four green-today meaningful-proof conversion guards plus the structural assertion in tests/renderer/muya/task-list-conversion.test.js — mid_list_conversion_preserves_all_five_siblings_in_order pins the recorded sibling-list split shape "- one\n\n- [ ] two\n\n- three\n- four\n- five\n" with all five items surviving in order, first_child/last_child/only_child pin their branches against the delivered shapes, and conversion_constructs_no_transient_list_wrapper shows on the pre-change tree the removeBlock walk firing (the recorded structural red) and after the rebuild that updateTaskListItem constructs no created-then-discarded block, calls no removeBlock at all and builds no ul on the only-child branch — with the four preservation pins byte-identical before and after the refactor.</scenario-task-list-conversion-guards>
         <scenario-image-action-signal-contract>C-MUYA-MODEL-SURGERY: the failure-signal contract asserted on all three insertion branches — every imageAction rejection emits exactly one muya-image-action-failed eventCenter dispatch whose payload carries parameters only ({ id: loading-…, error: the raw rejected value }), the TODO/console.error acknowledgment is gone from pasteCtrl.js and dragDropCtrl.js, and no user-facing prose exists in the muya diff; the web-link drop branch, the SMART_PASTE_URL and SMART_PASTE_ASCII_TABLE blocks, the docPasteHandler/pasteHandler fall-throughs and the checkbox toggle path stay byte-identical, and the neighbor suites (paste-smart, markdown-round-trip, checkbox-dirty, keyboard-undo, image-paste-assets, rich-markdown-coverage, checkbox-dirty e2e, table-ui-regressions) stay green unweakened.</scenario-image-action-signal-contract>
+        <scenario-render-key-index>Tab-switch render cost (2026-11-23): render-key-index.test.js pins the render-time block key index — collectLabels indexes every block of the walked tree, getBlockForKey answers from it without a scan, defers to ContentState#getBlock for a key it never saw, a tree that was replaced, or before any walk, and resolves a duplicated key to the block getBlock returns; one real Muya full render keeps the getBlock call count constant (under 20) while list items grow from 6 to 401 and still renders the list-nested callout with its marker and title and no marker elsewhere. Old-code proof: seven of eight cases fail on the pre-index source. Command: npx vitest run tests/renderer/muya/render-key-index.test.js. Historical Chromium characterization on the earlier 2026-11-23 build (not a timing gate for this candidate): the synchronous part of a steady-state switch into a 311 KB document with 15 tables fell from 759 ms to 184 ms, into the same document without tables from 531 ms to 90 ms, into an 83 KB document from 92 ms to 40 ms. Initial opening of table-heavy documents still incurs table-layout geometry reads; no native timing or owner acceptance is claimed.</scenario-render-key-index>
 </V-M-012>
     <V-M-013>
       <Priority>high</Priority>

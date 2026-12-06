@@ -1,0 +1,17 @@
+<GraceChangePlan graceVersion="4.0" status="applied">
+  <C-ACCEPTANCE-CI-PROVENANCE>
+    <IntentSummary>Fetch absent historical registry source commits before test coverage without changing Git refs.</IntentSummary>
+    <BaselineAssertions><MustContain><File>.github/workflows/test.yml</File><Text>fetch-depth: 0</Text></MustContain></BaselineAssertions>
+    <TargetAssertions>
+      <MustContain><File>.github/workflows/test.yml</File><Text>restore acceptance source commits</Text></MustContain>
+      <MustPassCommand><Command budgetSeconds="15">node tools/acceptance-registry.mjs --check</Command></MustPassCommand>
+    </TargetAssertions>
+    <DurableScope><GraphAnchors><M-046 /></GraphAnchors><VerificationAnchors><V-M-046 /></VerificationAnchors></DurableScope>
+    <ObservedWriteScope><File>.github/workflows/test.yml</File></ObservedWriteScope>
+    <ImplementationPlan><T-001>
+      <Title>Restore absent historical commits in renderer CI</Title><DependsOn></DependsOn>
+      <AcceptanceCriteria><Criterion>The unchanged validator passes with the exact artifact SHAs available after one fetch from origin.</Criterion></AcceptanceCriteria>
+      <Verification><Command budgetSeconds="15">node tools/acceptance-registry.mjs --check</Command></Verification>
+    </T-001></ImplementationPlan>
+  </C-ACCEPTANCE-CI-PROVENANCE>
+</GraceChangePlan>

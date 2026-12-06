@@ -69,10 +69,13 @@ const hasReferenceToken = tokens => {
 
 // C-24: true for the paragraphContent span of the first paragraph of a
 // blockquote whose first line is a `[!type]` callout marker.
-const isCalloutFirstLine = (contentState, parent, block, text) => {
+// The quote block comes from the per-pass key index (StateRender
+// getBlockForKey): contentState.getBlock scanned the whole tree for the
+// first paragraph of every list item and table cell.
+const isCalloutFirstLine = (renderer, parent, block, text) => {
   if (block.functionType !== 'paragraphContent' || !parent || parent.type !== 'p' || parent.preSibling) return false
   if (block.preSibling) return false
-  const quote = parent.parent ? contentState.getBlock(parent.parent) : null
+  const quote = parent.parent ? renderer.getBlockForKey(parent.parent) : null
   return !!quote && quote.type === 'blockquote' && !!parseCalloutMarker(text)
 }
 
@@ -106,7 +109,7 @@ export default function renderLeafBlock (parent, block, activeBlocks, matches, u
     // C-24: the first line of a callout's first paragraph tokenizes as a
     // callout_marker. Same text elsewhere must not, so such lines bypass the
     // text-keyed token cache in both directions.
-    const isCalloutLine = isCalloutFirstLine(this.muya.contentState, parent, block, text)
+    const isCalloutLine = isCalloutFirstLine(this, parent, block, text)
     if (!isCalloutLine && highlights.length === 0 && this.tokenCache.has(text)) {
       tokens = this.tokenCache.get(text)
     } else if (
