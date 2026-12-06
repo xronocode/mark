@@ -28,6 +28,7 @@
 //   CommandResult - result selected by command name.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-MULTIWINDOW: describe the ten multiwindow calls in the validated command fixture.
 //   LAST_CHANGE: 2026-11-11: require complete immutable format on both correlated write DTOs.
 // END_CHANGE_SUMMARY
 
@@ -80,11 +81,20 @@ export interface RecentRemoval extends DatedRecent {
  * Pattern: every command name MUST start with `mt::` and use lowercase
  * snake_case for each segment. CI grep enforces this in V-M-013-A.
  *
- * Phase-B1 stub state: 9 commands registered (5 fs + 2 search + 2 watch)
- * + 1 typecheck-only ping. All handlers return Err(MT_NOT_IMPLEMENTED)
- * until Phase-B2 ships real impls in M-002 / M-003 / M-004.
+ * Native startup checks the generated fixture against the commands marked
+ * as contract in the runtime registry. Ping remains a frontend-only fixture.
  */
 export type CommandName =
+  | 'mt::cancel_window_close'
+  | 'mt::cmd_new_editor_window'
+  | 'mt::commit_editor_session'
+  | 'mt::confirm_editor_restore_folders'
+  | 'mt::editor_restore_offer'
+  | 'mt::fs::trash_item'
+  | 'mt::menu::set_new_window_label'
+  | 'mt::reopen_closed_files'
+  | 'mt::respond_editor_quit'
+  | 'mt::restore_editor_profile'
   | 'mt::document::choose_save_target'
   | 'mt::document::transition'
   | 'mt::document::write_snapshot'
@@ -204,7 +214,24 @@ export interface DocumentWriteReply {
   openTicket?: string
 }
 
+interface EditorSessionSnapshot {
+  tabs: string[]
+  active: string | null
+  folders: string[]
+  formats: { pathname: string; format: DocumentFormat; dirty: boolean }[]
+}
+
 export interface CommandMap {
+  'mt::cancel_window_close': { args: { request: string }; result: boolean }
+  'mt::cmd_new_editor_window': { args: Record<string, never>; result: void }
+  'mt::commit_editor_session': { args: { revision: number; snapshot: EditorSessionSnapshot }; result: void }
+  'mt::confirm_editor_restore_folders': { args: { token: string; count: number }; result: boolean }
+  'mt::editor_restore_offer': { args: Record<string, never>; result: string[] }
+  'mt::fs::trash_item': { args: { path: string }; result: void }
+  'mt::menu::set_new_window_label': { args: { label: string }; result: void }
+  'mt::reopen_closed_files': { args: { entries: { pathname: string; restoredFormat?: unknown; wasActive: boolean }[] }; result: { reopened: boolean[]; selectedIndex: number | null } }
+  'mt::respond_editor_quit': { args: { request: string; snapshot: EditorSessionSnapshot | null }; result: boolean }
+  'mt::restore_editor_profile': { args: Record<string, never>; result: { tabs: number; folders: number; skipped: number } }
   'mt::document::choose_save_target': { args: { request: SaveTargetRequest }; result: SaveTargetReply | null }
   'mt::document::transition': {
     args: { ticket: string; action: 'begin' | 'commit' | 'decline' | 'release' }

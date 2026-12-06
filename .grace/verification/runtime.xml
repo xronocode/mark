@@ -3,6 +3,7 @@
     <V-M-001>
       <Priority>critical</Priority>
       <Commands>
+        <Command>cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m001_validate</Command>
         <Command>cargo test --manifest-path src-tauri/Cargo.toml --locked --offline --bin mark m_v1_compat::tests</Command>
         <Command>cargo test --manifest-path src-tauri/Cargo.toml --bin mark m001_save_close::tests</Command>
         <Command>cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m001_editor_</Command>
@@ -19,6 +20,7 @@
       <Command>cargo test --manifest-path src-tauri/Cargo.toml --bin mark link_click_</Command>
       </Commands>
       <Scenarios>
+        <Scenario>C-EDITOR-MULTIWINDOW: the embedded IPC fixture matches the typed registrations used by the Tauri dispatcher, and deleting a required multiwindow registration fails validation.</Scenario>
         <Scenario>C-EDITOR-MULTIWINDOW T-004: m001_editor_sessions.rs verifies owned session revisions, the primary legacy projection, independent restore, removal on Close, and persistence for all approved Quit participants.</Scenario>
         <Scenario>C-EDITOR-MULTIWINDOW T-001 to T-005: the m001_editor_ test command selects the registry, workspace leases, open ownership, Close and Quit, and owned session persistence suites.</Scenario>
         <Scenario>C-EDITOR-MULTIWINDOW T-001: assert the default and emulated readiness budgets, missing acknowledgement, immediate ready delivery, and replacement of a pending lifetime. On installed Windows verify the observed limit, real second-window session restoration and bytes on ARM64 with x64 Mark, plus the existing Windows x64 bootstrap timeout and teardown.</Scenario>

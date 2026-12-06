@@ -5,9 +5,9 @@
     "file": "src/renderer/src/ipc/contract/types.ts",
     "generated_from": "CommandMap interface"
   },
-  "generated_at": "2026-12-04T20:08:09.563Z",
+  "generated_at": "2026-12-06T20:36:39.704Z",
   "counts": {
-    "commands": 59,
+    "commands": 69,
     "error_codes": 4
   },
   "error_codes": [
@@ -17,6 +17,38 @@
     "MT_IPC_VALIDATION"
   ],
   "channels": [
+    {
+      "name": "mt::cancel_window_close",
+      "direction": "renderer->main",
+      "transport": "invoke",
+      "layer": "M-013-A",
+      "has_args": true,
+      "has_result": true
+    },
+    {
+      "name": "mt::cmd_new_editor_window",
+      "direction": "renderer->main",
+      "transport": "invoke",
+      "layer": "M-013-A",
+      "has_args": true,
+      "has_result": true
+    },
+    {
+      "name": "mt::commit_editor_session",
+      "direction": "renderer->main",
+      "transport": "invoke",
+      "layer": "M-013-A",
+      "has_args": true,
+      "has_result": true
+    },
+    {
+      "name": "mt::confirm_editor_restore_folders",
+      "direction": "renderer->main",
+      "transport": "invoke",
+      "layer": "M-013-A",
+      "has_args": true,
+      "has_result": true
+    },
     {
       "name": "mt::document::choose_save_target",
       "direction": "renderer->main",
@@ -35,6 +67,14 @@
     },
     {
       "name": "mt::document::write_snapshot",
+      "direction": "renderer->main",
+      "transport": "invoke",
+      "layer": "M-013-A",
+      "has_args": true,
+      "has_result": true
+    },
+    {
+      "name": "mt::editor_restore_offer",
       "direction": "renderer->main",
       "transport": "invoke",
       "layer": "M-013-A",
@@ -162,6 +202,14 @@
       "has_result": true
     },
     {
+      "name": "mt::fs::trash_item",
+      "direction": "renderer->main",
+      "transport": "invoke",
+      "layer": "M-013-A",
+      "has_args": true,
+      "has_result": true
+    },
+    {
       "name": "mt::fs::unlink",
       "direction": "renderer->main",
       "transport": "invoke",
@@ -179,6 +227,14 @@
     },
     {
       "name": "mt::fs::write_binary",
+      "direction": "renderer->main",
+      "transport": "invoke",
+      "layer": "M-013-A",
+      "has_args": true,
+      "has_result": true
+    },
+    {
+      "name": "mt::menu::set_new_window_label",
       "direction": "renderer->main",
       "transport": "invoke",
       "layer": "M-013-A",
@@ -323,6 +379,30 @@
     },
     {
       "name": "mt::recent::restore",
+      "direction": "renderer->main",
+      "transport": "invoke",
+      "layer": "M-013-A",
+      "has_args": true,
+      "has_result": true
+    },
+    {
+      "name": "mt::reopen_closed_files",
+      "direction": "renderer->main",
+      "transport": "invoke",
+      "layer": "M-013-A",
+      "has_args": true,
+      "has_result": true
+    },
+    {
+      "name": "mt::respond_editor_quit",
+      "direction": "renderer->main",
+      "transport": "invoke",
+      "layer": "M-013-A",
+      "has_args": true,
+      "has_result": true
+    },
+    {
+      "name": "mt::restore_editor_profile",
       "direction": "renderer->main",
       "transport": "invoke",
       "layer": "M-013-A",

@@ -1,9 +1,8 @@
 // MODULE_CONTRACT
 //   PURPOSE: M-001 BLOCK_VALIDATE_AGAINST_FIXTURE on-boot parity check.
 //            Embed test/fixtures/ipc-channels/tauri.v2.json at compile
-//            time, parse it, compare command names against the const
-//            REGISTERED_COMMANDS list (the same list used in the
-//            tauri::generate_handler! macro). On mismatch: emit a
+//            time, then compare its names with the typed registrations
+//            from the runtime Tauri dispatcher declaration. On mismatch: emit a
 //            stable BLOCK_VALIDATE_AGAINST_FIXTURE_FAIL marker, show
 //            a native dialog (NSAlert / MessageBoxW / GTK), and
 //            std::process::exit(1).
@@ -15,13 +14,9 @@
 //   LINKS:   .grace/graph/runtime.xml M-001 (PhaseRef Phase-B1) step-7;
 //            verification-plan.xml V-M-001;
 //            test/fixtures/ipc-channels/tauri.v2.json.
-//   STATUS:  Phase-B1 step-7. The const REGISTERED_COMMANDS MUST be
-//            kept in sync with main.rs's tauri::generate_handler!
-//            invocation by hand until B2 step-1's schema-parity
-//            checker automates it. A single source of truth via
-//            macro is a B2 follow-up.
 //
 // CHANGE_SUMMARY:
+//   - C-EDITOR-MULTIWINDOW: verify the typed handlers declared by the runtime registry.
 //   - 2026-04-28 B1-step-7: initial parity check.
 //   - 2026-10-28 C-UPDATER-ROLLBACK T-004: register the three M-068
 //     rollback commands (mt_rollback_prepare/status/restore); the
@@ -37,82 +32,6 @@
 /// a bin that can't validate its own contract should not link.
 const TAURI_V2_FIXTURE: &str =
     include_str!("../../test/fixtures/ipc-channels/tauri.v2.json");
-
-/// Authoritative list of Tauri command names registered via
-/// generate_handler! in main.rs. Names follow Rust-identifier rules
-/// (`::` becomes `_`); the fixture stores the original `mt::*` form.
-/// Comparison normalizes the fixture by replacing `::` → `_`.
-///
-/// Keep this in sync with main.rs by hand. B2 step-1 introduces the
-/// macro that derives both lists from the same #[derive] hierarchy.
-// Scope: M-013-A typed contract commands ONLY. v1_compat shims
-// (m_v1_compat::*) are intentionally outside this list — they do NOT
-// flow through the typed CommandMap and the validator only catches
-// drift in the M-013-A contract surface. Same applies to dev-only
-// helpers like mt_dev_diag and save-flow handlers (mt_close_window,
-// mt_response_file_save*, mt_save_and_close_tabs) which are wired
-// through SavedTabState rather than M-013-A CommandMap.
-const REGISTERED_COMMANDS: &[&str] = &[
-    "mt_document_choose_save_target",
-    "mt_document_transition",
-    "mt_document_write_snapshot",
-    "mt_fonts_list",
-    "mt_fs_copy",
-    "mt_fs_mkdir",
-    "mt_fs_move",
-    "mt_fs_read",
-    "mt_fs_read_binary",
-    "mt_fs_readdir",
-    "mt_fs_stat",
-    "mt_fs_unlink",
-    "mt_fs_write",
-    "mt_fs_write_binary",
-    "mt_menu_taxonomy",
-    "mt_menu_set_open_documents_label",
-    "mt_pandoc_export",
-    "mt_pandoc_status",
-    "mt_prefs_get",
-    "mt_prefs_get_all",
-    "mt_prefs_set",
-    "mt_prefs_mutate_pin",
-    "mt_print_to_pdf",
-    "mt_recent_add",
-    "mt_recent_clear",
-    "mt_recent_insert",
-    "mt_recent_list",
-    "mt_recent_remove",
-    "mt_recent_restore",
-    "mt_recent_remove_with_receipt",
-    "mt_recent_list_dated",
-    // C-UPDATER-ROLLBACK M-068 rollback manager surface.
-    "mt_rollback_prepare",
-    "mt_rollback_restore",
-    "mt_rollback_restore_outcome",
-    "mt_rollback_status",
-    "mt_screenshot_capture",
-    "mt_search_cancel",
-    "mt_search_spawn",
-    "mt_secret_delete",
-    "mt_secret_get",
-    "mt_secret_set",
-    "mt_shortcut_list",
-    "mt_shortcut_register",
-    "mt_shortcut_unregister",
-    "mt_spell_get_config",
-    "mt_spell_set_enabled",
-    "mt_spell_set_lang",
-    "mt_ext_discover",
-    "mt_ext_disable",
-    "mt_ext_enable",
-    "mt_ext_invoke",
-    "mt_ext_list",
-    "mt_ext_text_insert",
-    "mt_ext_text_transform",
-    "mt_updater_check",
-    "mt_watch_subscribe",
-    "mt_watch_unsubscribe",
-    "mt_workspace_set",
-];
 
 /// `mt::ping` is declared in M-013-A's CommandMap as a typecheck
 /// fixture but has no Rust handler — it's frontend-only documentation
@@ -153,14 +72,14 @@ impl ValidationReport {
             s.push('\n');
         }
         s.push_str(
-            "Re-run `node tools/gen-tauri-v2-fixture.mjs` to refresh the fixture from M-013-A CommandMap, then update m001_validate::REGISTERED_COMMANDS to match.",
+            "Check the typed entries in the native IPC registry and CommandMap, then regenerate the fixture with `node tools/gen-tauri-v2-fixture.mjs`.",
         );
         s
     }
 }
 
 /// Parse the embedded fixture and produce the symmetric difference
-/// against REGISTERED_COMMANDS (after `::` → `_` normalization and
+/// against the runtime typed registrations (after `::` → `_` normalization and
 /// FIXTURE_FRONTEND_ONLY exclusion). Pure function — no side effects;
 /// used by tests and by the runtime entry point.
 pub fn validate(
@@ -213,16 +132,16 @@ pub fn validate(
 /// Runtime entry point. Called from main.rs BEFORE tauri::Builder.
 /// Logs BLOCK_VALIDATE_AGAINST_FIXTURE_OK on success;
 /// shows a native dialog + exit(1) on mismatch (V-M-001: never panic).
-pub fn validate_or_exit() {
+pub fn validate_or_exit(registered: &[&str]) {
     match validate(
         TAURI_V2_FIXTURE,
-        REGISTERED_COMMANDS,
+        registered,
         FIXTURE_FRONTEND_ONLY,
     ) {
         Ok(report) if report.is_clean() => {
             safe_eprintln!(
                 "[m001][validate][BLOCK_VALIDATE_AGAINST_FIXTURE_OK registered={} fixture_only=0 registered_only=0]",
-                REGISTERED_COMMANDS.len()
+                registered.len()
             );
         }
         Ok(report) => {
@@ -257,21 +176,21 @@ mod tests {
 
     #[test]
     fn embedded_fixture_parses_and_matches_registered() {
-        // The shipped fixture + REGISTERED_COMMANDS must agree at every
-        // build of this binary. Regression net for the const list drifting
-        // from the fixture — the runtime check fires too late if drift
-        // sneaks past code review.
-        let report = validate(
-            TAURI_V2_FIXTURE,
-            REGISTERED_COMMANDS,
-            FIXTURE_FRONTEND_ONLY,
-        )
-        .expect("fixture must parse");
-        assert!(
-            report.is_clean(),
-            "shipped tauri.v2.json drift from REGISTERED_COMMANDS:\n{}",
-            report.fail_message()
-        );
+        let (_, registered) = crate::native_ipc_registry();
+        let report = validate(TAURI_V2_FIXTURE, &registered, FIXTURE_FRONTEND_ONLY)
+            .expect("fixture must parse");
+        assert!(report.is_clean(), "{}", report.fail_message());
+    }
+
+    #[test]
+    fn removing_a_multiwindow_handler_from_registration_fails_fixture_validation() {
+        let (_, mut registered) = crate::native_ipc_registry();
+        let removed = "mt_restore_editor_profile";
+        let position = registered.iter().position(|name| *name == removed).unwrap();
+        registered.remove(position);
+        let report = validate(TAURI_V2_FIXTURE, &registered, FIXTURE_FRONTEND_ONLY).unwrap();
+        assert_eq!(report.fixture_only, [removed]);
+        assert!(report.registered_only.is_empty());
     }
 
     #[test]

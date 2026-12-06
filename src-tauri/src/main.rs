@@ -9,7 +9,7 @@
 //                  posture check (CSP, freezePrototype, assetProtocol,
 //                  dangerousDisableAssetCspModification).
 //              (3) m001_validate::validate_or_exit — embedded
-//                  tauri.v2.json fixture vs REGISTERED_COMMANDS parity
+//                  tauri.v2.json fixture vs registered contract commands
 //                  check. Drift → native dialog + exit(1).
 //              (4) tauri::Builder::default with M-013-B + m001_pdf
 //                  invoke handlers, then run. Just before building, the
@@ -48,6 +48,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-MULTIWINDOW: use one IPC declaration for the runtime dispatcher and typed contract validation.
 //   - C-EDITOR-MULTIWINDOW: deliver bookmark warnings to a live editor and authorize the drain by readiness.
 //   - C-EDITOR-MULTIWINDOW T-005: register the AppKit Quit guard during macOS setup.
 //   - C-EDITOR-MULTIWINDOW T-003: bind the cold launch drain to readiness and retain each request’s own open options.
@@ -557,6 +558,165 @@ fn mt_dev_diag(payload: serde_json::Value) {
     );
 }
 
+// Both the Tauri dispatcher and the validator consume this declaration.
+// native_only commands are the established native and compatibility surface.
+macro_rules! ipc_registry {
+    ($($scope:ident $handler:path,)*) => {{
+        let contract_names = [$(ipc_registry!(@name $scope $handler)),*]
+            .into_iter().flatten().collect();
+        (tauri::generate_handler![$($handler),*], contract_names)
+    }};
+    (@name contract $handler:path) => {
+        stringify!($handler).rsplit("::").next().map(str::trim)
+    };
+    (@name native_only $handler:path) => {
+        None::<&'static str>
+    };
+}
+
+fn native_ipc_registry() -> (
+    impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static,
+    Vec<&'static str>,
+) {
+    ipc_registry![
+        native_only mt_dev_diag,
+        native_only mt_drain_pending_opens,
+        native_only mt_take_bookmark_persistence_warning,
+        contract m013b::fs::mt_fs_read,
+        contract m013b::fs::mt_fs_write,
+        contract m013b::fs::mt_fs_stat,
+        contract m013b::fs::mt_fs_readdir,
+        contract m013b::fs::mt_fs_mkdir,
+        contract m013b::fs::mt_fs_unlink,
+        contract m013b::fs::mt_fs_trash_item,
+        contract m013b::fs::mt_fs_read_binary,
+        contract m013b::fs::mt_fs_write_binary,
+        contract m013b::fs::mt_fs_copy,
+        contract m013b::fs::mt_fs_move,
+        contract m013b::search::mt_search_spawn,
+        contract m013b::search::mt_search_cancel,
+        contract m013b::watch::mt_watch_subscribe,
+        contract m013b::watch::mt_watch_unsubscribe,
+        contract m001_pdf::mt_print_to_pdf,
+        contract m005_prefs::mt_prefs_get,
+        contract m005_prefs::mt_prefs_mutate_pin,
+        contract m005_prefs::mt_prefs_set,
+        native_only m005_prefs::mt_prefs_set_many,
+        native_only m005_prefs::mt_prefs_get_many,
+        contract m005_prefs::mt_prefs_get_all,
+        contract m005_prefs::mt_workspace_set,
+        contract m008_fonts::mt_fonts_list,
+        contract m017_recent::mt_recent_add,
+        contract m017_recent::mt_recent_list,
+        contract m017_recent::mt_recent_clear,
+        contract m017_recent::mt_recent_remove,
+        contract m017_recent::mt_recent_insert,
+        contract m017_recent::mt_recent_restore,
+        contract m017_recent::mt_recent_remove_with_receipt,
+        contract m017_recent::mt_recent_list_dated,
+        contract m006_shortcuts::mt_shortcut_register,
+        contract m006_shortcuts::mt_shortcut_unregister,
+        contract m006_shortcuts::mt_shortcut_list,
+        contract m007_spell::mt_spell_get_config,
+        contract m007_spell::mt_spell_set_enabled,
+        contract m007_spell::mt_spell_set_lang,
+        contract m009_menu::mt_menu_taxonomy,
+        contract m009_menu::mt_menu_set_open_documents_label,
+        contract m009_menu::mt_menu_set_new_window_label,
+        native_only m009_menu::mt_window_popup_app_menu,
+        native_only m009_menu::mt_window_popup_context_menu,
+        native_only m009_menu::mt_update_line_ending_menu,
+        // C-40 T-005: native View-menu checkmark re-sync (recursive
+        // allow-listed walker; same handler family as the line-ending
+        // sync — not part of the M-013-A typed fixture).
+        native_only m009_menu::mt_menu_set_checked,
+        contract m015_pandoc::mt_pandoc_status,
+        native_only m048_build_mode::mt_build_mode,
+        // C-38 T-007: window-effect surface (outside the M-013-A
+        // typed fixture, like the other m048/m053 capability
+        // commands).
+        native_only m058_window_effects::mt_window_effects_state,
+        native_only m058_window_effects::mt_window_set_mica_theme,
+        contract m015_pandoc::mt_pandoc_export,
+        native_only m052_print::mt_print_webview,
+        // C-61: silent save-to-PDF for the webview content (WKWebView
+        // print-to-file on macOS, WebView2 PrintToPdf on Windows).
+        // Outside the M-013-A typed fixture like mt_print_webview.
+        native_only m052_print::mt_export_pdf,
+        contract m016_updater::mt_updater_check,
+        // C-UPDATER-ROLLBACK M-068: rollback manager surface (also
+        // in the typed command fixture via types.ts).
+        contract m068_rollback::mt_rollback_prepare,
+        contract m068_rollback::mt_rollback_status,
+        contract m068_rollback::mt_rollback_restore,
+        contract m068_rollback::mt_rollback_restore_outcome,
+        contract m018_screenshot::mt_screenshot_capture,
+        contract m019_datacenter::mt_secret_set,
+        contract m019_datacenter::mt_secret_get,
+        contract m019_datacenter::mt_secret_delete,
+        contract m045_ext::mt_ext_discover,
+        contract m045_ext::mt_ext_enable,
+        contract m045_ext::mt_ext_disable,
+        contract m045_ext::mt_ext_invoke,
+        contract m045_ext::mt_ext_list,
+        contract m045_ext::text_ops::mt_ext_text_insert,
+        contract m045_ext::text_ops::mt_ext_text_transform,
+        native_only m_v1_compat::mt_request_keybindings,
+        native_only m_v1_compat::mt_cmd_open_folder,
+        contract m_v1_compat::mt_cmd_new_editor_window,
+        native_only m_v1_compat::mt_cmd_open_file,
+        native_only m_v1_compat::mt_open_file,
+        contract m_v1_compat::mt_reopen_closed_files,
+        native_only m_v1_compat::mt_set_user_preference,
+        native_only m_v1_compat::mt_set_user_data,
+        native_only m_v1_compat::mt_view_layout_changed,
+        native_only m_v1_compat::mt_update_sidebar_menu,
+        native_only m_v1_compat::mt_request_window_content_size,
+        native_only m_v1_compat::mt_open_setting_window,
+        native_only m_v1_compat::mt_format_link_click,
+        // Path B-clean W3 — pick_folder returns Option<String>;
+        // close_project_root unwatches via WatchRegistry (C-2).
+        native_only m_v1_compat::mt_pick_folder,
+        native_only m_v1_compat::mt_grant_folder_access,
+        native_only m_v1_compat::mt_walk_project,
+        native_only m_v1_compat::mt_close_project_root,
+        native_only m_v1_compat::mt_app_quit,
+        // F-LIFECYCLE-WIRE / F-SAVE-FLOW-WIRE (B4-pre-alpha-step-3):
+        contract m001_save_close::mt_document_choose_save_target,
+        contract m001_editor_windows::mt_document_transition,
+        contract m001_editor_sessions::mt_commit_editor_session,
+        contract m001_editor_sessions::mt_editor_restore_offer,
+        contract m001_editor_sessions::mt_restore_editor_profile,
+        contract m001_editor_sessions::mt_confirm_editor_restore_folders,
+        contract m001_save_close::mt_document_write_snapshot,
+        native_only m001_save_close::mt_response_file_save,
+        native_only m001_save_close::mt_response_file_save_as,
+        native_only m001_save_close::mt_close_window,
+        contract m001_save_close::mt_cancel_window_close,
+        contract m001_save_close::mt_respond_editor_quit,
+        native_only m001_save_close::mt_save_and_close_tabs,
+        native_only m001_save_close::mt_close_window_confirm,
+        // M-021 (B4-pre-alpha-add): macOS .md default-handler
+        // registration. Settings UI invokes these. Outside the
+        // M-013-A typed CommandMap surface — see m001_validate.rs
+        // header comment for the v1_compat / dev-helper exclusion.
+        native_only m021_default_handler::mt_set_default_md_handler,
+        native_only m021_default_handler::mt_get_default_md_handler,
+        native_only m021_default_handler::mt_unset_default_md_handler,
+        native_only m031_diff::mt_diff_baseline,
+        native_only m032_share::mt_share_file,
+        // C-48: App Store review request (SKStoreReviewController on
+        // macOS app-store builds; no-op elsewhere). Outside the
+        // M-013-A typed surface like the save-flow handlers above.
+        native_only m053_review::mt_request_review,
+        // C-52: system clipboard paths + text for File › Open from
+        // Clipboard (NSPasteboard on the main thread / CF_HDROP).
+        // Outside the M-013-A typed surface like the m048/m053
+        // capability commands.
+        native_only m059_clipboard::mt_read_clipboard_paths,
+    ]
+}
+
 fn main() {
     // Phase-B3 step-3: parse CLI BEFORE installing the panic hook.
     // clap auto-handles --help / --version by printing + exit(0); a
@@ -648,10 +808,11 @@ fn main() {
     // Phase-B1 step-7: M-001 BLOCK_VALIDATE_AGAINST_FIXTURE on-boot
     // parity check. Embedded test/fixtures/ipc-channels/tauri.v2.json
     // is compared against the same command name set passed to
-    // tauri::generate_handler! below. Drift → native dialog + exit 1.
+    // the runtime IPC declaration. Drift → native dialog + exit 1.
     // Per V-M-001: never panic; this guards against silent
     // contract violations sneaking past code review.
-    m001_validate::validate_or_exit();
+    let (invoke_handler, contract_names) = native_ipc_registry();
+    m001_validate::validate_or_exit(&contract_names);
 
     // Phase-B2 step-2: M-013-B commands gain real fs impls. SecurityCtx
     // managed-state holds the active workspace sandbox; default = "/"
@@ -1043,144 +1204,7 @@ fn main() {
         // C-38 T-007: Mica outcome state for mt_window_effects_state /
         // mt_window_set_mica_theme (false everywhere Mica is not live).
         .manage(m058_window_effects::WindowEffectsState::default())
-        .invoke_handler(tauri::generate_handler![
-            mt_dev_diag,
-            mt_drain_pending_opens,
-            mt_take_bookmark_persistence_warning,
-            m013b::fs::mt_fs_read,
-            m013b::fs::mt_fs_write,
-            m013b::fs::mt_fs_stat,
-            m013b::fs::mt_fs_readdir,
-            m013b::fs::mt_fs_mkdir,
-            m013b::fs::mt_fs_unlink,
-            m013b::fs::mt_fs_trash_item,
-            m013b::fs::mt_fs_read_binary,
-            m013b::fs::mt_fs_write_binary,
-            m013b::fs::mt_fs_copy,
-            m013b::fs::mt_fs_move,
-            m013b::search::mt_search_spawn,
-            m013b::search::mt_search_cancel,
-            m013b::watch::mt_watch_subscribe,
-            m013b::watch::mt_watch_unsubscribe,
-            m001_pdf::mt_print_to_pdf,
-            m005_prefs::mt_prefs_get,
-            m005_prefs::mt_prefs_mutate_pin,
-            m005_prefs::mt_prefs_set,
-            m005_prefs::mt_prefs_set_many,
-            m005_prefs::mt_prefs_get_many,
-            m005_prefs::mt_prefs_get_all,
-            m005_prefs::mt_workspace_set,
-            m008_fonts::mt_fonts_list,
-            m017_recent::mt_recent_add,
-            m017_recent::mt_recent_list,
-            m017_recent::mt_recent_clear,
-            m017_recent::mt_recent_remove,
-            m017_recent::mt_recent_insert,
-            m017_recent::mt_recent_restore,
-            m017_recent::mt_recent_remove_with_receipt,
-            m017_recent::mt_recent_list_dated,
-            m006_shortcuts::mt_shortcut_register,
-            m006_shortcuts::mt_shortcut_unregister,
-            m006_shortcuts::mt_shortcut_list,
-            m007_spell::mt_spell_get_config,
-            m007_spell::mt_spell_set_enabled,
-            m007_spell::mt_spell_set_lang,
-            m009_menu::mt_menu_taxonomy,
-            m009_menu::mt_menu_set_open_documents_label,
-            m009_menu::mt_menu_set_new_window_label,
-            m009_menu::mt_window_popup_app_menu,
-            m009_menu::mt_window_popup_context_menu,
-            m009_menu::mt_update_line_ending_menu,
-            // C-40 T-005: native View-menu checkmark re-sync (recursive
-            // allow-listed walker; same handler family as the line-ending
-            // sync — not part of the M-013-A typed fixture).
-            m009_menu::mt_menu_set_checked,
-            m015_pandoc::mt_pandoc_status,
-            m048_build_mode::mt_build_mode,
-            // C-38 T-007: window-effect surface (outside the M-013-A
-            // typed fixture, like the other m048/m053 capability
-            // commands).
-            m058_window_effects::mt_window_effects_state,
-            m058_window_effects::mt_window_set_mica_theme,
-            m015_pandoc::mt_pandoc_export,
-            m052_print::mt_print_webview,
-            // C-61: silent save-to-PDF for the webview content (WKWebView
-            // print-to-file on macOS, WebView2 PrintToPdf on Windows).
-            // Outside the M-013-A typed fixture like mt_print_webview.
-            m052_print::mt_export_pdf,
-            m016_updater::mt_updater_check,
-            // C-UPDATER-ROLLBACK M-068: rollback manager surface (also
-            // in m001_validate REGISTERED_COMMANDS + the tauri.v2.json
-            // fixture via types.ts).
-            m068_rollback::mt_rollback_prepare,
-            m068_rollback::mt_rollback_status,
-            m068_rollback::mt_rollback_restore,
-            m068_rollback::mt_rollback_restore_outcome,
-            m018_screenshot::mt_screenshot_capture,
-            m019_datacenter::mt_secret_set,
-            m019_datacenter::mt_secret_get,
-            m019_datacenter::mt_secret_delete,
-            m045_ext::mt_ext_discover,
-            m045_ext::mt_ext_enable,
-            m045_ext::mt_ext_disable,
-            m045_ext::mt_ext_invoke,
-            m045_ext::mt_ext_list,
-            m045_ext::text_ops::mt_ext_text_insert,
-            m045_ext::text_ops::mt_ext_text_transform,
-            m_v1_compat::mt_request_keybindings,
-            m_v1_compat::mt_cmd_open_folder,
-            m_v1_compat::mt_cmd_new_editor_window,
-            m_v1_compat::mt_cmd_open_file,
-            m_v1_compat::mt_open_file,
-            m_v1_compat::mt_reopen_closed_files,
-            m_v1_compat::mt_set_user_preference,
-            m_v1_compat::mt_set_user_data,
-            m_v1_compat::mt_view_layout_changed,
-            m_v1_compat::mt_update_sidebar_menu,
-            m_v1_compat::mt_request_window_content_size,
-            m_v1_compat::mt_open_setting_window,
-            m_v1_compat::mt_format_link_click,
-            // Path B-clean W3 — pick_folder returns Option<String>;
-            // close_project_root unwatches via WatchRegistry (C-2).
-            m_v1_compat::mt_pick_folder,
-            m_v1_compat::mt_grant_folder_access,
-            m_v1_compat::mt_walk_project,
-            m_v1_compat::mt_close_project_root,
-            m_v1_compat::mt_app_quit,
-            // F-LIFECYCLE-WIRE / F-SAVE-FLOW-WIRE (B4-pre-alpha-step-3):
-            m001_save_close::mt_document_choose_save_target,
-            m001_editor_windows::mt_document_transition,
-            m001_editor_sessions::mt_commit_editor_session,
-            m001_editor_sessions::mt_editor_restore_offer,
-            m001_editor_sessions::mt_restore_editor_profile,
-            m001_editor_sessions::mt_confirm_editor_restore_folders,
-            m001_save_close::mt_document_write_snapshot,
-            m001_save_close::mt_response_file_save,
-            m001_save_close::mt_response_file_save_as,
-            m001_save_close::mt_close_window,
-            m001_save_close::mt_cancel_window_close,
-            m001_save_close::mt_respond_editor_quit,
-            m001_save_close::mt_save_and_close_tabs,
-            m001_save_close::mt_close_window_confirm,
-            // M-021 (B4-pre-alpha-add): macOS .md default-handler
-            // registration. Settings UI invokes these. Outside the
-            // M-013-A typed CommandMap surface — see m001_validate.rs
-            // header comment for the v1_compat / dev-helper exclusion.
-            m021_default_handler::mt_set_default_md_handler,
-            m021_default_handler::mt_get_default_md_handler,
-            m021_default_handler::mt_unset_default_md_handler,
-            m031_diff::mt_diff_baseline,
-            m032_share::mt_share_file,
-            // C-48: App Store review request (SKStoreReviewController on
-            // macOS app-store builds; no-op elsewhere). Outside the
-            // M-013-A typed surface like the save-flow handlers above.
-            m053_review::mt_request_review,
-            // C-52: system clipboard paths + text for File › Open from
-            // Clipboard (NSPasteboard on the main thread / CF_HDROP).
-            // Outside the M-013-A typed surface like the m048/m053
-            // capability commands.
-            m059_clipboard::mt_read_clipboard_paths,
-        ])
+        .invoke_handler(invoke_handler)
         .build(context)
         .expect("error while building tauri application")
         .run(|app, event| {

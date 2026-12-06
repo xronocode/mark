@@ -6,6 +6,7 @@
       <LegacySources>docs/knowledge-graph.xml; docs/development-plan.xml</LegacySources>
     </ProjectMetadata>
     <M-001>
+      <SummaryDelta>C-EDITOR-MULTIWINDOW: one native registry declaration generates the Tauri dispatcher and its typed command names. Startup validates those names against the generated fixture.</SummaryDelta>
       <SummaryDelta>C-EDITOR-MULTIWINDOW T-001: a failed or unclaimed native editor build retires that lifetime’s routing, grants, subscriptions and window state through the same cleanup used for native destruction.</SummaryDelta>
       <SummaryDelta>C-EDITOR-MULTIWINDOW T-001: an x64 editor on Windows ARM64 has a bounded 150-second bootstrap wait. Other hosts use eight seconds. A ready editor proceeds immediately and a stale lifetime cannot become ready through its replacement.</SummaryDelta>
       <SummaryDelta>C-EDITOR-MULTIWINDOW AC-MW-08: private native events use the captured editor WebView after checking its lifetime, and dispatch only in the local app document. Bootstrap notifications may reach a registered editor before readiness. Application broadcasts continue to use the shared event bus.</SummaryDelta>
@@ -122,7 +123,7 @@
                 <Name>purpose</Name>
                 <Value>
                   BLOCK_VALIDATE_AGAINST_FIXTURE on-boot parity check (embedded
-                  tauri.v2.json vs REGISTERED_COMMANDS); native dialog + exit(1)
+                  tauri.v2.json vs the typed entries in the runtime registry); native dialog + exit(1)
                   on drift
                 </Value>
               </Attribute>
