@@ -99,6 +99,7 @@
         <Tests>src-tauri/src/main.rs (#[cfg(test)] blocks) + test/e2e/tauri-shell.spec.ts</Tests>
         <Source>src-tauri/src/m001_save_close.rs</Source>
         <Source>src-tauri/src/m001_editor_windows.rs</Source>
+        <Source>src-tauri/src/m001_editor_sessions.rs</Source>
       </Sources>
       <Observability>
         <LogPrefix>[TauriShell]</LogPrefix>

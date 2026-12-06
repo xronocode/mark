@@ -23,3 +23,15 @@ The refreshed draft on baseline `39ca3563` passed the same three reviews in orde
 | verification.md | `bea6b1de0f90ccebd74eec1f8e06ddbb3fafbf73a3535726c52e3fb6becc163f` |
 
 The owner approved the specification. The refreshed plan is awaiting approval. A subsequent transition may change only the plan's status attribute without invalidating the reviewed implementation content.
+
+## Subsequent owner approval and source state
+
+The owner’s December 5, 2026 continuation objective explicitly approved the plan and authorized its implementation. The approval supersedes the earlier awaiting-approval note. The hash table above describes the review inputs at the time.
+
+The following hashes identify the files at candidate `26216c17`. The changed plan and verification record require a fresh independent review sequence before archival.
+
+| Candidate file | SHA-256 |
+| --- | --- |
+| spec.xml | `fc431216016d3b7c3d3b8a77a9a39965ff275d404a359ce8cb42455630af9817` |
+| plan.xml | `80ce1266ae3477052dc649cdc3130a5f6dd440a55c14ee6f10cb6c05e0853da8` |
+| verification.md | `6805d9c21991da140cb0723969d07224ba240d179686e1f12162ccdafff6693b` |
