@@ -19,7 +19,7 @@ cleanup() {
     local -a live
     mapfile -t live < <(xdotool search --onlyvisible --pid "$app" 2>/dev/null || true)
     for window in "${live[@]}"; do
-      xdotool windowactivate --sync "$window" key --clearmodifiers ctrl+q || true
+      xdotool windowactivate --sync "$window" key --clearmodifiers alt+F4 || true
     done
     for _ in $(seq 1 32); do
       if ! kill -0 "$app" 2>/dev/null; then break; fi
@@ -60,7 +60,8 @@ workspace="$profile/Fixture workspace"
 document="$workspace/Watched Source.md"
 blocked="$workspace/Refused Child"
 healthy="$workspace/Healthy Child"
-prefs="$XDG_CACHE_HOME/com.xronocode.mark/preferences.json"
+export MARK_PROFILE_IDENTIFIER=com.xronocode.mark.qa.linux-watch-fault
+prefs="$XDG_CACHE_HOME/$MARK_PROFILE_IDENTIFIER/preferences.json"
 mkdir -p "$workspace" "$(dirname "$prefs")"
 printf '# Installed watcher refusal control\n' >"$document"
 sha256sum "$document" >"$evidence/fixture.sha256"
