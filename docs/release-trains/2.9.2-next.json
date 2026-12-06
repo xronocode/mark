@@ -14,13 +14,49 @@
   "releaseAuthorization": null,
   "items": {
     "userFacing": [],
-    "operational": [],
+    "operational": [
+      {
+        "id": "OPS-DEPENDABOT-412",
+        "summary": "Update DOMPurify from 3.4.18 to 3.5.0.",
+        "commits": [
+          "fa4b83e87146232c49b0f213ed97638ed17c6e5a"
+        ],
+        "pullRequest": "https://github.com/xronocode/mark/pull/412",
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "GitHub Actions required checks",
+              "result": "All four required checks passed. The second test attempt passed the Linux backend job after a Retry-After timing failure in the first attempt.",
+              "date": "2026-12-06",
+              "build": "881f16f489c9dbb81b61f8464b9c1f1cfcfb539e",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/47647561158/attempts/2"
+            }
+          ],
+          "manual": [],
+          "intentionallyUnverified": [
+            {
+              "section": "manual",
+              "scenario": "Manual rendering in the packaged Mark candidate.",
+              "reason": "This is an operational dependency update. Installed smoke evidence will come from the combined candidate."
+            }
+          ]
+        }
+      }
+    ],
     "notPresent": []
   },
   "commitAccounting": {
     "fromExclusive": "e7b0597cf0ecbad09ac1791847d0bbd176b18280",
     "throughInclusive": null,
-    "entries": []
+    "entries": [
+      {
+        "sha": "fa4b83e87146232c49b0f213ed97638ed17c6e5a",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-DEPENDABOT-412"
+        ]
+      }
+    ]
   },
   "requiredChecks": [
     {
