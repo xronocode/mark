@@ -93,7 +93,7 @@ permissions:
 
 jobs:
   linux-installed-arm64:
-    name: Linux ARM64 installed candidate
+    name: Linux ARM64 installed watcher fault
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qa/mark-2.9.2-linux-arm64' && inputs.installed_linux_arm64
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
@@ -124,12 +124,12 @@ jobs:
             dbus-daemon xvfb xauth openbox xdotool wmctrl imagemagick tesseract-ocr tesseract-ocr-eng python3-gi gir1.2-atspi-2.0 at-spi2-core
       - name: Build and exercise the installed candidate
         working-directory: candidate
-        run: bash "$GITHUB_WORKSPACE/.github/qa/linux-installed/hosted-linux.sh" "$GITHUB_WORKSPACE/.github/qa/linux-installed" "$RUNNER_TEMP/mark-linux-installed-evidence"
+        run: bash "$GITHUB_WORKSPACE/.github/qa/linux-installed/hosted-linux.sh" "$GITHUB_WORKSPACE/.github/qa/linux-watch-fault" "$RUNNER_TEMP/mark-linux-installed-evidence"
       - name: Upload test receipts and coverage
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: linux-arm64-installed-0f3ccf8e
+          name: linux-arm64-watcher-fault-0f3ccf8e
           path: ${{ runner.temp }}/mark-linux-installed-evidence
           if-no-files-found: warn
           retention-days: 7
