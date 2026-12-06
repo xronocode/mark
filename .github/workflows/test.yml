@@ -310,13 +310,14 @@ jobs:
           using System;
           using System.Collections.Generic;
           using System.Runtime.InteropServices;
+          using System.Text;
 
           public static class MarkReadinessWindows {
               private delegate bool VisitWindow(IntPtr window, IntPtr data);
               [DllImport("user32.dll")] private static extern bool EnumWindows(VisitWindow visit, IntPtr data);
               [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
               [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr window, uint command);
-              [DllImport("user32.dll")] private static extern int GetWindowTextLength(IntPtr window);
+              [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr window, StringBuilder name, int capacity);
               [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint owner);
               [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr window, uint message, IntPtr first, IntPtr second);
               [DllImport("kernel32.dll", SetLastError = true)] private static extern bool IsWow64Process2(
@@ -333,8 +334,11 @@ jobs:
                   var handles = new List<long>();
                   EnumWindows((window, data) => {
                       if (Owns(window.ToInt64(), pid) && IsWindowVisible(window)
-                          && GetWindow(window, 4) == IntPtr.Zero && GetWindowTextLength(window) > 0) {
-                          handles.Add(window.ToInt64());
+                          && GetWindow(window, 4) == IntPtr.Zero) {
+                          var name = new StringBuilder(256);
+                          if (GetClassName(window, name, name.Capacity) > 0 && name.ToString() == "Tauri Window") {
+                              handles.Add(window.ToInt64());
+                          }
                       }
                       return true;
                   }, IntPtr.Zero);
@@ -477,9 +481,10 @@ jobs:
               do {
                   if ($app.HasExited) { throw "Installed editor exited early with $($app.ExitCode)" }
                   $handles = @([MarkReadinessWindows]::Editors([uint32]$app.Id))
-                  $nativeLog = [string](Get-Content -LiteralPath $log -Raw)
+                  $nativeLog = (Get-Content -LiteralPath $log -Raw) -join ''
+                  $normalizedLog = $nativeLog -replace [regex]::Escape('\\?\'), ''
                   $openedFixtures = @($fixtures | Where-Object {
-                      $nativeLog.Replace('\\?\', '') -match ('BLOCK_OPENED path=' + [regex]::Escape($_) + ' preview=false')
+                      $normalizedLog -match ('BLOCK_OPENED path=' + [regex]::Escape($_) + ' preview=false')
                   })
                   $readyWaits = @([regex]::Matches($nativeLog, 'BLOCK_EDITOR_READY_WAIT elapsed_ms=(\d+) limit_ms=8000 ready=true') |
                       ForEach-Object { [long]$_.Groups[1].Value })
@@ -501,6 +506,9 @@ jobs:
               $result.status = 'passed'
           } catch {
               $result.failure = $_.Exception.Message
+              $result.failureLine = $_.InvocationInfo.ScriptLineNumber
+              $result.failureStatement = $_.InvocationInfo.Line
+              Record-Result
               throw
           } finally {
               $failures = [System.Collections.Generic.List[string]]::new()
@@ -544,8 +552,14 @@ jobs:
                   } catch {
                       $failures.Add($_.Exception.Message)
                       if (!$app.HasExited) {
-                          [void]$app.CloseMainWindow()
-                          [void]$app.WaitForExit(5000)
+                          $rescueDeadline = [DateTime]::UtcNow.AddSeconds(12)
+                          while (!$app.HasExited -and [DateTime]::UtcNow -lt $rescueDeadline) {
+                              $remaining = @([MarkReadinessWindows]::Editors([uint32]$app.Id))
+                              if ($remaining.Count -gt 0) {
+                                  [void][MarkReadinessWindows]::RequestClose([long]$remaining[0], [uint32]$app.Id)
+                              }
+                              [void]$app.WaitForExit(1500)
+                          }
                       }
                   }
               }
