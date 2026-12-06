@@ -47,6 +47,7 @@
 //   AppQuit::defer_window_launch - Retain an explicit CLI window batch while cancelling Quit.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-MULTIWINDOW T-005: return focus to the owner of an active Close when Quit is blocked.
 //   - C-EDITOR-MULTIWINDOW T-005: intercept AppKit Quit before any editor can be destroyed.
 //   - C-EDITOR-MULTIWINDOW T-003: parent Save As to the requesting editor and bind the chosen path to its request.
 //   - 2026-11-21 C-SEC-SAVE-HANDLE: save and snapshot routes proven to refuse
@@ -60,7 +61,7 @@
 //   - 2026-05-08 B4-pre-alpha-step-3: initial save/close bridge.
 // END_CHANGE_SUMMARY
 
-use crate::m001_editor_windows::{EditorTarget, EditorWindows};
+use crate::m001_editor_windows::{EditorTarget, EditorWindows, QuitAdmissionBlock};
 use crate::m001_lifecycle::{CloseState, CloseStateMachine};
 use crate::m013b::state::{GrantKind, SecurityCtx};
 use std::path::Path;
@@ -795,8 +796,16 @@ async fn finish_application_quit(
                 return Err("MT_EDITOR_QUIT_BUSY".into());
             }
         }
-        participants = windows.quit_participants();
-        let editors = participants.as_deref().ok_or("MT_EDITOR_QUIT_BUSY")?;
+        let admitted = match windows.quit_participants() {
+            Ok(editors) => editors,
+            Err(QuitAdmissionBlock::ClosePrompt(editor)) => {
+                crate::m_v1_compat::focus_opened_editor(&app, &editor);
+                safe_eprintln!("[m001][lifecycle][BLOCK_QUIT_FOCUS_ACTIVE_CLOSE]");
+                return Err("MT_EDITOR_QUIT_BUSY".into());
+            }
+            Err(QuitAdmissionBlock::Busy) => return Err("MT_EDITOR_QUIT_BUSY".into()),
+        };
+        let editors = participants.insert(admitted).as_slice();
         let mut snapshots = Vec::with_capacity(editors.len());
         for editor in editors {
             let response = quit.expect_editor(&token, editor.clone()).ok_or("MT_EDITOR_QUIT_CANCELLED")?;
@@ -1062,7 +1071,7 @@ mod tests {
         assert!(windows.freeze_quit_editor(&primary));
         let quit = AppQuit::default();
         let (token, _) = quit.begin().unwrap();
-        assert!(windows.quit_participants().is_none());
+        assert_eq!(windows.quit_participants(), Err(QuitAdmissionBlock::Busy));
         quit.abort(&windows, &token, || {});
         let folder = TempDir::new().unwrap();
         let path = folder.path().join("draft.md");

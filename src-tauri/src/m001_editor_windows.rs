@@ -66,13 +66,15 @@
 //   EditorWindows::settle_window_close - Accept only an unexpired close authorization.
 //   EditorWindows::cancel_window_close - Revoke an exact pending close and acknowledge a retry for the same revoked token.
 //   EditorWindows::booting_primary_for_quit - Capture the sole initial editor before listener readiness.
-//   EditorWindows::quit_participants - Capture every available native editor for app Quit.
+//   QuitAdmissionBlock - Identify a pending Close owner or another busy state.
+//   EditorWindows::quit_participants - Capture all ready editors or report the reason Quit is blocked.
 //   EditorWindows::freeze_quit_editor - Stop new mutations after one editor approves Quit.
 //   EditorWindows::commit_quit - Validate all frozen editors through the final profile update.
 //   EditorWindows::unfreeze_quit - Release native mutation reservations on a cancelled Quit.
 //   EditorWindows::unfreeze_editor - Release one editor after a failed individual Close.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-MULTIWINDOW T-005: identify the active Close owner when an existing prompt blocks app Quit.
 //   LAST_CHANGE: Retire all resources after failed or unclaimed native editor creation.
 // END_CHANGE_SUMMARY
 
@@ -246,6 +248,12 @@ const WINDOW_CLOSE_REQUEST_TTL: std::time::Duration = std::time::Duration::from_
 struct EditorCloseRequest {
     token: u128,
     expires: std::time::Instant,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) enum QuitAdmissionBlock {
+    ClosePrompt(EditorTarget),
+    Busy,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -515,16 +523,20 @@ impl EditorWindows {
         (!ready).then(|| primary.target.clone())
     }
 
-    pub(crate) fn quit_participants(&self) -> Option<Vec<EditorTarget>> {
+    pub(crate) fn quit_participants(&self) -> Result<Vec<EditorTarget>, QuitAdmissionBlock> {
         let state = self.lock();
-        if state.quit_sealed || !state.quit_frozen.is_empty() || state.windows.values().any(|editor| {
-            !*editor.ready.borrow() || editor.closing.as_ref().is_some_and(|request| request.expires > std::time::Instant::now())
-        }) {
-            return None;
-        }
         let mut editors: Vec<_> = state.windows.values().collect();
         editors.sort_by_key(|editor| (std::cmp::Reverse(editor.focus_order), editor.target.label()));
-        Some(editors.into_iter().map(|editor| editor.target.clone()).collect())
+        let now = Instant::now();
+        if let Some(editor) = editors.iter().find(|editor| {
+            editor.closing.as_ref().is_some_and(|request| request.expires > now)
+        }) {
+            return Err(QuitAdmissionBlock::ClosePrompt(editor.target.clone()));
+        }
+        if state.quit_sealed || !state.quit_frozen.is_empty() || editors.iter().any(|editor| !*editor.ready.borrow()) {
+            return Err(QuitAdmissionBlock::Busy);
+        }
+        Ok(editors.into_iter().map(|editor| editor.target.clone()).collect())
     }
 
     pub(crate) fn freeze_quit_editor(&self, editor: &EditorTarget) -> bool {
@@ -1325,21 +1337,42 @@ mod close_quit {
         assert_eq!(windows.booting_primary_for_quit(), None);
         let initial = windows.register_primary().unwrap();
         assert_eq!(windows.booting_primary_for_quit(), Some(initial.clone()));
-        assert!(windows.quit_participants().is_none());
+        assert_eq!(windows.quit_participants(), Err(QuitAdmissionBlock::Busy));
 
         windows.mark_ready(&initial);
         assert_eq!(windows.booting_primary_for_quit(), None);
-        assert_eq!(windows.quit_participants(), Some(vec![initial.clone()]));
+        assert_eq!(windows.quit_participants(), Ok(vec![initial.clone()]));
 
         let opening = windows.reserve_editor(None).unwrap();
         assert_eq!(windows.booting_primary_for_quit(), None);
-        assert!(windows.quit_participants().is_none());
+        assert_eq!(windows.quit_participants(), Err(QuitAdmissionBlock::Busy));
         windows.remove(&opening);
 
         let close = windows.begin_window_close(&initial).unwrap();
         assert_eq!(windows.booting_primary_for_quit(), None);
-        assert!(windows.quit_participants().is_none());
+        assert_eq!(windows.quit_participants(), Err(QuitAdmissionBlock::ClosePrompt(initial.clone())));
         assert!(windows.settle_window_close(&initial, &close));
+    }
+
+    #[test]
+    fn quit_identifies_the_most_recent_active_close_when_another_editor_is_starting() {
+        let windows = EditorWindows::default();
+        let main = windows.register_primary().unwrap();
+        let peer = windows.reserve_editor(None).unwrap();
+        let starting = windows.reserve_editor(None).unwrap();
+        windows.mark_ready(&main);
+        windows.mark_ready(&peer);
+        windows.record_focus(&peer);
+        let main_close = windows.begin_window_close(&main).unwrap();
+        let peer_close = windows.begin_window_close(&peer).unwrap();
+
+        assert_eq!(windows.quit_participants(), Err(QuitAdmissionBlock::ClosePrompt(peer.clone())));
+        assert!(windows.cancel_window_close(&peer, &peer_close));
+        assert_eq!(windows.quit_participants(), Err(QuitAdmissionBlock::ClosePrompt(main.clone())));
+        assert!(windows.cancel_window_close(&main, &main_close));
+        assert_eq!(windows.quit_participants(), Err(QuitAdmissionBlock::Busy));
+        windows.mark_ready(&starting);
+        assert_eq!(windows.quit_participants(), Ok(vec![peer, starting, main]));
     }
 
     #[test]
@@ -1348,11 +1381,11 @@ mod close_quit {
         let main = windows.register_primary().unwrap();
         let peer = windows.reserve_editor(None).unwrap();
         windows.mark_ready(&main);
-        assert!(windows.quit_participants().is_none());
+        assert_eq!(windows.quit_participants(), Err(QuitAdmissionBlock::Busy));
         windows.mark_ready(&peer);
 
         let request = windows.begin_window_close(&main).unwrap();
-        assert!(windows.quit_participants().is_none());
+        assert_eq!(windows.quit_participants(), Err(QuitAdmissionBlock::ClosePrompt(main.clone())));
         assert!(!windows.freeze_quit_editor(&main));
         windows.lock().windows.get_mut(main.label()).unwrap()
             .closing.as_mut().unwrap().expires = std::time::Instant::now();
@@ -1378,7 +1411,7 @@ mod close_quit {
         let before = windows.quit_participants().unwrap();
 
         let newcomer = windows.reserve_editor(None).unwrap();
-        assert!(windows.quit_participants().is_none());
+        assert_eq!(windows.quit_participants(), Err(QuitAdmissionBlock::Busy));
         windows.mark_ready(&newcomer);
         assert!(windows.freeze_quit_editor(&primary));
         assert_eq!(
@@ -1397,7 +1430,7 @@ mod close_quit {
             Ok(())
         }).unwrap();
         assert!(windows.reserve_editor(None).is_none());
-        assert!(windows.quit_participants().is_none());
+        assert_eq!(windows.quit_participants(), Err(QuitAdmissionBlock::Busy));
         let directory = tempfile::tempdir().unwrap();
         assert_eq!(
             windows.reserve_open(&newcomer, directory.path().join("after-quit.md")),
@@ -1431,7 +1464,7 @@ mod close_quit {
             windows.commit_quit(&stale_order, |_| panic!("stale participant")).unwrap_err(),
             "MT_EDITOR_QUIT_STALE"
         );
-        assert!(windows.quit_participants().is_none());
+        assert_eq!(windows.quit_participants(), Err(QuitAdmissionBlock::Busy));
 
         let peer_id = windows.session_identity(&peer).unwrap().0;
         let primary_id = windows.session_identity(&primary).unwrap().0;
