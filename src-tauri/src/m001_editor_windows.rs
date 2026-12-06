@@ -73,7 +73,7 @@
 //   EditorWindows::unfreeze_editor - Release one editor after a failed individual Close.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
-//   LAST_CHANGE: Retire all resources when an unclaimed native editor is destroyed.
+//   LAST_CHANGE: Retire all resources after failed or unclaimed native editor creation.
 // END_CHANGE_SUMMARY
 
 use std::collections::HashMap;
@@ -1223,15 +1223,14 @@ pub(crate) async fn create_editor_window(
             }
             Ok(window)
         })();
-        if let Err(unclaimed) = complete.send(built) {
-            if let Ok(window) = unclaimed {
-                let _ = destroy_editor_window(&window);
-                // Native destruction is queued. Retire the whole lifetime before
-                // discarding the registry entry used by the Destroyed callback.
-                retire_editor(&build_app, &build_target);
-            } else {
-                let _ = build_app.state::<EditorWindows>().remove(&build_target);
-            }
+        // A queued Destroyed event can arrive after an unsuccessful show.
+        // Retire the lifetime on this thread before reporting a failed build.
+        if built.is_err() {
+            retire_editor(&build_app, &build_target);
+        }
+        if let Err(Ok(window)) = complete.send(built) {
+            let _ = destroy_editor_window(&window);
+            retire_editor(&build_app, &build_target);
         }
     });
 
@@ -1245,7 +1244,7 @@ pub(crate) async fn create_editor_window(
         Err(error) => Err(error.to_string()),
     };
     if let Err(error) = outcome {
-        let _ = windows.remove(&target);
+        retire_editor(&app, &target);
         return Err(error);
     }
     Ok(target)
