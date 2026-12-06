@@ -133,6 +133,11 @@
       <Glob>tests/renderer/store/*.test.js</Glob>
       <Glob>tests/renderer/ipc/*.test.ts</Glob>
       <Glob>tests/renderer/contextMenu/*.test.js</Glob>
+      <File>src-tauri/icons/sidebar-context-menu-alpha.in</File>
+      <File>tests/e2e/readme-shots.spec.ts</File>
+      <File>tests/e2e/welcome.spec.ts</File>
+      <File>tests/renderer/store/project-workspace.test.ts</File>
+      <File>tests/renderer/store/project.test.ts</File>
     </ObservedWriteScope>
     <ImplementationPlan>
       <T-010>

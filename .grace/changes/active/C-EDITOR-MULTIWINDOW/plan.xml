@@ -77,6 +77,7 @@
       <File>src/renderer/src/_shims/preferences/schema.json</File>
       <File>src/renderer/src/bootstrap-ipc.js</File>
       <File>src/renderer/src/components/sideBar/fileSections.vue</File>
+      <File>src/renderer/src/components/editorWithTabs/unsavedCloseDialog.js</File>
       <File>src/renderer/src/commands/index.js</File>
       <File>src/renderer/src/commands/descriptions.js</File>
       <File>src/renderer/src/menu-bridge.js</File>
@@ -110,6 +111,7 @@
       <File>tests/renderer/bookmark-persistence-warning.test.js</File>
       <File>src/renderer/__tests__/bootstrap-ipc.test.js</File>
       <File>src/renderer/__tests__/pending_opens_invariants.test.js</File>
+      <File>src/renderer/__tests__/editor-store.pending-opens.test.js</File>
       <File>tests/renderer/commands/menu-consistency.test.js</File>
       <File>tests/renderer/menu-bridge.test.js</File>
       <File>tests/renderer/store/layout.test.ts</File>
@@ -133,6 +135,10 @@
       <File>.grace/verification/features.xml</File>
       <File>.grace/verification/performance.xml</File>
       <File>.grace/changes/active/C-EDITOR-MULTIWINDOW/verification.md</File>
+      <File>tests/e2e/titlebar-mode-chips.spec.ts</File>
+      <File>tests/renderer/i18n/locale-keys.test.js</File>
+      <File>tests/tools/ci-rust-receipt-retention.test.mjs</File>
+      <File>tests/tools/ci-rust-test-lifecycle.test.mjs</File>
     </ObservedWriteScope>
     <ImplementationPlan>
       <T-001>
