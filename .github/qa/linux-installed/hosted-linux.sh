@@ -3,6 +3,7 @@ set -euo pipefail
 recipe=$1
 evidence=$2
 watch_recipe=$3
+gtk_recipe=$4
 revision=26216c17f9a93fbb3f8872e34efa5ff1ccf67f77
 tree=dad9622016b1ea2e0b7a4343a4ae676e32589923
 test "$(git rev-parse HEAD)" = "$revision"
@@ -77,4 +78,5 @@ run_installed_case() {
 }
 run_installed_case "$recipe" "$evidence/toolbar"
 run_installed_case "$watch_recipe" "$evidence/watcher"
+run_installed_case "$gtk_recipe" "$evidence/gtk-detach"
 sha256sum --check "$evidence/package.sha256"
