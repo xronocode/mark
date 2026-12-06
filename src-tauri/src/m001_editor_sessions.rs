@@ -348,6 +348,7 @@ impl EditorSessions {
         let mut tabs = 0;
         let mut restored_folders = 0;
         let mut selected = None;
+        let mut local_fallback = None;
         let mut saved_active_opened = false;
         if windows.await_ready(&target).await {
             restored_folders = self.restore_folders(app, &target, folders).await;
@@ -359,7 +360,12 @@ impl EditorSessions {
                     let is_active = snapshot.active.as_ref() == Some(file);
                     if is_active || !saved_active_opened {
                         saved_active_opened = is_active;
-                        selected = Some(document);
+                        let previous = selected.replace(document);
+                        if let Some(previous) = previous.filter(|previous| previous.owner == target) {
+                            local_fallback = Some(previous);
+                        }
+                    } else if document.owner == target {
+                        local_fallback = Some(document);
                     }
                 }
             }
@@ -380,6 +386,13 @@ impl EditorSessions {
         let local_selection = has_home && selected.as_ref().is_some_and(|document| {
             document.owner == target && select_restored_document(app, document)
         });
+        if has_home && !local_selection {
+            // A saved active document can already belong to another editor.
+            // Keep it eligible for final focus while showing a local tab here.
+            if let Some(document) = &local_fallback {
+                select_restored_document(app, document);
+            }
+        }
         Some(RecordRestore {
             target, selected, local_selection, tabs, folders: restored_folders,
             skipped: snapshot.tabs.len() + snapshot.folders.len() - tabs - restored_folders,
