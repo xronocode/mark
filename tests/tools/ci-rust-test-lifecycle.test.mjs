@@ -64,7 +64,7 @@ const receiptStep = {
   }
 }
 const baselineDigests = {
-  'test.yml': 'b9e7ca918f99b0d33827d75835d06eba929329845ac90a1459bce402c30f7ff3',
+  'test.yml': '78ad477a0ae4bebb66365b46295b52a4c2da05141bac0fb2ea54dd471257d672',
   'ci.yml': '81fafd6cc3286490cd38b3a25dc829a9cfda05d6e424df1bc2eacd230d52b228',
   'lane.yml': '7d42522c2477650b2cc0ea51594f579c4786ade2213083f798bf53c352394496'
 }

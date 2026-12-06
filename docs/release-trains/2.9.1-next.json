@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1.0.0",
   "trainId": "2.9.1-next",
-  "state": "Preparing",
+  "state": "Released",
   "computedVersion": "2.9.1",
   "previousRelease": {
     "tag": "v2.9.0",
@@ -9,7 +9,7 @@
     "bootstrapSha": "eaff6f1736d3cdbfca2d56389e7c05c61b5d4312",
     "tree": "59f515136103d44a18fdf52cd536b9305e172b43"
   },
-  "payloadSha": null,
+  "payloadSha": "d60875d53b555ea44043674e86712e279bfe4237",
   "sealSha": null,
   "items": {
     "userFacing": [
@@ -27,7 +27,13 @@
           "checksEvidence": "https://github.com/xronocode/mark/pull/402/checks"
         },
         "acceptance": {
-          "status": "pending"
+          "status": "accepted",
+          "owner": "xronocode",
+          "date": "2026-12-04",
+          "testedArtifact": "Mark 2.9.1 QA run 47035369432 attempt 1, source 99ca79c2ac465ca0fafe2d71147dee7d12b8dd56, matching the frozen payload tree. macOS arm64 installer SHA-256 ac34ff3621cf497f7b0ca9c2adbd39fd4fb94c34535f22adf6ac6d416766fd81; Windows x64 installer SHA-256 3d9b45c944e38c119e3bc9bd1f8f3217ca1bac608704f0600a65fc612e9d6a92. This identifies the QA candidate for the owner's decision. The build used by the tester was not identified.",
+          "scenarios": [
+            "Each title starts at the top of its icon and item text uses less vertical space. Owner accepted based on the tester's overall report. No scenario-specific hands-on result was supplied."
+          ]
         },
         "testingProtocol": {
           "automatic": [
@@ -70,7 +76,13 @@
           "checksEvidence": "https://github.com/xronocode/mark/actions/runs/46875147372"
         },
         "acceptance": {
-          "status": "pending"
+          "status": "accepted",
+          "owner": "xronocode",
+          "date": "2026-12-04",
+          "testedArtifact": "Mark 2.9.1 QA run 47035369432 attempt 1, source 99ca79c2ac465ca0fafe2d71147dee7d12b8dd56, matching the frozen payload tree. macOS arm64 installer SHA-256 ac34ff3621cf497f7b0ca9c2adbd39fd4fb94c34535f22adf6ac6d416766fd81; Windows x64 installer SHA-256 3d9b45c944e38c119e3bc9bd1f8f3217ca1bac608704f0600a65fc612e9d6a92. This identifies the QA candidate for the owner's decision. The build used by the tester was not identified.",
+          "scenarios": [
+            "Backspace, Delete and Cut leave the expected text and caret when a selection spans multiple blocks. Owner accepted based on the tester's overall report. No scenario-specific hands-on result was supplied."
+          ]
         },
         "testingProtocol": {
           "automatic": [
@@ -113,7 +125,13 @@
           "checksEvidence": "https://github.com/xronocode/mark/actions/runs/46883112509"
         },
         "acceptance": {
-          "status": "pending"
+          "status": "accepted",
+          "owner": "xronocode",
+          "date": "2026-12-04",
+          "testedArtifact": "Mark 2.9.1 QA run 47035369432 attempt 1, source 99ca79c2ac465ca0fafe2d71147dee7d12b8dd56, matching the frozen payload tree. macOS arm64 installer SHA-256 ac34ff3621cf497f7b0ca9c2adbd39fd4fb94c34535f22adf6ac6d416766fd81; Windows x64 installer SHA-256 3d9b45c944e38c119e3bc9bd1f8f3217ca1bac608704f0600a65fc612e9d6a92. This identifies the QA candidate for the owner's decision. The build used by the tester was not identified.",
+          "scenarios": [
+            "Switching to long documents with callouts preserves the document and its scroll position. Owner accepted based on the tester's overall report. No scenario-specific hands-on result was supplied."
+          ]
         },
         "testingProtocol": {
           "automatic": [
@@ -156,7 +174,13 @@
           "checksEvidence": "https://github.com/xronocode/mark/actions/runs/46891718130"
         },
         "acceptance": {
-          "status": "pending"
+          "status": "accepted",
+          "owner": "xronocode",
+          "date": "2026-12-04",
+          "testedArtifact": "Mark 2.9.1 QA run 47035369432 attempt 1, source 99ca79c2ac465ca0fafe2d71147dee7d12b8dd56, matching the frozen payload tree. macOS arm64 installer SHA-256 ac34ff3621cf497f7b0ca9c2adbd39fd4fb94c34535f22adf6ac6d416766fd81; Windows x64 installer SHA-256 3d9b45c944e38c119e3bc9bd1f8f3217ca1bac608704f0600a65fc612e9d6a92. This identifies the QA candidate for the owner's decision. The build used by the tester was not identified.",
+          "scenarios": [
+            "Selecting an outline heading scrolls to it and highlights its row. Owner accepted based on the tester's overall report. No scenario-specific hands-on result was supplied."
+          ]
         },
         "testingProtocol": {
           "automatic": [
@@ -203,13 +227,30 @@
         "commits": [
           "4e8cdf8376fcb4dbb5d463c05fb5b4c2995b50b9"
         ]
+      },
+      {
+        "id": "OPS-2.9.1-PREPARATION",
+        "summary": "Collect the four fixes and prepare the Mark 2.9.1 release materials.",
+        "state": "merged",
+        "commits": [
+          "df81e32f9ca5494cd406676708575c5e809c0f7d",
+          "8eef369705ccf20d60780c037cfeee3cfc89daf6"
+        ]
+      },
+      {
+        "id": "OPS-2.9.1-QA-PROVENANCE",
+        "summary": "Restore historical acceptance source objects in unsigned QA builds.",
+        "state": "merged",
+        "commits": [
+          "d60875d53b555ea44043674e86712e279bfe4237"
+        ]
       }
     ],
     "notPresent": []
   },
   "commitAccounting": {
     "fromExclusive": "eaff6f1736d3cdbfca2d56389e7c05c61b5d4312",
-    "throughInclusive": null,
+    "throughInclusive": "d60875d53b555ea44043674e86712e279bfe4237",
     "entries": [
       {
         "sha": "51b93f4b0473a3f0eef8fd3746bf1f680c0b429a",
@@ -259,6 +300,27 @@
         "itemIds": [
           "FIX-026"
         ]
+      },
+      {
+        "sha": "df81e32f9ca5494cd406676708575c5e809c0f7d",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-2.9.1-PREPARATION"
+        ]
+      },
+      {
+        "sha": "8eef369705ccf20d60780c037cfeee3cfc89daf6",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-2.9.1-PREPARATION"
+        ]
+      },
+      {
+        "sha": "d60875d53b555ea44043674e86712e279bfe4237",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-2.9.1-QA-PROVENANCE"
+        ]
       }
     ]
   },
@@ -266,20 +328,20 @@
     {
       "name": "status check",
       "app": "GitHub Actions",
-      "status": "pending",
-      "sha": null
+      "status": "success",
+      "sha": "d60875d53b555ea44043674e86712e279bfe4237"
     },
     {
       "name": "release/governance",
       "app": "GitHub Actions",
-      "status": "pending",
-      "sha": null
+      "status": "success",
+      "sha": "d60875d53b555ea44043674e86712e279bfe4237"
     },
     {
       "name": "release/readiness",
       "app": "GitHub Actions",
-      "status": "pending",
-      "sha": null
+      "status": "success",
+      "sha": "d60875d53b555ea44043674e86712e279bfe4237"
     }
   ],
   "materials": {
@@ -310,6 +372,24 @@
       "date": "2026-12-03",
       "actor": "release-normalize",
       "evidence": "Preparation set 2.9.1; no tag or publication was created."
+    },
+    {
+      "state": "Frozen",
+      "date": "2026-12-04",
+      "actor": "release preparation operator",
+      "evidence": "Freeze payload d60875d53b555ea44043674e86712e279bfe4237 after all three required checks passed. Classify all ten commits since the previous release."
+    },
+    {
+      "state": "Ready",
+      "date": "2026-12-04",
+      "actor": "release preparation operator",
+      "evidence": "The owner accepted the four listed scenarios based on the tester's overall report. The tester's build and individual hands-on results were not identified. Required checks passed on the frozen payload and the QA source has the same Git tree."
+    },
+    {
+      "state": "Released",
+      "date": "2026-12-04",
+      "actor": "release operator",
+      "evidence": "Owner approvals created annotated v2.9.1 at seal e7b0597c and published the immutable GitHub release at 2026-12-04T08:35:29Z. All 12 GitHub release assets were verified by the release workflow. Public updater feed serves 2.9.1 for darwin-aarch64 and windows-x86_64. Homebrew PR #53 passed cask/validate and merged at b16e608e. The public cask serves 2.9.1 with signed DMG SHA-256 c84de504426be2143494d2888123f722dfba7de05cff8dc7a5cac5b9d6e07f3a. Promotion: https://github.com/xronocode/mark/actions/runs/47294966669. Release: https://github.com/xronocode/mark/actions/runs/47295193845."
     }
   ]
 }

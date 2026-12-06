@@ -1,17 +1,18 @@
 {
   "schemaVersion": "1.0.0",
   "releaseVersion": "2.9.1",
-  "payloadSha": null,
+  "payloadSha": "d60875d53b555ea44043674e86712e279bfe4237",
   "captureCommand": "README_SHOTS=1 npx playwright test tests/e2e/readme-shots.spec.ts --project=chromium",
   "captureState": "fresh-reviewed",
   "review": {
     "reviewer": "release preparation operator",
-    "reviewedAt": "2026-12-03",
+    "reviewedAt": "2026-12-04",
     "scenarios": [
       "Five Chromium captures passed. Agents, diagrams, fullscreen viewer and dark editor match the previously reviewed checked-in bytes.",
       "The recaptured welcome screen shows the synthetic recents and the 2.9.1 What’s New link below the Connect your agent panel.",
       "Four composed illustrations remain byte-identical to the prior reviewed set."
-    ]
+    ],
+    "recapture": "Five Chromium captures passed on payload d60875d5 using the pinned Node runtime. Four matched the checked-in PNG bytes. In the welcome capture the only pixel difference was a 46 by 19 pixel recent-file timestamp, inspected at 2x. The reviewed welcome image is retained."
   },
   "freezeRequirement": "Recaptured and reviewed on the frozen product payload.",
   "images": [
