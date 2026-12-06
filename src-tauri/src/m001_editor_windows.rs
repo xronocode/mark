@@ -73,7 +73,7 @@
 //   EditorWindows::unfreeze_editor - Release one editor after a failed individual Close.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
-//   LAST_CHANGE: Allow a bounded slow bootstrap for x64 editors emulated on Windows ARM64.
+//   LAST_CHANGE: Retire all resources when an unclaimed native editor is destroyed.
 // END_CHANGE_SUMMARY
 
 use std::collections::HashMap;
@@ -1054,35 +1054,33 @@ pub(crate) fn mt_document_transition(
     }
 }
 
+fn retire_editor(app: &AppHandle, target: &EditorTarget) {
+    let windows = app.state::<EditorWindows>();
+    if windows.target(target.label()).as_ref() != Some(target) {
+        return;
+    }
+    app.state::<crate::m058_window_effects::WindowEffectsState>()
+        .remove(target.label());
+    let mut retry = windows.remove(target);
+    app.state::<crate::m001_save_close::AppQuit>().editor_destroyed();
+    retry.extend(app.state::<crate::PendingOpens>().remove_target(target));
+    app.state::<crate::m013b::SearchRegistry>().cancel_owner(target);
+    app.state::<crate::m013b::WatchRegistry>().remove_owner(target);
+    app.state::<crate::m013b::SecurityCtx>().remove_editor(target);
+    crate::retry_launch_opens(app.clone(), retry, Some(target.clone()));
+}
+
 pub(crate) fn track_window(window: &WebviewWindow, target: EditorTarget) {
     let app = window.app_handle().clone();
     app.state::<crate::m013b::SecurityCtx>()
         .register_editor(&target);
-    window.on_window_event(move |event| {
-        let windows = app.state::<EditorWindows>();
-        match event {
-            WindowEvent::Focused(true) => {
-                windows.record_focus(&target);
-                let _ = target.emit_private(&app, "mt::editor-menu-state-requested", ());
-            }
-            WindowEvent::Destroyed => {
-                if windows.target(target.label()).as_ref() == Some(&target) {
-                    app.state::<crate::m058_window_effects::WindowEffectsState>()
-                        .remove(target.label());
-                    let mut retry = windows.remove(&target);
-                    app.state::<crate::m001_save_close::AppQuit>().editor_destroyed();
-                    retry.extend(app.state::<crate::PendingOpens>().remove_target(&target));
-                    app.state::<crate::m013b::SearchRegistry>()
-                        .cancel_owner(&target);
-                    app.state::<crate::m013b::WatchRegistry>()
-                        .remove_owner(&target);
-                    app.state::<crate::m013b::SecurityCtx>()
-                        .remove_editor(&target);
-                    crate::retry_launch_opens(app.clone(), retry, Some(target.clone()));
-                }
-            }
-            _ => {}
+    window.on_window_event(move |event| match event {
+        WindowEvent::Focused(true) => {
+            app.state::<EditorWindows>().record_focus(&target);
+            let _ = target.emit_private(&app, "mt::editor-menu-state-requested", ());
         }
+        WindowEvent::Destroyed => retire_editor(&app, &target),
+        _ => {}
     });
 }
 
@@ -1228,8 +1226,12 @@ pub(crate) async fn create_editor_window(
         if let Err(unclaimed) = complete.send(built) {
             if let Ok(window) = unclaimed {
                 let _ = destroy_editor_window(&window);
+                // Native destruction is queued. Retire the whole lifetime before
+                // discarding the registry entry used by the Destroyed callback.
+                retire_editor(&build_app, &build_target);
+            } else {
+                let _ = build_app.state::<EditorWindows>().remove(&build_target);
             }
-            let _ = build_app.state::<EditorWindows>().remove(&build_target);
         }
     });
 
