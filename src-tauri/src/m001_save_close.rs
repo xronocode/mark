@@ -47,6 +47,7 @@
 //   AppQuit::defer_window_launch - Retain an explicit CLI window batch while cancelling Quit.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-MULTIWINDOW T-005: show a native notice when startup prevents Close or Quit.
 //   - C-EDITOR-MULTIWINDOW T-004/T-005: carry only native-authorized paths into the final session.
 //   - C-EDITOR-MULTIWINDOW T-005: return focus to the owner of an active Close when Quit is blocked.
 //   - C-EDITOR-MULTIWINDOW T-005: intercept AppKit Quit before any editor can be destroyed.
@@ -62,7 +63,7 @@
 //   - 2026-05-08 B4-pre-alpha-step-3: initial save/close bridge.
 // END_CHANGE_SUMMARY
 
-use crate::m001_editor_windows::{EditorTarget, EditorWindows, QuitAdmissionBlock};
+use crate::m001_editor_windows::{EditorTarget, EditorWindows, QuitAdmissionBlock, WindowCloseAction};
 use crate::m001_lifecycle::{CloseState, CloseStateMachine};
 use crate::m013b::state::{GrantKind, SecurityCtx};
 use std::path::Path;
@@ -786,6 +787,7 @@ async fn finish_application_quit(
     let sessions = app.state::<crate::m001_editor_sessions::EditorSessions>();
     let prefs = app.state::<crate::m005_prefs::PrefsState>();
     let mut participants = None;
+    let mut starting_editor = None;
     let result = async {
         if let Some(target) = booting_primary {
             let ready = tokio::select! {
@@ -794,6 +796,7 @@ async fn finish_application_quit(
                 ready = windows.await_ready(&target) => ready,
             };
             if !ready {
+                starting_editor = Some(target);
                 return Err("MT_EDITOR_QUIT_BUSY".into());
             }
         }
@@ -802,6 +805,10 @@ async fn finish_application_quit(
             Err(QuitAdmissionBlock::ClosePrompt(editor)) => {
                 crate::m_v1_compat::focus_opened_editor(&app, &editor);
                 safe_eprintln!("[m001][lifecycle][BLOCK_QUIT_FOCUS_ACTIVE_CLOSE]");
+                return Err("MT_EDITOR_QUIT_BUSY".into());
+            }
+            Err(QuitAdmissionBlock::EditorStarting(editor)) => {
+                starting_editor = Some(editor);
                 return Err("MT_EDITOR_QUIT_BUSY".into());
             }
             Err(QuitAdmissionBlock::Busy) => return Err("MT_EDITOR_QUIT_BUSY".into()),
@@ -845,6 +852,9 @@ async fn finish_application_quit(
             }
         });
         crate::deliver_deferred_launches(&app, deferred);
+        if let Some(editor) = starting_editor {
+            show_editor_startup_notice(&app, &editor, false);
+        }
     }
     result
 }
@@ -1032,18 +1042,87 @@ pub(crate) fn request_window_close(window: &WebviewWindow) {
         return;
     }
     let editors = app.state::<EditorWindows>();
-    let Some(editor) = editors.ready_target(window.label()) else { return; };
-    let Some(request) = editors.begin_window_close(&editor) else { return; };
+    let Some(editor) = editors.target(window.label()) else { return; };
+    match editors.request_window_close(&editor) {
+        Some(WindowCloseAction::Prompt(request)) => deliver_window_close(app, &editor, &request),
+        Some(WindowCloseAction::WaitForStartup) => {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let editors = app.state::<EditorWindows>();
+                editors.await_ready(&editor).await;
+                match editors.finish_startup_close(&editor) {
+                    Some(WindowCloseAction::Prompt(request)) => deliver_window_close(&app, &editor, &request),
+                    Some(WindowCloseAction::StartupTimedOut) => show_editor_startup_notice(&app, &editor, true),
+                    _ => {}
+                }
+            });
+        }
+        _ => {}
+    }
+}
+
+fn deliver_window_close(app: &AppHandle, editor: &EditorTarget, request: &str) {
     safe_eprintln!("[m001][lifecycle][BLOCK_CLOSE_REQUESTED]");
     match editor.emit_private(app, "mt::ask-for-close", serde_json::json!({ "request": request })) {
         Ok(true) => {}
         _ => {
-            editors.settle_window_close(&editor, &request);
+            app.state::<EditorWindows>().settle_window_close(editor, request);
             safe_eprintln!("[m001][lifecycle][BLOCK_EMIT_FAILED reason=unavailable-editor]");
         }
     }
 }
 // END_BLOCK wire_close_handler
+
+fn startup_notice_text(language: Option<&str>) -> &'static str {
+    match language {
+        Some("de") => "Ein Editorfenster wird noch gestartet. Versuchen Sie es erneut, sobald es bereit ist.",
+        Some("es") => "Una ventana del editor aún se está iniciando. Vuelve a intentarlo cuando esté lista.",
+        Some("fr") => "Une fenêtre de l’éditeur est encore en cours de démarrage. Réessayez lorsqu’elle sera prête.",
+        Some("ja") => "エディターのウインドウを起動中です。準備ができてからもう一度お試しください。",
+        Some("ko") => "편집기 창이 아직 시작 중입니다. 준비가 되면 다시 시도하세요.",
+        Some("pt") => "Uma janela do editor ainda está a iniciar. Tente novamente quando estiver pronta.",
+        Some("ru") => "Окно редактора ещё запускается. Повторите действие, когда окно будет готово.",
+        Some("zh-CN") => "有一个编辑器窗口仍在启动。请在窗口就绪后重试。",
+        Some("zh-TW") => "有一個編輯器視窗仍在啟動。請在視窗就緒後重試。",
+        _ => "An editor window is still starting. Try again when it is ready.",
+    }
+}
+
+fn show_editor_startup_notice(app: &AppHandle, editor: &EditorTarget, deferred_close: bool) {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+
+    let handle = app.clone();
+    let app = app.clone();
+    let editor = editor.clone();
+    let _ = handle.run_on_main_thread(move || {
+        let windows = app.state::<EditorWindows>();
+        let affected = app.get_webview_window(editor.label());
+        if !windows.begin_startup_notice(&editor) {
+            if deferred_close && windows.ready_target(editor.label()).as_ref() == Some(&editor) {
+                if let Some(WindowCloseAction::Prompt(request)) = windows.request_window_close(&editor) {
+                    deliver_window_close(&app, &editor, &request);
+                }
+            }
+            return;
+        }
+        let parent = affected.filter(|window| {
+            window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false)
+        }).or_else(|| {
+            let target = windows.attention_target()?;
+            let window = app.get_webview_window(target.label())?;
+            (windows.ready_target(target.label()).as_ref() == Some(&target)).then_some(window)
+        });
+        let language = app.state::<crate::m005_prefs::PrefsState>().get("language");
+        let text = startup_notice_text(language.as_ref().and_then(serde_json::Value::as_str));
+        let mut dialog = app.dialog().message(text).title("Mark").kind(MessageDialogKind::Warning);
+        if let Some(parent) = parent.as_ref() {
+            dialog = dialog.parent(parent);
+        }
+        safe_eprintln!("[m001][lifecycle][BLOCK_STARTUP_CLOSE_NOTICE]");
+        let app = app.clone();
+        dialog.show(move |_| app.state::<EditorWindows>().finish_startup_notice(&editor));
+    });
+}
 
 #[cfg(test)]
 mod tests {

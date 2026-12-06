@@ -68,7 +68,12 @@
 //   EditorWindows::settle_window_close - Accept only an unexpired close authorization.
 //   EditorWindows::cancel_window_close - Revoke an exact pending close and acknowledge a retry for the same revoked token.
 //   EditorWindows::booting_primary_for_quit - Capture the sole initial editor before listener readiness.
-//   QuitAdmissionBlock - Identify a pending Close owner or another busy state.
+//   QuitAdmissionBlock - Identify a pending Close owner, starting editor or another busy state.
+//   WindowCloseAction - Prompt the ready editor, wait for startup or report the readiness timeout.
+//   EditorWindows::request_window_close - Admit a Close for the registered lifetime.
+//   EditorWindows::finish_startup_close - Promote a deferred Close or report that startup timed out.
+//   EditorWindows::begin_startup_notice - Reserve one native startup notice for the editor.
+//   EditorWindows::finish_startup_notice - Release the exact lifetime's native notice.
 //   EditorWindows::quit_participants - Capture all ready editors or report the reason Quit is blocked.
 //   EditorWindows::freeze_quit_editor - Stop new mutations after one editor approves Quit.
 //   EditorWindows::commit_quit - Validate all frozen editors through the final profile update.
@@ -76,6 +81,7 @@
 //   EditorWindows::unfreeze_editor - Release one editor after a failed individual Close.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-MULTIWINDOW T-005: defer Close through startup and distinguish starting editors in Quit.
 //   - C-EDITOR-MULTIWINDOW T-003: time out reserved and attaching open tickets without touching adopted documents.
 //   - C-EDITOR-MULTIWINDOW T-005: identify the active Close owner when an existing prompt blocks app Quit.
 //   LAST_CHANGE: Retire all resources after failed or unclaimed native editor creation.
@@ -184,10 +190,21 @@ struct EditorRegistration {
     focus_order: u64,
     ready: tokio::sync::watch::Sender<bool>,
     closing: Option<EditorCloseRequest>,
+    startup_close: Option<StartupClose>,
     cancelled_closes: HashMap<u128, std::time::Instant>,
 }
 
 impl EditorRegistration {
+    fn begin_close_prompt(&mut self) -> Option<String> {
+        let now = Instant::now();
+        if self.closing.as_ref().is_some_and(|request| request.expires > now) {
+            return None;
+        }
+        let token = rand::random::<u128>();
+        self.closing = Some(EditorCloseRequest { token, expires: now + WINDOW_CLOSE_REQUEST_TTL });
+        Some(format!("{token:032x}"))
+    }
+
     fn take_close(&mut self, token: u128) -> Option<EditorCloseRequest> {
         if self.closing.as_ref()?.token != token {
             return None;
@@ -258,7 +275,21 @@ struct EditorCloseRequest {
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) enum QuitAdmissionBlock {
     ClosePrompt(EditorTarget),
+    EditorStarting(EditorTarget),
     Busy,
+}
+
+#[derive(PartialEq, Eq)]
+enum StartupClose {
+    Waiting,
+    ShowingNotice,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum WindowCloseAction {
+    Prompt(String),
+    WaitForStartup,
+    StartupTimedOut,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -456,6 +487,7 @@ impl EditorWindows {
                 focus_order: 0,
                 ready: tokio::sync::watch::channel(false).0,
                 closing: None,
+                startup_close: None,
                 cancelled_closes: HashMap::new(),
             },
         );
@@ -535,11 +567,15 @@ impl EditorWindows {
         let now = Instant::now();
         if let Some(editor) = editors.iter().find(|editor| {
             editor.closing.as_ref().is_some_and(|request| request.expires > now)
+                || (*editor.ready.borrow() && editor.startup_close == Some(StartupClose::Waiting))
         }) {
             return Err(QuitAdmissionBlock::ClosePrompt(editor.target.clone()));
         }
-        if state.quit_sealed || !state.quit_frozen.is_empty() || editors.iter().any(|editor| !*editor.ready.borrow()) {
+        if state.quit_sealed || !state.quit_frozen.is_empty() {
             return Err(QuitAdmissionBlock::Busy);
+        }
+        if let Some(editor) = editors.iter().find(|editor| !*editor.ready.borrow()) {
+            return Err(QuitAdmissionBlock::EditorStarting(editor.target.clone()));
         }
         Ok(editors.into_iter().map(|editor| editor.target.clone()).collect())
     }
@@ -629,23 +665,66 @@ impl EditorWindows {
         completed
     }
 
+    #[cfg(test)]
     pub(crate) fn begin_window_close(&self, target: &EditorTarget) -> Option<String> {
+        if self.ready_target(target.label()).as_ref() != Some(target) {
+            return None;
+        }
+        match self.request_window_close(target) {
+            Some(WindowCloseAction::Prompt(token)) => Some(token),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn request_window_close(&self, target: &EditorTarget) -> Option<WindowCloseAction> {
         let mut state = self.lock();
         if state.quit_sealed || state.quit_frozen.contains(target) {
             return None;
         }
         let editor = state.windows.get_mut(target.label()).filter(|editor| {
-            editor.target == *target && *editor.ready.borrow()
+            editor.target == *target && editor.startup_close.is_none()
         })?;
-        let now = std::time::Instant::now();
-        if editor.closing.as_ref().is_some_and(|request| request.expires > now) {
+        if *editor.ready.borrow() {
+            return editor.begin_close_prompt().map(WindowCloseAction::Prompt);
+        }
+        editor.startup_close = Some(StartupClose::Waiting);
+        Some(WindowCloseAction::WaitForStartup)
+    }
+
+    pub(crate) fn finish_startup_close(&self, target: &EditorTarget) -> Option<WindowCloseAction> {
+        let mut state = self.lock();
+        let quit_blocks_close = state.quit_sealed || state.quit_frozen.contains(target);
+        let editor = state.windows.get_mut(target.label()).filter(|editor| {
+            editor.target == *target && editor.startup_close == Some(StartupClose::Waiting)
+        })?;
+        editor.startup_close = None;
+        if quit_blocks_close {
             return None;
         }
-        let token = rand::random::<u128>();
-        editor.closing = Some(EditorCloseRequest {
-            token, expires: now + WINDOW_CLOSE_REQUEST_TTL,
-        });
-        Some(format!("{token:032x}"))
+        if *editor.ready.borrow() {
+            return editor.begin_close_prompt().map(WindowCloseAction::Prompt);
+        }
+        Some(WindowCloseAction::StartupTimedOut)
+    }
+
+    pub(crate) fn begin_startup_notice(&self, target: &EditorTarget) -> bool {
+        let mut state = self.lock();
+        let Some(editor) = state.windows.get_mut(target.label()).filter(|editor| {
+            editor.target == *target && editor.startup_close.is_none() && !*editor.ready.borrow()
+        }) else {
+            return false;
+        };
+        editor.startup_close = Some(StartupClose::ShowingNotice);
+        true
+    }
+
+    pub(crate) fn finish_startup_notice(&self, target: &EditorTarget) {
+        let mut state = self.lock();
+        if let Some(editor) = state.windows.get_mut(target.label()).filter(|editor| {
+            editor.target == *target && editor.startup_close == Some(StartupClose::ShowingNotice)
+        }) {
+            editor.startup_close = None;
+        }
     }
 
     fn take_window_close(&self, target: &EditorTarget, token: &str) -> Option<EditorCloseRequest> {
@@ -1366,12 +1445,60 @@ mod close_quit {
     }
 
     #[test]
+    fn startup_close_waits_once_then_enters_the_existing_close_prompt() {
+        tauri::async_runtime::block_on(async {
+            let windows = EditorWindows::default();
+            let primary = windows.register_primary().unwrap();
+            assert_eq!(windows.request_window_close(&primary), Some(WindowCloseAction::WaitForStartup));
+            assert_eq!(windows.request_window_close(&primary), None);
+            let (ready, reported) = tokio::join!(
+                windows.await_ready_with_limit(&primary, Duration::from_secs(1)),
+                async { windows.mark_ready(&primary) },
+            );
+            assert!(ready && reported);
+            assert_eq!(windows.quit_participants(), Err(QuitAdmissionBlock::ClosePrompt(primary.clone())));
+            let Some(WindowCloseAction::Prompt(request)) = windows.finish_startup_close(&primary) else {
+                panic!("the deferred Close must enter native close approval");
+            };
+            assert_eq!(windows.finish_startup_close(&primary), None);
+            assert!(windows.cancel_window_close(&primary, &request));
+            assert_eq!(windows.quit_participants(), Ok(vec![primary]));
+        });
+    }
+
+    #[test]
+    fn startup_close_timeout_has_one_notice_and_cannot_reach_a_replacement() {
+        tauri::async_runtime::block_on(async {
+            let windows = EditorWindows::default();
+            let primary = windows.register_primary().unwrap();
+            assert_eq!(windows.request_window_close(&primary), Some(WindowCloseAction::WaitForStartup));
+            assert!(!windows.await_ready_with_limit(&primary, Duration::ZERO).await);
+            assert_eq!(windows.finish_startup_close(&primary), Some(WindowCloseAction::StartupTimedOut));
+            assert!(windows.begin_startup_notice(&primary));
+            assert!(!windows.begin_startup_notice(&primary));
+            windows.finish_startup_notice(&primary);
+            assert_eq!(windows.request_window_close(&primary), Some(WindowCloseAction::WaitForStartup));
+            windows.remove(&primary);
+            let replacement = windows.register_primary().unwrap();
+            assert_eq!(windows.finish_startup_close(&primary), None);
+            assert!(!windows.begin_startup_notice(&primary));
+            assert!(windows.begin_startup_notice(&replacement));
+            windows.finish_startup_notice(&primary);
+            assert!(!windows.begin_startup_notice(&replacement));
+            windows.finish_startup_notice(&replacement);
+            assert!(windows.mark_ready(&replacement));
+            assert!(!windows.begin_startup_notice(&replacement));
+            assert!(matches!(windows.request_window_close(&replacement), Some(WindowCloseAction::Prompt(_))));
+        });
+    }
+
+    #[test]
     fn startup_quit_waits_only_for_the_initial_editor_lifetime() {
         let windows = EditorWindows::default();
         assert_eq!(windows.booting_primary_for_quit(), None);
         let initial = windows.register_primary().unwrap();
         assert_eq!(windows.booting_primary_for_quit(), Some(initial.clone()));
-        assert_eq!(windows.quit_participants(), Err(QuitAdmissionBlock::Busy));
+        assert_eq!(windows.quit_participants(), Err(QuitAdmissionBlock::EditorStarting(initial.clone())));
 
         windows.mark_ready(&initial);
         assert_eq!(windows.booting_primary_for_quit(), None);
@@ -1379,7 +1506,7 @@ mod close_quit {
 
         let opening = windows.reserve_editor(None).unwrap();
         assert_eq!(windows.booting_primary_for_quit(), None);
-        assert_eq!(windows.quit_participants(), Err(QuitAdmissionBlock::Busy));
+        assert_eq!(windows.quit_participants(), Err(QuitAdmissionBlock::EditorStarting(opening.clone())));
         windows.remove(&opening);
 
         let close = windows.begin_window_close(&initial).unwrap();
@@ -1404,7 +1531,7 @@ mod close_quit {
         assert!(windows.cancel_window_close(&peer, &peer_close));
         assert_eq!(windows.quit_participants(), Err(QuitAdmissionBlock::ClosePrompt(main.clone())));
         assert!(windows.cancel_window_close(&main, &main_close));
-        assert_eq!(windows.quit_participants(), Err(QuitAdmissionBlock::Busy));
+        assert_eq!(windows.quit_participants(), Err(QuitAdmissionBlock::EditorStarting(starting.clone())));
         windows.mark_ready(&starting);
         assert_eq!(windows.quit_participants(), Ok(vec![peer, starting, main]));
     }
@@ -1415,7 +1542,7 @@ mod close_quit {
         let main = windows.register_primary().unwrap();
         let peer = windows.reserve_editor(None).unwrap();
         windows.mark_ready(&main);
-        assert_eq!(windows.quit_participants(), Err(QuitAdmissionBlock::Busy));
+        assert_eq!(windows.quit_participants(), Err(QuitAdmissionBlock::EditorStarting(peer.clone())));
         windows.mark_ready(&peer);
 
         let request = windows.begin_window_close(&main).unwrap();
@@ -1445,7 +1572,7 @@ mod close_quit {
         let before = windows.quit_participants().unwrap();
 
         let newcomer = windows.reserve_editor(None).unwrap();
-        assert_eq!(windows.quit_participants(), Err(QuitAdmissionBlock::Busy));
+        assert_eq!(windows.quit_participants(), Err(QuitAdmissionBlock::EditorStarting(newcomer.clone())));
         windows.mark_ready(&newcomer);
         assert!(windows.freeze_quit_editor(&primary));
         assert_eq!(
