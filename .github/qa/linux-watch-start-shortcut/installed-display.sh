@@ -58,9 +58,11 @@ printf '{}\n' >"$evidence/native-test-network.json"
 
 workspace="$profile/Fixture workspace"
 document="$workspace/Watched Source.md"
+recovery_dir="$profile/Recovery documents"
+recovery_file="$recovery_dir/After Fault.md"
 export MARK_PROFILE_IDENTIFIER=com.xronocode.mark.qa.linux-watch-start-shortcut
 prefs="$XDG_CACHE_HOME/$MARK_PROFILE_IDENTIFIER/preferences.json"
-mkdir -p "$workspace" "$(dirname "$prefs")"
+mkdir -p "$workspace" "$recovery_dir" "$(dirname "$prefs")"
 printf '# Installed watcher startup refusal and global shortcut control\n' >"$document"
 sha256sum "$document" >"$evidence/fixture.sha256"
 sha256sum /usr/bin/mark >"$evidence/binary.sha256"
@@ -73,7 +75,7 @@ import sys
 prefs, document, workspace = sys.argv[1:]
 primary = f'{1:032x}'
 data = {'restoreSessionOnLaunch': True, 'language': 'en', 'sideBarVisibility': True,
-        'autoSave': False, 'spellcheckerEnabled': False,
+        'autoSave': False, 'liveReload': True, 'spellcheckerEnabled': False,
         'editorSessionsV1': {'version': 1, 'primary': primary, 'records': [
             {'id': primary, 'focusOrder': 1, 'snapshot': {
                 'tabs': [document], 'active': document, 'folders': [workspace], 'formats': [],
@@ -115,6 +117,8 @@ wait_for_text() {
 wait_for_text '[MARK_QA][refused watcher init once]' rejected-system-call.txt
 wait_for_text "BLOCK_OPENED path=$document" initial-document.txt
 wait_for_text 'BLOCK_DRAIN_COMPLETE' primary-ready.txt
+wait_for_text 'MT_WATCH_START_FAILED' startup-error.txt
+grep -F "SUBSCRIBE_FAILED] root=$workspace" "$evidence/startup-error.txt"
 if grep -F 'BLOCK_REGISTER_NOTIFY sub_id=w-00000001 ' "$evidence/mark.log"; then exit 1; fi
 window=$(xdotool search --onlyvisible --pid "$app")
 test -n "$window"
@@ -134,14 +138,16 @@ done
 printf '%s
 ' "$window" > "$evidence/restored-window.txt"
 printf '# New file after the watcher refused startup
-' > "$workspace/After Fault.md"
-timeout 12 /usr/bin/mark "$workspace/After Fault.md" >> "$evidence/forward.log" 2>&1
-wait_for_text "BLOCK_OPENED path=$workspace/After Fault.md" later-document.txt
+' > "$recovery_file"
+timeout 12 /usr/bin/mark "$recovery_file" >> "$evidence/forward.log" 2>&1
+wait_for_text "BLOCK_OPENED path=$recovery_file" later-document.txt
 for _ in $(seq 1 60); do
-  grep -F 'BLOCK_REGISTER_NOTIFY ' "$evidence/mark.log" | grep -F "path=$workspace/After Fault.md " > "$evidence/new-file-watcher.txt" && break
+  grep -F 'BLOCK_REGISTER_NOTIFY ' "$evidence/mark.log" | grep -F "path=$recovery_dir recursive=false" > "$evidence/new-file-watcher.txt" && break
   sleep .25
 done
 test -s "$evidence/new-file-watcher.txt"
+printf '# The recovered watcher read this external edit\n' >"$recovery_file"
+wait_for_text 'BLOCK_LIVE_RELOAD path=After Fault.md source=disk' recovery-reloaded.txt
 test "$(grep -Fc '[MARK_QA][refused watcher init once]' "$evidence/mark.log")" -eq 1
 test "$(grep -Fc '[Shortcuts][on_global_fired][BLOCK_DISPATCH shortcut=CmdOrCtrl+Shift+M cmd=app.show-window]' "$evidence/mark.log")" -eq 1
 test "$(xdotool search --onlyvisible --pid "$app")" = "$window"
