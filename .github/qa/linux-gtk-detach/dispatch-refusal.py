@@ -39,13 +39,16 @@ architecture = gdb.selected_frame().architecture()
 instructions = architecture.disassemble(start, count=128)
 site = next(item for item in instructions
             if re.match(r"(tbz|tbnz)\s+[wx]\d+,\s*#(?:0x)?0\s*,", item["asm"]))
-operand = re.match(r"(?:tbz|tbnz)\s+([wx]\d+)", site["asm"])[1]
-register = "x" + operand[1:]
+branch = re.match(r"tbnz\s+w\d+,\s*#(?:0x)?0\s*,\s*(0x[0-9a-f]+)", site["asm"])
+assert branch, site
+disconnected_target = int(branch[1], 16)
+assert start < disconnected_target < start + 1024
 save("gtk-transport-location.json", {
-    "channelSymbol": channel_symbol, "gateSymbol": close_symbol,
-    "site": site, "operand": operand, "register": register, "instructionsBeforeDecision": [item for item in instructions if item["addr"] <= site["addr"]],
+    "channelSymbol": channel_symbol, "gateSymbol": close_symbol, "site": site,
+    "disconnectedTarget": disconnected_target,
+    "instructionsBeforeDecision": [item for item in instructions if item["addr"] <= site["addr"]],
+    "disconnectedArmInstructions": architecture.disassemble(disconnected_target, count=6),
 })
-
 
 channel = gdb.Breakpoint(f"*{site['addr']:#x}", internal=True)
 channel.enabled = False
@@ -69,16 +72,16 @@ while gdb.selected_inferior().pid:
     required = ("destroy_editor_window", "remove_menu", "run_on_main_thread", "send_user_message")
     if not all(name in stack for name in required):
         continue
-    before = int(gdb.selected_frame().read_register(register))
-    if before & 1:
-        raise gdb.GdbError("The event channel already reports a disconnected receiver")
-    gdb.execute(f"set ${register} = {before | 1}")
-    passed = int(gdb.selected_frame().read_register(register))
-    if passed != before | 1:
-        raise gdb.GdbError("Scoped register fault did not take effect")
     channel.enabled = False
+    # The exact build's tbnz tests MARK_BIT in the local tail snapshot.
+    # Follow its existing disconnected edge without modifying the channel.
+    arrival = gdb.Breakpoint(f"*{disconnected_target:#x}", internal=True, temporary=True)
+    arrival.thread = gdb.selected_thread().global_num
+    gdb.execute(f"jump *{disconnected_target:#x}")
+    if gdb.selected_frame().pc() != disconnected_target:
+        raise gdb.GdbError("Scoped disconnection branch did not reach its compiled target")
     armed.unlink()
     save("gtk-transport-fault.json", {
         "pid": gdb.selected_inferior().pid, "site": site, "stack": stack,
-        "register": register, "registerBefore": before, "registerPassed": passed,
+        "disconnectedTarget": disconnected_target, "arrivalPc": gdb.selected_frame().pc(),
     })
