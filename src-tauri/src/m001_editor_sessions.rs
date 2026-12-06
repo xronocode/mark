@@ -26,7 +26,7 @@
 //   EditorSessions::remove_closed_editor - Retire a separately closed editor and remove its saved record.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
-//   LAST_CHANGE: C-EDITOR-MULTIWINDOW T-004, atomic owned session records and legacy projection.
+//   LAST_CHANGE: C-EDITOR-MULTIWINDOW T-004, repair an unreadable envelope with its private backup in the same transaction.
 // END_CHANGE_SUMMARY
 
 use crate::m001_editor_windows::{EditorTarget, EditorWindows};
@@ -42,6 +42,7 @@ use tauri::Manager;
 use crate::m_v1_compat::{restore_saved_document, select_restored_document, focus_opened_editor, OpenedDocument};
 
 pub(crate) const SESSION_KEY: &str = "editorSessionsV1";
+const SESSION_RECOVERY_KEY: &str = "editorSessionsRecovery";
 const TABS: &str = "lastSessionTabs";
 const ACTIVE: &str = "lastSessionActive";
 const FOLDERS: &str = "lastSessionFolders";
@@ -51,7 +52,7 @@ const SESSION_VERSION: u32 = 1;
 const LEGACY_KEYS: [&str; 4] = [TABS, ACTIVE, FOLDERS, FORMATS];
 
 pub(crate) fn is_session_preference(key: &str) -> bool {
-    key == SESSION_KEY || LEGACY_KEYS.contains(&key)
+    matches!(key, SESSION_KEY | SESSION_RECOVERY_KEY) || LEGACY_KEYS.contains(&key)
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -164,8 +165,12 @@ impl SessionProfile {
         if let Some(value) = data.get(SESSION_KEY) {
             return Self::decode(value);
         }
+        Ok(Self::from_legacy(data, primary))
+    }
+
+    fn from_legacy(data: &Map<String, Value>, primary: u128) -> Self {
         let id = format!("{primary:032x}");
-        Ok(Self {
+        Self {
             version: SESSION_VERSION,
             primary: id.clone(),
             records: vec![SessionRecord {
@@ -173,7 +178,44 @@ impl SessionProfile {
                 focus_order: 0,
                 snapshot: EditorSessionSnapshot::from_legacy(data),
             }],
-        })
+        }
+    }
+
+    fn for_write(data: &Map<String, Value>, primary: u128) -> (Self, Option<PrefsEntry>) {
+        let Some(value) = data.get(SESSION_KEY) else {
+            return (Self::from_legacy(data, primary), None);
+        };
+        if let Ok(profile) = Self::decode(value) {
+            return (profile, None);
+        }
+        let backup = PrefsEntry { key: SESSION_RECOVERY_KEY.into(), value: value.clone() };
+        let mut profile = Self::from_legacy(data, primary);
+        if value.get("version").and_then(Value::as_u64) != Some(u64::from(SESSION_VERSION)) {
+            return (profile, Some(backup));
+        }
+
+        let previous_primary = value.get("primary").and_then(Value::as_str)
+            .and_then(|id| u128::from_str_radix(id, 16).ok());
+        let mut seen = HashSet::new();
+        let mut recovered = Vec::new();
+        for raw in value.get("records").and_then(Value::as_array).into_iter().flatten() {
+            let Ok(mut record) = serde_json::from_value::<SessionRecord>(raw.clone()) else { continue; };
+            let Ok(id) = u128::from_str_radix(&record.id, 16) else { continue; };
+            if record.snapshot.validate().is_ok() && seen.insert(id) {
+                record.id = format!("{id:032x}");
+                recovered.push((id, record));
+            }
+        }
+        if !seen.contains(&primary) {
+            if let Some((_, previous)) = recovered.iter_mut().find(|(id, _)| Some(*id) == previous_primary) {
+                previous.id = profile.primary.clone();
+            } else {
+                recovered.extend(profile.records.drain(..).map(|record| (primary, record)));
+            }
+        }
+        profile.records = recovered.into_iter().map(|(_, record)| record).collect();
+        profile.records.sort_by_key(|record| std::cmp::Reverse(record.focus_order));
+        (profile, Some(backup))
     }
 
     fn merge(&mut self, record: SessionRecord) {
@@ -463,10 +505,16 @@ impl EditorSessions {
         if revision == 0 || committed.get(editor).is_some_and(|previous| *previous >= revision) {
             return Err("MT_EDITOR_SESSION_STALE".into());
         }
-        prefs.update_many(|data| match Self::plan_commit(data, windows, editor, snapshot) {
-            Ok(entries) => (entries, Ok(())),
+        let recovered = prefs.update_many(|data| match Self::plan_commit(data, windows, editor, snapshot) {
+            Ok(entries) => {
+                let recovered = entries.iter().any(|entry| entry.key == SESSION_RECOVERY_KEY);
+                (entries, Ok(recovered))
+            }
             Err(error) => (Vec::new(), Err(error)),
         }).map_err(|error| error.to_string())??;
+        if recovered {
+            safe_eprintln!("[EditorSessions][write][BLOCK_SESSION_ENVELOPE_RECOVERED]");
+        }
         committed.insert(editor.clone(), revision);
         Ok(())
     }
@@ -489,23 +537,25 @@ impl EditorSessions {
             if snapshots.is_empty() {
                 return Ok(());
             }
-            prefs.update_many(|data| {
-                let preserved_primary = match data.get(SESSION_KEY).map(SessionProfile::decode).transpose() {
-                    Ok(profile) => profile.map(|profile| profile.primary),
-                    Err(error) => return (Vec::new(), Err(error)),
-                };
+            let fallback_primary = participants.iter().position(|target| target.label() == "main")
+                .map_or(identities[0].0, |index| identities[index].0);
+            let recovered = prefs.update_many(|data| {
+                let (previous, backup) = SessionProfile::for_write(data, fallback_primary);
+                let recovered = backup.is_some();
                 let records: Vec<_> = identities.into_iter().zip(snapshots)
                     .map(|((id, focus_order), snapshot)| SessionRecord {
                         id: format!("{id:032x}"), focus_order, snapshot,
                     }).collect();
                 let live_primary = participants.iter().position(|target| target.label() == "main")
                     .map(|index| records[index].id.clone());
-                let primary = live_primary.or(preserved_primary).unwrap_or_else(|| records[0].id.clone());
+                let primary = live_primary.unwrap_or(previous.primary);
                 let mut profile = SessionProfile { version: SESSION_VERSION, primary, records };
                 profile.records.sort_by(|a, b| b.focus_order.cmp(&a.focus_order));
-                let entries = Self::write_profile(profile);
-                (entries, Ok(()))
-            }).map_err(|error| error.to_string())??;
+                (Self::write_profile(profile, backup), recovered)
+            }).map_err(|error| error.to_string())?;
+            if recovered {
+                safe_eprintln!("[EditorSessions][quit][BLOCK_SESSION_ENVELOPE_RECOVERED]");
+            }
             Ok(())
         })
     }
@@ -518,20 +568,23 @@ impl EditorSessions {
     ) -> Result<(), String> {
         let mut commits = self.committed.lock().unwrap_or_else(|error| error.into_inner());
         let (id, _) = windows.session_identity(target).ok_or("MT_EDITOR_UNAVAILABLE")?;
-        prefs.update_many(|data| {
-            let Ok(mut profile) = SessionProfile::hydrate(data, id) else {
-                return (Vec::new(), Err("MT_EDITOR_SESSION_INVALID"));
-            };
+        let primary = Self::native_primary_or(windows, id);
+        let recovered = prefs.update_many(|data| {
+            let (mut profile, backup) = SessionProfile::for_write(data, primary);
+            let recovered = backup.is_some();
             let id = format!("{id:032x}");
             profile.records.retain(|record| record.id != id);
-            (Self::write_profile(profile), Ok(()))
-        }).map_err(|error| error.to_string())??;
+            (Self::write_profile(profile, backup), recovered)
+        }).map_err(|error| error.to_string())?;
+        if recovered {
+            safe_eprintln!("[EditorSessions][close][BLOCK_SESSION_ENVELOPE_RECOVERED]");
+        }
         commits.insert(target.clone(), u64::MAX);
         self.closed_records.lock().unwrap_or_else(|error| error.into_inner()).insert(id);
         Ok(())
     }
 
-    fn write_profile(mut profile: SessionProfile) -> Vec<PrefsEntry> {
+    fn write_profile(mut profile: SessionProfile, backup: Option<PrefsEntry>) -> Vec<PrefsEntry> {
         if !profile.records.iter().any(|record| record.id == profile.primary) {
             if let Some(record) = profile.records.first() {
                 profile.primary = record.id.clone();
@@ -541,6 +594,7 @@ impl EditorSessions {
             .map(|record| record.snapshot.legacy_projection())
             .unwrap_or_else(|| EditorSessionSnapshot::default().legacy_projection());
         entries.push(PrefsEntry { key: SESSION_KEY.into(), value: json!(profile) });
+        entries.extend(backup);
         entries
     }
 
@@ -550,6 +604,12 @@ impl EditorSessions {
         })
     }
 
+    fn native_primary_or(windows: &EditorWindows, fallback: u128) -> u128 {
+        windows.target("main")
+            .and_then(|target| windows.session_identity(&target))
+            .map_or(fallback, |(id, _)| id)
+    }
+
     fn plan_commit(
         data: &Map<String, Value>,
         windows: &EditorWindows,
@@ -557,14 +617,13 @@ impl EditorSessions {
         snapshot: EditorSessionSnapshot,
     ) -> Result<Vec<PrefsEntry>, &'static str> {
         let (id, focus_order) = windows.session_writer_identity(editor).ok_or("MT_EDITOR_UNAVAILABLE")?;
-        let primary = windows.target("main")
-            .and_then(|target| windows.session_identity(&target))
-            .map(|(id, _)| id)
-            .unwrap_or(id);
-        let mut profile = SessionProfile::hydrate(data, primary)?;
+        let (mut profile, backup) = SessionProfile::for_write(data, Self::native_primary_or(windows, id));
         let id = format!("{id:032x}");
         let mut entries = if profile.primary == id { snapshot.legacy_projection() } else { Vec::new() };
         profile.merge(SessionRecord { id, focus_order, snapshot });
+        if backup.is_some() {
+            return Ok(Self::write_profile(profile, backup));
+        }
         entries.push(PrefsEntry { key: SESSION_KEY.into(), value: json!(profile) });
         Ok(entries)
     }
@@ -733,7 +792,7 @@ mod tests {
     }
 
     #[test]
-    fn global_quit_persists_both_frozen_editors_and_failure_preserves_the_old_store() {
+    fn global_quit_recovers_an_unknown_envelope_and_persists_both_frozen_editors() {
         let dir = tempfile::tempdir().unwrap();
         let prefs = PrefsState::from_path(dir.path().join("prefs.json"));
         let windows = EditorWindows::default();
@@ -747,20 +806,13 @@ mod tests {
         let b_file = path(dir.path(), "secondary.md");
         let sessions = EditorSessions::default();
         prefs.set_many(snapshot(&before).legacy_projection()).unwrap();
-        prefs.set(SESSION_KEY.into(), json!({ "version": 99, "primary": "1", "records": [] })).unwrap();
-        assert!(windows.freeze_quit_editor(&a));
-        assert!(windows.freeze_quit_editor(&b));
-        assert_eq!(
-            sessions.commit_app_quit(&prefs, &windows, &participants, vec![snapshot(&a_file), snapshot(&b_file)]).unwrap_err(),
-            "MT_EDITOR_SESSION_INVALID"
-        );
+        let unknown = json!({ "version": 99, "primary": "1", "records": [] });
+        prefs.set(SESSION_KEY.into(), unknown.clone()).unwrap();
         assert_eq!(prefs.get(TABS), Some(json!([before])));
-        windows.unfreeze_quit();
-        let primary = format!("{:032x}", windows.session_identity(&a).unwrap().0);
-        prefs.set(SESSION_KEY.into(), json!({ "version": 1, "primary": primary, "records": [] })).unwrap();
         assert!(windows.freeze_quit_editor(&a));
         assert!(windows.freeze_quit_editor(&b));
         sessions.commit_app_quit(&prefs, &windows, &participants, vec![snapshot(&a_file), snapshot(&b_file)]).unwrap();
+        assert_eq!(prefs.get(SESSION_RECOVERY_KEY), Some(unknown));
         let profile = SessionProfile::decode(&prefs.get(SESSION_KEY).unwrap()).unwrap();
         assert_eq!(profile.records.len(), 2);
         assert_eq!(profile.records[0].snapshot.tabs, [a_file.clone()]);
@@ -1097,7 +1149,7 @@ mod tests {
     }
 
     #[test]
-    fn unknown_session_version_uses_legacy_read_without_replacing_the_unknown_envelope() {
+    fn unknown_session_version_uses_legacy_read_and_is_archived_on_the_first_valid_write() {
         let dir = tempfile::tempdir().unwrap();
         let prefs = PrefsState::from_path(dir.path().join("prefs.json"));
         let document = path(dir.path(), "legacy.md");
@@ -1107,17 +1159,27 @@ mod tests {
         let windows = EditorWindows::default();
         let editor = windows.register_primary().unwrap();
         assert_eq!(EditorSessions::read_preferences(&prefs, &windows, "main", vec![TABS.into()])[TABS], json!([document]));
-        assert_eq!(EditorSessions::default().commit(&prefs, &windows, &editor, 1, snapshot(&document)).unwrap_err(), "MT_EDITOR_SESSION_INVALID");
-        assert_eq!(prefs.get(SESSION_KEY), Some(unknown));
+        assert_eq!(prefs.get(SESSION_KEY), Some(unknown.clone()));
+        let sessions = EditorSessions::default();
+        sessions.commit(&prefs, &windows, &editor, 1, snapshot(&document)).unwrap();
+        assert_eq!(prefs.get(SESSION_RECOVERY_KEY), Some(unknown));
+        assert!(SessionProfile::decode(&prefs.get(SESSION_KEY).unwrap()).is_ok());
+        assert!(!prefs.public_snapshot().contains_key(SESSION_RECOVERY_KEY));
+        assert!(is_session_preference(SESSION_RECOVERY_KEY));
+        for label in ["main", "settings"] {
+            let private = EditorSessions::read_preferences(
+                &prefs, &windows, label, vec![SESSION_RECOVERY_KEY.into()],
+            );
+            assert!(private[SESSION_RECOVERY_KEY].is_null());
+        }
     }
 
     #[test]
-    fn malformed_envelopes_preserve_the_legacy_view_and_refuse_writes() {
+    fn malformed_envelopes_preserve_the_legacy_view_and_recover_on_close() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("prefs.json");
         let prefs = PrefsState::from_path(file.clone());
         let document = path(dir.path(), "legacy.md");
-        prefs.set_many(snapshot(&document).legacy_projection()).unwrap();
         let windows = EditorWindows::default();
         let primary = windows.register_primary().unwrap();
         let secondary = windows.reserve_editor(None).unwrap();
@@ -1136,6 +1198,7 @@ mod tests {
         ];
 
         for invalid in cases {
+            prefs.set_many(snapshot(&document).legacy_projection()).unwrap();
             prefs.set(SESSION_KEY.into(), invalid.clone()).unwrap();
             let bytes = std::fs::read(&file).unwrap();
             assert_eq!(EditorSessions::profile_seed(&prefs), (None, 0));
@@ -1148,18 +1211,50 @@ mod tests {
                 );
                 assert_eq!(projection[TABS], expected);
                 assert!(projection[SESSION_KEY].is_null());
-                assert_eq!(
-                    sessions.commit(&prefs, &windows, editor, 1, snapshot(&document)).unwrap_err(),
-                    "MT_EDITOR_SESSION_INVALID"
-                );
             }
-            assert_eq!(
-                sessions.remove_closed_editor(&prefs, &windows, &primary).unwrap_err(),
-                "MT_EDITOR_SESSION_INVALID"
-            );
-            assert_eq!(prefs.get(SESSION_KEY), Some(invalid));
+            assert_eq!(prefs.get(SESSION_KEY), Some(invalid.clone()));
             assert_eq!(std::fs::read(&file).unwrap(), bytes);
+            sessions.remove_closed_editor(&prefs, &windows, &primary).unwrap();
+            assert!(SessionProfile::decode(&prefs.get(SESSION_KEY).unwrap()).is_ok());
+            assert_eq!(prefs.get(SESSION_RECOVERY_KEY), Some(invalid));
         }
+    }
+
+    #[test]
+    fn session_repair_on_close_preserves_readable_peer_records_and_can_retry_a_failed_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("prefs.json");
+        let prefs = PrefsState::from_path(file.clone());
+        let windows = EditorWindows::default();
+        let primary = windows.register_primary().unwrap();
+        let peer = windows.reserve_editor(None).unwrap();
+        let primary_id = format!("{:032x}", windows.session_identity(&primary).unwrap().0);
+        let peer_id = format!("{:032x}", windows.session_identity(&peer).unwrap().0);
+        let primary_file = path(dir.path(), "primary.md");
+        let peer_file = path(dir.path(), "peer.md");
+        let damaged = json!({ "version": SESSION_VERSION, "primary": primary_id, "records": [
+            { "id": primary_id, "focusOrder": 2, "snapshot": snapshot(&primary_file) },
+            { "id": "invalid", "focusOrder": 1, "snapshot": {} },
+            { "id": peer_id, "focusOrder": 1, "snapshot": snapshot(&peer_file) },
+        ]});
+        prefs.set(SESSION_KEY.into(), damaged.clone()).unwrap();
+        let bytes = std::fs::read(&file).unwrap();
+        let write = prefs.update_many_with_rename(
+            |data| (EditorSessions::plan_commit(data, &windows, &primary, snapshot(&primary_file)).unwrap(), ()),
+            &|_, _| Err(std::io::Error::other("injected repair promotion failure")),
+        );
+        assert!(write.is_err());
+        assert_eq!(std::fs::read(&file).unwrap(), bytes);
+        assert_eq!(prefs.get(SESSION_KEY), Some(damaged.clone()));
+        assert!(prefs.get(SESSION_RECOVERY_KEY).is_none());
+
+        EditorSessions::default().remove_closed_editor(&prefs, &windows, &primary).unwrap();
+        let reopened = PrefsState::from_path(file);
+        let repaired = SessionProfile::decode(&reopened.get(SESSION_KEY).unwrap()).unwrap();
+        assert_eq!(repaired.primary, peer_id);
+        assert_eq!(repaired.records.len(), 1);
+        assert_eq!(repaired.records[0].snapshot.tabs, [peer_file]);
+        assert_eq!(reopened.get(SESSION_RECOVERY_KEY), Some(damaged));
     }
 
     #[test]
