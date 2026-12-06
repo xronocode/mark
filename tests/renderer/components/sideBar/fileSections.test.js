@@ -20,6 +20,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-TAB-STRIP-DEFAULT: verify the empty Pinned hint before opening the first tab.
 //   - C-SIDEBAR-FILES-RECENTS T-030: verify delayed history mutations, watcher identity and pinned-menu positioning.
 //   - C-SIDEBAR-FILES-RECENTS T-030: check initial pin availability and focus and drag cancellation.
 //   - 2026-12-04: cover delayed activation during pane changes, retries for removed entries, and pinned-menu keyboard focus.
@@ -36,6 +37,7 @@ import { listen } from '@tauri-apps/api/event'
 import { createI18n } from 'vue-i18n'
 import { useEditorStore } from '@/store/editor'
 import { useLayoutStore } from '@/store/layout'
+import { useMainStore } from '@/store'
 import { usePinnedStore } from '@/store/pinned'
 import FileSections from '@/components/sideBar/fileSections.vue'
 import english from '../../../../static/locales/en.json'
@@ -297,7 +299,13 @@ describe('components/sideBar/fileSections.vue', () => {
     const instructions = pane('pinned').get('.section-empty p')
     expect(instructions.text()).toContain('document info')
 
+    const editor = useEditorStore()
+    useMainStore().init = true
     layout.showTabBar = true
+    await flushPromises()
+    expect(instructions.text()).toContain('document info')
+
+    editor.tabs = [{ id: 'saved', pathname: '/tmp/saved.md', filename: 'saved.md' }]
     await flushPromises()
     expect(instructions.text()).toContain('Drag a saved Markdown tab')
 

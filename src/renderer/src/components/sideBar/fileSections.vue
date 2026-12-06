@@ -120,7 +120,7 @@
       </div>
       <div v-if="!pinnedRows.length" class="section-empty">
         <strong>{{ t('sideBar.panes.noPinnedTitle') }}</strong>
-        <p>{{ t(showTabBar ? 'sideBar.panes.noPinned' : 'sideBar.panes.noPinnedHidden', { action: t('contextMenu.tabs.pin') }) }}</p>
+        <p>{{ t(tabStripVisible ? 'sideBar.panes.noPinned' : 'sideBar.panes.noPinnedHidden', { action: t('contextMenu.tabs.pin') }) }}</p>
         <button
           v-if="currentPinTarget"
           ref="pinCurrentButton"
@@ -241,11 +241,13 @@
 //   restoreRowFocus - focus a surviving row or heading after a focused row disappears.
 //   pinnedRows / usePinMenu / onDrop - display stored order and dispatch path-keyed pin intent.
 //   nextPinMenuId - bind each rendered menu and its handlers to one opening.
+//   tabStripVisible - use effective editor readiness and document count for the empty Pinned hint.
 //   currentPinTarget / capturePinCurrent / pinCurrentFile - capture the eligible current document and pin it from the empty pane.
 //   handlePinCurrentKeydown - capture the same current document for keyboard activation.
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-TAB-STRIP-DEFAULT: use the effective tab strip for the Pinned prompt on Welcome.
 //   - C-SIDEBAR-FILES-RECENTS T-030: expire pinned menus with their captured rows and bind actions to one opening.
 //   - C-SIDEBAR-FILES-RECENTS T-030: invalidate unfinished availability checks when their paths stop being eligible.
 //   - C-SIDEBAR-FILES-RECENTS T-030: run bounded initial availability checks for preloaded pins.
@@ -261,9 +263,11 @@
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
+import { useMainStore } from '@/store'
 import { useEditorStore } from '@/store/editor'
 import { usePinnedStore } from '@/store/pinned'
 import { useLayoutStore } from '@/store/layout'
+import { showEditorTabStrip } from '@/util/editorTabVisibility'
 import { captureTabPin, getPinUnavailableReason, pinFile } from '@/contextMenu/tabs/actions'
 import { editorPinDrag } from '@/contextMenu/tabs/pinDrag'
 import { useIpcListener } from '../../ipc/contract'
@@ -283,6 +287,12 @@ const editorStore = useEditorStore()
 const pinnedStore = usePinnedStore()
 const { showTabBar } = storeToRefs(useLayoutStore())
 const { currentFile, tabs } = storeToRefs(editorStore)
+const { init } = storeToRefs(useMainStore())
+const tabStripVisible = computed(() => showEditorTabStrip({
+  ready: init.value,
+  documents: tabs.value.length,
+  preference: showTabBar.value
+}))
 const dirtyTabs = computed(() => tabs.value.filter((tab) => tab.pathname && tab.isSaved === false))
 
 const recentPanel = ref(null)
