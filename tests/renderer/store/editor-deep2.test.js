@@ -346,6 +346,32 @@ describe('store/editor — deep coverage (wave 2)', () => {
       expect(window.fileUtils.move).toHaveBeenCalledWith('/tmp/old.md', '/tmp/new.md')
     })
 
+    it('retires the old watcher and delivers edits to the renamed tab', async () => {
+      const pathname = '/tmp/title-rename/old.md'
+      const destination = '/tmp/title-rename/new.md'
+      const tab = makeTab({ id: 'watched-title', pathname, filename: 'old.md', markdown: 'before rename' })
+      editor.tabs = [tab]
+      editor.currentFile = tab
+      editor.updateTabIdToIndex()
+      editor._subscribeFileWatch(pathname)
+      const oldDispose = await __ipcWatchMock.subscribe.mock.results[0].value
+      const oldCallback = __ipcWatchMock.subscribe.mock.calls[0][1]
+      const applyChange = vi.spyOn(editor, 'APPLY_FILE_CHANGE')
+      __ipcFsMock.read.mockResolvedValue('external edit after rename')
+
+      await editor.RENAME('new.md')
+
+      expect(editor.tabs[0].pathname).toBe(destination)
+      expect(oldDispose).toHaveBeenCalledOnce()
+      const nextCallback = __ipcWatchMock.subscribe.mock.calls[1][1]
+      await oldCallback({ kind: 'modify', paths: [pathname] })
+      await nextCallback({ kind: 'modify', paths: [destination] })
+      expect(applyChange).toHaveBeenCalledExactlyOnceWith('change', { pathname: destination })
+      await vi.waitFor(() => expect(editor.tabs[0].markdown).toBe('external edit after rename'))
+      expect(editor.tabs[0].id).toBe('watched-title')
+      expect(__ipcFsMock.read).toHaveBeenCalledExactlyOnceWith(destination)
+    })
+
     it('does nothing when newFilename equals current filename', async () => {
       editor.currentFile = makeTab({ id: 't1', pathname: '/tmp/same.md', filename: 'same.md' })
       await editor.RENAME('same.md')
@@ -837,6 +863,28 @@ describe('store/editor — deep coverage (wave 2)', () => {
       await editor.MOVE_FILE_TO()
       expect(open).toHaveBeenCalledWith({ directory: true, multiple: false })
       expect(window.fileUtils.move).toHaveBeenCalledWith('/tmp/file.md', '/new/folder/file.md')
+    })
+
+    it('subscribes in the destination directory after moving a watched file', async () => {
+      const { open } = await import('@tauri-apps/plugin-dialog')
+      open.mockResolvedValueOnce('/tmp/move-destination')
+      const pathname = '/tmp/move-source/watched.md'
+      const destination = '/tmp/move-destination/watched.md'
+      const tab = makeTab({ id: 'watched-move', pathname, filename: 'watched.md' })
+      editor.currentFile = tab
+      editor.tabs = [tab]
+      editor.updateTabIdToIndex()
+      editor._subscribeFileWatch(pathname)
+      const oldDispose = await __ipcWatchMock.subscribe.mock.results[0].value
+      const applyChange = vi.spyOn(editor, 'APPLY_FILE_CHANGE').mockImplementation(() => {})
+
+      await editor.MOVE_FILE_TO()
+
+      expect(editor.tabs[0].pathname).toBe(destination)
+      expect(oldDispose).toHaveBeenCalledOnce()
+      expect(__ipcWatchMock.subscribe.mock.calls[1][0]).toBe('/tmp/move-destination')
+      await __ipcWatchMock.subscribe.mock.calls[1][1]({ kind: 'modify', paths: [destination] })
+      expect(applyChange).toHaveBeenCalledExactlyOnceWith('change', { pathname: destination })
     })
 
     it('returns early when no id', async () => {

@@ -1234,8 +1234,7 @@ export const useEditorStore = defineStore('editor', {
           console.warn(`[editor][rename][BLOCK_PAGE_WIDTH_MOVE_FAILED] ${e}`)
         )
         const moved=this.tabs.find(tab=>tab.id===id && tab.pathname===pathname)
-        if(moved) { moved.pathname=newPathname; moved.filename=filename }
-        if(this.currentFile.id===id && moved) window.DIRNAME=window.path.dirname(newPathname)
+        if (moved) this._retargetFileTabs([moved], newPathname)
       } catch (e) {
         notice.notify({
           title: 'Move failed',
@@ -1303,8 +1302,7 @@ export const useEditorStore = defineStore('editor', {
           console.warn(`[editor][rename][BLOCK_PAGE_WIDTH_MOVE_FAILED] ${e}`)
         )
         const renamed=this.tabs.find(tab=>tab.id===id && tab.pathname===pathname)
-        if (renamed) { renamed.pathname=newPathname; renamed.filename=newFilename }
-        if (this.currentFile.id===id && renamed) window.DIRNAME=window.path.dirname(newPathname)
+        if (renamed) this._retargetFileTabs([renamed], newPathname)
       } catch (e) {
         notice.notify({
           title: 'Rename failed',
@@ -1745,20 +1743,8 @@ export const useEditorStore = defineStore('editor', {
       this.tabs.forEach(tab=> { if(this._documentOperations().isBusy(documentOwner(tab))) this._documentOperations().invalidate(documentOwner(tab)) })
       const moved = this.tabs.filter((t) => window.fileUtils.isSamePathSync(t.pathname, src))
       if (moved.length === 0) return
-      const oldPathname = moved[0].pathname
-      const filename = window.path.basename(dest)
-      for (const tab of moved) {
-        tab.pathname = dest
-        tab.filename = filename
-      }
-      if (moved.some((t) => t.id === this.currentFile.id)) {
-        window.DIRNAME = window.path.dirname(dest)
-      }
-      // No tab is left on the old path, so this drops its watcher and its
-      // live-reload generation; the new path gets a fresh subscription.
       renameEchoUntil.set(dest, Date.now() + RENAME_ECHO_WINDOW_MS)
-      this._unsubscribeFileWatch(oldPathname)
-      this._subscribeFileWatch(dest)
+      this._retargetFileTabs(moved, dest)
       // C-65 R-2: the sidebar rename moves the stored table layouts with
       // the file (the title-bar rename does it in RENAME).
       moveTableLayoutsEntry(src, dest).catch(e =>
@@ -2854,6 +2840,21 @@ export const useEditorStore = defineStore('editor', {
       }
     },
 
+    _retargetFileTabs(tabs, destination) {
+      const previousPaths = new Set(tabs.map(tab => tab.pathname))
+      const filename = window.path.basename(destination)
+      for (const tab of tabs) {
+        tab.pathname = destination
+        tab.filename = filename
+      }
+      if (tabs.some(tab => tab.id === this.currentFile?.id)) {
+        window.DIRNAME = window.path.dirname(destination)
+      }
+      previousPaths.delete(destination)
+      for (const pathname of previousPaths) this._unsubscribeFileWatch(pathname)
+      this._subscribeFileWatch(destination)
+    },
+
     _subscribeFileWatch(pathname) {
       if (fileWatchDisposers.has(pathname)) return
       try {
@@ -2928,6 +2929,7 @@ export const useEditorStore = defineStore('editor', {
       // NOT depend on a watcher entry existing: files inside project
       // trees have no per-file watch (the root watcher covers them).
       liveReloadGenerations.delete(pathname)
+      renameEchoUntil.delete(pathname)
       retireClassification(pathname)
       conflictActionTokens.delete(pathname)
       const entry = fileWatchDisposers.get(pathname)
@@ -3094,6 +3096,7 @@ export const useEditorStore = defineStore('editor', {
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-MULTIWINDOW T-003: retarget open-file watchers after a successful path change.
 //   - C-SIDEBAR-FILES-RECENTS: keep pin availability missing after an unverified modify event.
 //   - 2026-12-03 C-SIDEBAR-FILES-RECENTS T-050: share open, save and watcher availability with pin eligibility without extra filesystem checks.
 //   - 2026-12-02 C-RELOAD-SAVED-CHECKPOINT: use the shared saved-checkpoint predicate for watcher probes.

@@ -32,6 +32,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-SIDEBAR-FILES-RECENTS: retarget the editor subscriptions after a sidebar move.
 //   - 2026-11-23 C-RECENTS-SERIALIZE: every recentFolders read-modify-
 //     write the store runs composes onto ONE module-local chained
 //     queue (recentFoldersQueue, the filePositionStore
@@ -1031,14 +1032,8 @@ export const useProjectStore = defineStore('project', {
       // the current file's DIRNAME must follow too, like the tab-move
       // and rename paths.
       const editorStore = useEditorStore()
-      const moved = editorStore.tabs.find((tab) => tab.pathname === src)
-      if (moved) {
-        moved.pathname = dest
-        moved.filename = filename
-        if (editorStore.currentFile && editorStore.currentFile.id === moved.id) {
-          window.DIRNAME = window.path.dirname(dest)
-        }
-      }
+      const moved = editorStore.tabs.filter(tab => tab.pathname === src)
+      if (moved.length) editorStore._retargetFileTabs(moved, dest)
       // Per-pathname stores re-key to the new location (rename's
       // RENAME_IF_NEEDED pattern): table layouts, reading positions and
       // the page-width entry.

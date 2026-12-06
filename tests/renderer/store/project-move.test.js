@@ -94,7 +94,7 @@ import { useProjectStore } from '@/store/project'
 const ROOT = resolve(__dirname, '..', '..', '..')
 const readSource = (relPath) => readFileSync(resolve(ROOT, relPath), 'utf-8')
 
-const editorTwin = { tabs: [], currentFile: null }
+const editorTwin = { tabs: [], currentFile: null, _retargetFileTabs: vi.fn() }
 vi.mock('@/store/editor', () => ({
   useEditorStore: () => editorTwin
 }))
@@ -125,6 +125,7 @@ describe('store/project.js moveItem (C-SIDEBAR-MOVE-FILE)', () => {
     window.electron.process = { platform: 'darwin' }
     editorTwin.tabs = []
     editorTwin.currentFile = null
+    editorTwin._retargetFileTabs.mockClear()
     fileUtils.stat.mockReset()
     // A missing destination rejects (native stat semantics).
     fileUtils.stat.mockRejectedValue(new Error('no such file'))
@@ -155,15 +156,14 @@ describe('store/project.js moveItem (C-SIDEBAR-MOVE-FILE)', () => {
     expect(message).toContain('one.md')
   })
 
-  it('moves and migrates an open tab with DIRNAME for the current file', async () => {
+  it('delegates moved tabs to the editor path and watcher transition', async () => {
     const tab = { id: 7, pathname: '/root/a/one.md', filename: 'one.md' }
     editorTwin.tabs = [tab]
     editorTwin.currentFile = tab
     const ok = await store.moveItem('/root/a/one.md', '/root/b')
     expect(ok).toBe(true)
     expect(fileUtils.move).toHaveBeenCalledWith('/root/a/one.md', '/root/b/one.md')
-    expect(tab.pathname).toBe('/root/b/one.md')
-    expect(window.DIRNAME).toBe('/root/b')
+    expect(editorTwin._retargetFileTabs).toHaveBeenCalledExactlyOnceWith([tab], '/root/b/one.md')
   })
 
   it('re-keys the three per-pathname stores after a successful move', async () => {
@@ -181,6 +181,7 @@ describe('store/project.js moveItem (C-SIDEBAR-MOVE-FILE)', () => {
     const ok = await store.moveItem('/root/a/one.md', '/root/b')
     expect(ok).toBe(false)
     expect(tab.pathname).toBe('/root/a/one.md')
+    expect(editorTwin._retargetFileTabs).not.toHaveBeenCalled()
     expect(moveTableLayoutsEntry).not.toHaveBeenCalled()
     expect(store.clipboard).toEqual({ type: 'cut', src: '/root/a/one.md' })
     expect(notice.notify).toHaveBeenCalled()
