@@ -2,8 +2,9 @@
 set -euo pipefail
 recipe=$1
 evidence=$2
-revision=0f3ccf8e1484f2856904635a4f02f8af8e09a566
-tree=406c1105d6ea0be3d4eb6e26e057cab5cf305c71
+watch_recipe=$3
+revision=26216c17f9a93fbb3f8872e34efa5ff1ccf67f77
+tree=dad9622016b1ea2e0b7a4343a4ae676e32589923
 test "$(git rev-parse HEAD)" = "$revision"
 test "$(git rev-parse 'HEAD^{tree}')" = "$tree"
 test -z "$(git status --porcelain)"
@@ -57,10 +58,23 @@ test -f "$embedded"
 test ! -L "$embedded"
 sha256sum "$embedded" >"$evidence/embedded-binary.sha256"
 sudo dpkg -i "$package"
-sudo unshare --net --fork -- runuser -u "$(id -un)" -- dbus-run-session -- \
-  xvfb-run -a -s '-screen 0 1280x900x24' bash "$recipe/installed-display.sh" "$evidence" "$recipe/native-drive.sh"
-test "$(cut -d' ' -f1 "$evidence/binary.sha256")" = "$(cut -d' ' -f1 "$evidence/embedded-binary.sha256")"
-sha256sum --check "$evidence/package.sha256"
 llvm="$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | awk '/^host:/ {print $2}')/bin"
-"$llvm/llvm-profdata" merge -sparse "$evidence/"*.profraw -o "$evidence/native.profdata"
-"$llvm/llvm-cov" export /usr/bin/mark -instr-profile="$evidence/native.profdata" >"$evidence/native-gui.json"
+run_installed_case() {
+  local case_recipe=$1
+  local case_artifacts=$2
+  local profile
+  local -a profiles
+  mkdir "$case_artifacts"
+  cp "$evidence/source.txt" "$case_artifacts/source.txt"
+  sudo unshare --net --fork -- runuser -u "$(id -un)" -- dbus-run-session -- \
+    xvfb-run -a -s '-screen 0 1280x900x24' bash "$case_recipe/installed-display.sh" "$case_artifacts" "$case_recipe/native-drive.sh"
+  test "$(cut -d' ' -f1 "$case_artifacts/binary.sha256")" = "$(cut -d' ' -f1 "$evidence/embedded-binary.sha256")"
+  mapfile -t profiles < <(find "$case_artifacts" -maxdepth 1 -type f -name '*.profraw' -print)
+  test "${#profiles[@]}" -gt 0
+  profile="$case_artifacts/native.profdata"
+  "$llvm/llvm-profdata" merge -sparse "${profiles[@]}" -o "$profile"
+  "$llvm/llvm-cov" export /usr/bin/mark -instr-profile="$profile" >"$case_artifacts/native-gui.json"
+}
+run_installed_case "$recipe" "$evidence/toolbar"
+run_installed_case "$watch_recipe" "$evidence/watcher"
+sha256sum --check "$evidence/package.sha256"
