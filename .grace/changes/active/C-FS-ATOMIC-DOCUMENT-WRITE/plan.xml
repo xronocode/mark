@@ -38,6 +38,7 @@
           <Criterion>Add controlled failures around staging write, staging sync, replacement and metadata sync. The tests capture existing and new destination bytes and owned staging-file cleanup on each side of the commit boundary.</Criterion>
           <Criterion>Use a same-directory, exclusive temporary file. Reuse current path validation immediately before staging and before replacement, keep the original directory identity throughout the operation, retain supported permissions and reject path changes.</Criterion>
           <Criterion>Sync the staged bytes, atomically replace the authorized target and verify the platform-specific directory durability operation. Keep the post-replacement uncertain-durability result distinct from a pre-commit refusal.</Criterion>
+          <Criterion>Preserve exclusive creation when the native Save As approval recorded an absent destination. Use a platform publication primitive that cannot replace an entry that appeared after approval, including filesystem-equivalent spellings. Preserve explicit replacement for a destination that existed when it was chosen.</Criterion>
         </AcceptanceCriteria>
         <Verification>
           <Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark atomic_document_write</Command>
@@ -49,7 +50,7 @@
         <DependsOn>T-001</DependsOn>
         <AcceptanceCriteria>
           <Criterion>Through normal Save and Save As, verify the writer preserves bytes and ownership on failure and leaves dirty editors and Close/Quit available for retry. Ensure exact-byte encoding and the existing path-fence suites still pass.</Criterion>
-          <Criterion>Confirm another editor's live watcher survives a successful replacement. Exercise an installed single-file grant, an existing document, a new file and a workspace destination on macOS, Windows and Linux. Record filesystem and flush outcomes. Include a bounded full-volume probe or equivalent native failure injection with exact old bytes as the oracle.</Criterion>
+          <Criterion>Confirm another editor's live watcher survives a successful replacement. Exercise an installed single-file grant, an existing document, a new file and a workspace destination on macOS, Windows and Linux. Record filesystem and flush outcomes. Include a bounded full-volume probe or equivalent native failure injection with exact old bytes as the oracle. Repeat the concurrent filename-alias case through staging and confirm the losing publication leaves the winning bytes intact.</Criterion>
         </AcceptanceCriteria>
         <Verification>
           <Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m001_save_close</Command>
