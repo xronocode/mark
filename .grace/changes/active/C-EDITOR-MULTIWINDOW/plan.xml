@@ -105,6 +105,7 @@
       <File>tests/renderer/pages/app-deep.test.js</File>
       <File>tests/renderer/store/session-restore.test.js</File>
       <File>tests/renderer/store/preferences-write-truth.test.js</File>
+      <File>tests/renderer/store/preferences.test.ts</File>
       <File>tests/renderer/store/pinned.test.js</File>
       <File>tests/renderer/store/bootstrap-ipc-coverage.test.js</File>
       <File>tests/renderer/bootstrap-ipc.test.ts</File>

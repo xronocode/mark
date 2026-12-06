@@ -61,6 +61,7 @@
 // END_MODULE_MAP
 //
 // CHANGE_SUMMARY:
+//   - C-EDITOR-MULTIWINDOW: send a numbered preference snapshot to legacy listeners.
 //   - C-EDITOR-MULTIWINDOW T-003: track delivered tickets and notify their owner on expiry.
 //   - 2026-11-15 C-SETTINGS-WINDOW-RESTORE: unminimize and show existing
 //     Settings before focus; preserve identity, section routing and best-effort activation.//   - 2026-11-15 C-BOOKMARK-PERSISTENCE-DURABILITY: folder grants preserve
@@ -1029,7 +1030,7 @@ pub async fn mt_set_user_preference(
     // app.emit is documented as broadcasting; we additionally iterate
     // webview_windows() and emit to each individually for diagnostic
     // visibility (BLOCK_BROADCAST_HIT per window).
-    let snapshot = prefs.public_snapshot();
+    let snapshot = prefs.versioned_public_snapshot();
     // Smart-review 2026-05-11 (F-THEME-DIAG): surface broadcast emit
     // failures so a silent emit fault doesn't masquerade as a renderer
     // listener bug. The per-window loop below also logs each emit, but

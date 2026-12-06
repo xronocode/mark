@@ -22,6 +22,7 @@
 //            retained as migration provenance.
 //
 // CHANGE_SUMMARY:
+//   - C-EDITOR-MULTIWINDOW: drop stale native preference broadcasts before any view refresh.
 //   - C-EDITOR-MULTIWINDOW T-003: discard an unconfirmed tab only through the ticket-aware store action.
 //   - C-EDITOR-MULTIWINDOW: cover bookmark warning recovery in a ready secondary editor.
 //   - 2026-12-05 C-EDITOR-MULTIWINDOW: register native Close before reporting editor readiness.
@@ -192,11 +193,15 @@ const setupIpcListenersImpl = async () => {
     // window changes theme, editor window receives this and updates.
     ...(drainBookmarkWarning ? [listenEditorEvent('mt::bookmark-persistence-warning', drainBookmarkWarning)] : []),
     listen('mt::user-preference', (event) => {
-      if (event?.payload && typeof event.payload === 'object') {
-        prefs.SET_USER_PREFERENCE(event.payload)
-        if (Object.hasOwn(event.payload, 'tabBarVisibility')) {
-          void prefs.REFRESH_TAB_BAR_VISIBILITY?.()
-        }
+      const payload = event?.payload
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return
+      const snapshot = Object.hasOwn(payload, 'preferencesRevision')
+        ? prefs.ACCEPT_NATIVE_PREFERENCE_SNAPSHOT(payload)
+        : payload
+      if (!snapshot) return
+      prefs.SET_USER_PREFERENCE(snapshot)
+      if (Object.hasOwn(snapshot, 'tabBarVisibility')) {
+        void prefs.REFRESH_TAB_BAR_VISIBILITY?.()
       }
     }),
 

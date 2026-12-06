@@ -102,6 +102,23 @@ describe('C-PREFS-WRITE-TRUTH T-003: preference write truth (SET_SINGLE_PREFEREN
     currentProfile = {}
   })
 
+  it('keeps the newest native snapshot when hydration and broadcasts arrive out of order', async () => {
+    const { usePreferencesStore } = await import('@/store/preferences')
+    const store = usePreferencesStore()
+    let resolveHydration
+    invokeMock.mockImplementationOnce(() => new Promise(resolve => { resolveHydration = resolve }))
+    const hydrating = store.ASK_FOR_USER_PREFERENCE()
+    const older = { preferencesRevision: 1, preferences: { fontSize: 14 } }
+    const newer = { preferencesRevision: 2, preferences: { fontSize: 18 } }
+    store.SET_USER_PREFERENCE(store.ACCEPT_NATIVE_PREFERENCE_SNAPSHOT(newer))
+    expect(store.ACCEPT_NATIVE_PREFERENCE_SNAPSHOT(older)).toBeNull()
+    expect(store.ACCEPT_NATIVE_PREFERENCE_SNAPSHOT(newer)).toBeNull()
+    resolveHydration(older)
+    await hydrating
+    expect(store.fontSize).toBe(18)
+    expect(invokeMock).toHaveBeenCalledWith('mt_prefs_get_all', { includeRevision: true })
+  })
+
   it('commits a tab visibility write once, ignores raw echoes and keeps failures invisible', async () => {
     const store = await hydrate()
     expect(store.tabBarVisibility).toBe(true)

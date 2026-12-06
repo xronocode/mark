@@ -202,7 +202,7 @@ describe('store/preferences', () => {
       // light/dark member and a payload's `theme` does not win.
       s.followSystemTheme = false
       await s.ASK_FOR_USER_PREFERENCE()
-      expect(invoke).toHaveBeenCalledWith('mt_prefs_get_all')
+      expect(invoke).toHaveBeenCalledWith('mt_prefs_get_all', { includeRevision: true })
       expect(s.theme).toBe('ink')
       expect(s.tabSize).toBe(8)
     })

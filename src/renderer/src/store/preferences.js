@@ -21,6 +21,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-MULTIWINDOW: apply public preference snapshots in native capture order.
 //   - C-EDITOR-TAB-STRIP-DEFAULT: reconcile a committed visibility write after a racing read.
 //   LAST_CHANGE: v2.3.0 - 2026-11-23 C-PREFS-WRITE-TRUTH: the
 //   SET_SINGLE_PREFERENCE write-truth rollback boundary — the optimistic
@@ -176,6 +177,7 @@ let fontSizePersistTimer = null
 // user has changed since store creation. Module-scoped so Pinia never
 // proxies it; cleared after the one boot hydration.
 const bootDirtyKeys = new Set()
+const nativePreferenceSnapshots = new WeakMap()
 const tabVisibilityRevisions = new WeakMap()
 const tabVisibilityBootstrapped = new WeakSet()
 const tabVisibilityReads = new WeakMap()
@@ -654,6 +656,22 @@ export const usePreferencesStore = defineStore('preferences', {
         buildModeInstallGuards.delete(this)
       }
     },
+    ACCEPT_NATIVE_PREFERENCE_SNAPSHOT(payload, hydrating = false) {
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null
+      const latest = nativePreferenceSnapshots.get(this)
+      if (!Object.hasOwn(payload, 'preferencesRevision')) {
+        return latest ? (hydrating ? latest.preferences : null) : payload
+      }
+      const { preferencesRevision, preferences } = payload
+      if (!Number.isSafeInteger(preferencesRevision) || preferencesRevision < 1 ||
+          !preferences || typeof preferences !== 'object' || Array.isArray(preferences)) return null
+      if (latest && latest.preferencesRevision >= preferencesRevision) {
+        return hydrating ? latest.preferences : null
+      }
+      nativePreferenceSnapshots.set(this, { preferencesRevision, preferences })
+      return preferences
+    },
+
     SET_USER_PREFERENCE(preference) {
       const oldLanguage = this.language
 
@@ -843,7 +861,8 @@ export const usePreferencesStore = defineStore('preferences', {
       // listeners once per renderer (idempotent, module-scope guard).
       this.LISTEN_EXPERIMENTAL_PROGRESSIVE_MOUNT()
       try {
-        const prefs = await invoke('mt_prefs_get_all')
+        const snapshot = await invoke('mt_prefs_get_all', { includeRevision: true })
+        const prefs = this.ACCEPT_NATIVE_PREFERENCE_SNAPSHOT(snapshot, true)
         if (prefs && typeof prefs === 'object') {
           const hydrated = { ...prefs }
           for (const key of bootDirtyKeys) {

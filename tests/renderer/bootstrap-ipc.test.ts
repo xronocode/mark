@@ -44,6 +44,7 @@ vi.mock('./bus', () => ({
 // Plain-object store stubs (Wave-1 pitfall #1).
 const __prefsStub: Record<string, any> = {
   SET_USER_PREFERENCE: vi.fn(),
+  ACCEPT_NATIVE_PREFERENCE_SNAPSHOT: vi.fn(),
   REFRESH_TAB_BAR_VISIBILITY: vi.fn()
 }
 const __projectStub: Record<string, any> = {
@@ -423,6 +424,20 @@ describe('bootstrap-ipc / setupIpcListeners', () => {
       expect(__prefsStub.SET_USER_PREFERENCE.mock.calls).toEqual([
         [{ tabBarVisibility: false }], [{ theme: 'dark' }]
       ])
+      expect(__prefsStub.REFRESH_TAB_BAR_VISIBILITY).toHaveBeenCalledOnce()
+    })
+
+    it('does not apply a rejected native snapshot or trigger a tab refresh for it', async () => {
+      const { setupIpcListeners, handlers } = await freshBootstrap()
+      await setupIpcListeners()
+      const latest = { preferencesRevision: 2, preferences: { theme: 'dark', tabBarVisibility: false } }
+      const older = { preferencesRevision: 1, preferences: { theme: 'light', tabBarVisibility: true } }
+      __prefsStub.ACCEPT_NATIVE_PREFERENCE_SNAPSHOT.mockReturnValueOnce(latest.preferences).mockReturnValueOnce(null)
+      const change = handlers.get('mt::user-preference')!
+      change({ payload: latest })
+      change({ payload: older })
+
+      expect(__prefsStub.SET_USER_PREFERENCE).toHaveBeenCalledExactlyOnceWith(latest.preferences)
       expect(__prefsStub.REFRESH_TAB_BAR_VISIBILITY).toHaveBeenCalledOnce()
     })
 

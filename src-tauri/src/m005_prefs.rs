@@ -30,6 +30,7 @@
 //   STATUS:  Phase-B3 step-1 lite shipped.
 //
 // CHANGE_SUMMARY:
+//   - C-EDITOR-MULTIWINDOW: number public preference reads and notifications in capture order.
 //   - C-EDITOR-MULTIWINDOW T-004: serve a private one-shot recovery notice to the ready primary editor.
 //   - 2026-12-03 C-SIDEBAR-FILES-RECENTS T-020: atomic grouped read/modify/save and path-keyed pin intent with post-commit invalidation.
 //   - 2026-04-29 B3-step-1: lite store + workspace-set + corrupt-fallback.
@@ -108,7 +109,7 @@ use serde_json::{Map, Value};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{atomic::{AtomicU64, Ordering}, Mutex};
 use tauri::{Emitter, Manager, State};
 
 const PREFS_FILENAME: &str = "preferences.json";
@@ -281,6 +282,7 @@ impl PrefsStore {
 /// mutability across commands.
 pub struct PrefsState {
     inner: Mutex<PrefsStore>,
+    next_snapshot_revision: AtomicU64,
 }
 
 impl PrefsState {
@@ -289,6 +291,7 @@ impl PrefsState {
         let store = PrefsStore::load_from(path);
         let state = Self {
             inner: Mutex::new(store),
+            next_snapshot_revision: AtomicU64::new(1),
         };
         // Phase-B3a step-7: stamp the alpha channel marker on first
         // launch (or refresh it if an older alpha bumped the schema).
@@ -348,6 +351,7 @@ impl PrefsState {
     pub fn from_path(path: PathBuf) -> Self {
         Self {
             inner: Mutex::new(PrefsStore::load_from(path)),
+            next_snapshot_revision: AtomicU64::new(1),
         }
     }
 
@@ -627,10 +631,24 @@ impl PrefsState {
         Ok(())
     }
 
+    fn public_preferences(data: &Map<String, Value>) -> Map<String, Value> {
+        data.iter().filter(|(key, _)| !crate::m001_editor_sessions::is_session_preference(key))
+            .map(|(key, value)| (key.clone(), value.clone())).collect()
+    }
+
     pub(crate) fn public_snapshot(&self) -> Map<String, Value> {
-        self.all().into_iter().filter(|(key, _)| {
-            !crate::m001_editor_sessions::is_session_preference(key)
-        }).collect()
+        let guard = self.inner.lock().expect("PrefsState mutex poisoned");
+        Self::public_preferences(guard.all())
+    }
+
+    pub(crate) fn versioned_public_snapshot(&self) -> Value {
+        let guard = self.inner.lock().expect("PrefsState mutex poisoned");
+        // Number snapshots under the same lock that protects the profile.
+        let revision = self.next_snapshot_revision.fetch_add(1, Ordering::Relaxed);
+        serde_json::json!({
+            "preferencesRevision": revision,
+            "preferences": Self::public_preferences(guard.all()),
+        })
     }
 
     pub fn all(&self) -> Map<String, Value> {
@@ -828,13 +846,13 @@ pub async fn mt_prefs_set(
         return Err("MT_PREFS_PIN_INTENT_REQUIRED".into());
     }
     prefs.set(key.clone(), value).map_err(|e| e.to_string())?;
-    let snapshot = prefs.public_snapshot();
+    let snapshot = prefs.versioned_public_snapshot();
     // Broadcast to all webviews so cross-window listeners (registered
     // once at boot in src/renderer/src/bootstrap-ipc.js) update their
     // store state. Smart-review 2026-05-11 caught the swallowed Result
     // (F-THEME-DIAG: makes a silently-failed emit indistinguishable
     // from "broadcast worked but renderer ignored it" during smoke).
-    if let Err(e) = app.emit("mt::user-preference", &Value::Object(snapshot)) {
+    if let Err(e) = app.emit("mt::user-preference", &snapshot) {
         safe_eprintln!("[Prefs][broadcast][BLOCK_EMIT_FAILED key={key} err={e}]");
     }
     safe_eprintln!(
@@ -863,11 +881,11 @@ pub async fn mt_prefs_set_many(
         return Err("MT_PREFS_PIN_INTENT_REQUIRED".into());
     }
     prefs.set_many(entries).map_err(|e| e.to_string())?;
-    let snapshot = prefs.public_snapshot();
+    let snapshot = prefs.versioned_public_snapshot();
     // Same broadcast semantics as mt_prefs_set, once per batch (not once
     // per key): the full snapshot on mt::user-preference to every
     // webview so cross-window listeners stay in sync.
-    if let Err(e) = app.emit("mt::user-preference", &Value::Object(snapshot)) {
+    if let Err(e) = app.emit("mt::user-preference", &snapshot) {
         safe_eprintln!("[Prefs][broadcast][BLOCK_EMIT_FAILED key=set_many err={e}]");
     }
     safe_eprintln!(
@@ -902,7 +920,13 @@ pub async fn mt_prefs_get_many(
 
 /// Snapshot all prefs as an object. Useful for renderer bootstrap.
 #[tauri::command]
-pub async fn mt_prefs_get_all(prefs: State<'_, PrefsState>) -> Result<Value, String> {
+pub async fn mt_prefs_get_all(prefs: State<'_, PrefsState>, include_revision: Option<bool>) -> Result<Value, String> {
+    if include_revision == Some(true) {
+        let snapshot = prefs.versioned_public_snapshot();
+        let count = snapshot["preferences"].as_object().map_or(0, Map::len);
+        safe_eprintln!("[Prefs][get_all][BLOCK_INVOKED keys={count}]");
+        return Ok(snapshot);
+    }
     let all = prefs.public_snapshot();
     safe_eprintln!("[Prefs][get_all][BLOCK_INVOKED keys={}]", all.len());
     Ok(Value::Object(all))
@@ -978,6 +1002,30 @@ pub fn restore_workspace(prefs: &PrefsState, sec: &SecurityCtx) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn public_preference_snapshots_order_reads_and_broadcasts_without_session_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("prefs.json");
+        let prefs = PrefsState::from_path(path.clone());
+        prefs.set("fontSize".into(), serde_json::json!(14)).unwrap();
+        let stale = prefs.versioned_public_snapshot();
+        prefs.set_many(vec![
+            PrefsEntry { key: "fontSize".into(), value: serde_json::json!(18) },
+            PrefsEntry { key: crate::m001_editor_sessions::SESSION_KEY.into(), value: serde_json::json!({}) },
+        ]).unwrap();
+        let latest = prefs.versioned_public_snapshot();
+        let hydration = prefs.versioned_public_snapshot();
+        assert_eq!(stale["preferences"]["fontSize"], 14);
+        assert_eq!(latest["preferences"]["fontSize"], 18);
+        assert_eq!(hydration["preferences"], latest["preferences"]);
+        assert_eq!(stale["preferencesRevision"], 1);
+        assert_eq!(latest["preferencesRevision"], 2);
+        assert_eq!(hydration["preferencesRevision"], 3);
+        assert!(latest["preferences"].get(crate::m001_editor_sessions::SESSION_KEY).is_none());
+        assert!(prefs.public_snapshot().get("preferencesRevision").is_none());
+        assert!(PrefsState::from_path(path).get("preferencesRevision").is_none());
+    }
     use serde_json::json;
     use tempfile::TempDir;
 
