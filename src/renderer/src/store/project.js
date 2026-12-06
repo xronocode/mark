@@ -480,10 +480,10 @@ export const useProjectStore = defineStore('project', {
           console.debug(`[ProjectStore][Watcher][SUBSCRIBED] root=${canonical}`)
         })
         .catch((e) => {
+          console.error(`[ProjectStore][Watcher][SUBSCRIBE_FAILED] root=${canonical}`, e)
           if (watchTokens.get(canonical) !== token) return
           watchTokens.delete(canonical)
           this._notifyProjectWatchUnavailable(root)
-          console.error(`[ProjectStore][Watcher][SUBSCRIBE_FAILED] root=${canonical}`, e)
         })
     },
 
