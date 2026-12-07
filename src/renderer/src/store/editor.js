@@ -13,7 +13,7 @@ import {
 import notice from '../services/notification'
 import { documentOwner, captureDocumentSnapshot, inspectDocumentComposition } from '../util/documentSnapshot'
 import { createDocumentOperations } from '../util/documentOperations'
-import { recomputeDocumentSaved, applyDocumentFormat, captureFormatChoice, captureRestoredFormat, captureSessionFormats, captureDocumentFormat, serializedSavedText } from '../util/documentFormat'
+import { recomputeDocumentSaved, applyDocumentFormat, captureFormatChoice, captureRestoredFormat, captureSessionFormats, captureDocumentFormat, serializedSavedText, captureSavedCheckpoint } from '../util/documentFormat'
 import { ipcDocumentSave } from '../ipc/runtime/documentSave'
 import { useRecentlyClosedStore } from './recentlyClosed'
 import {
@@ -2656,8 +2656,7 @@ export const useEditorStore = defineStore('editor', {
 
             try {
               for (let probe = 0; probe < 3; probe += 1) {
-                const baselineText = tab.savedMarkdown
-                const baselineFormat = tab.savedFormat
+                const savedCheckpointIsCurrent = captureSavedCheckpoint(tab)
                 let diskText
                 try {
                   diskText = await ipcFs.read(pathname)
@@ -2665,7 +2664,7 @@ export const useEditorStore = defineStore('editor', {
                   diskText = null
                 }
                 if (!isCurrentReload()) return
-                if (tab.savedMarkdown !== baselineText || tab.savedFormat !== baselineFormat) continue
+                if (!savedCheckpointIsCurrent(tab)) continue
                 if (diskText === null) break
 
                 if (diskText === serializedSavedText(tab)) {
@@ -2956,6 +2955,7 @@ export const useEditorStore = defineStore('editor', {
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - 2026-12-02 C-RELOAD-SAVED-CHECKPOINT: use the shared saved-checkpoint predicate for watcher probes.
 //   - 2026-12-01 FIX-024 (C-FIX-024-SAVE-ECHO-SUPPRESSION): dirty
 //     add/change events classify disk text against the saved serialization.
 //     Each read verifies the saved checkpoint and event generation before
@@ -2993,7 +2993,7 @@ export const useEditorStore = defineStore('editor', {
 //   - 2026-11-21 C-DOCS-SYNC: C-EXTERNAL-RELOAD-OPERATION link repointed to .grace/changes/archive/ (the change archived); no behavior change.
 //   EXPORT: 2026-11-20 C-EXTERNAL-RELOAD-OPERATION: one util/externalReload owner for reload admission, settle/read and the replacement commit; APPLY_FILE_CHANGE and loadChange stay compatible thin adapters.
 //   CURRENT: 2026-11-12 C-EXPORT-SETTINGS-SECTION: snapshot current appearance/page defaults before export and preserve them across Word Save; print retains native-panel geometry.
-//   LAST_CHANGE: 2026-11-11 C-SEC-STREAM-TABS: route live updates through explicit session/tab store ownership and tombstone closed streams.
+//   LAST_CHANGE: 2026-12-02 C-RELOAD-SAVED-CHECKPOINT: delegate watcher checkpoint stability.
 // END_CHANGE_SUMMARY
 //
 // CHANGE_SUMMARY:
