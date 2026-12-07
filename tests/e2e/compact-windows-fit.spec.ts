@@ -866,3 +866,96 @@ test.describe('editor-tab-strip DRAG-01 scroll edge', () => {
     })
   }
 })
+
+test.describe('editor-tab-strip FIT-02 popup handoff at 600 × 400', () => {
+  for (const method of ['keyboard', 'pointer'] as const) {
+    for (const first of ['info', 'list'] as const) {
+      test(`FIT-02 ${method} takeover from ${first} keeps one accessible popup`, async ({ page }, witness) => {
+        await atSize(page, 600, 400)
+        await installCompactPrefs(page)
+        await page.addInitScript(() => {
+          const w = window as any
+          const fileStat = w.__mockInvoke.mt_fs_stat
+          w.__mockInvoke.mt_fs_stat = (args: { path: string }) =>
+            args.path.endsWith('.before') ? { ...fileStat(args), isFile: false } : fileStat(args)
+        })
+        await bootEditor(page, { tabBarVisibility: true, sideBarVisibility: false })
+        const files = Array.from({ length: 6 }, (_, index) => `/tmp/fit02/long-document-filename-${index}.md`)
+        for (const [index, name] of files.entries()) await openFileTab(page, name, `# Document ${index}\n\nEditorial content.\n`)
+        const triggers = {
+          info: page.getByRole('button', { name: 'Document info' }),
+          list: page.getByRole('button', { name: 'Open documents' })
+        }
+        const dialogs = {
+          info: page.getByRole('dialog', { name: 'Document info' }),
+          list: page.getByRole('dialog', { name: 'Open documents' })
+        }
+        const activate = async (name: keyof typeof triggers) => {
+          const button = triggers[name]
+          if (method === 'keyboard') await button.press('Enter', { timeout: 7000 })
+          else await button.click({ timeout: 7000 })
+        }
+        const focused = {
+          info: () => dialogs.info.getByRole('button', { name: 'Add to Pinned' }),
+          list: () => dialogs.list.locator('.document-open').first()
+        }
+        const lastAction = {
+          info: () => dialogs.info.getByRole('button', { name: 'Copy path' }),
+          list: () => dialogs.list.getByRole('button', { name: 'Close All', exact: true })
+        }
+        const other = (name: keyof typeof triggers) => name === 'info' ? 'list' : 'info'
+        const verify = async (name: keyof typeof triggers) => {
+          await expect(dialogs[name]).toBeVisible()
+          await expect(dialogs[other(name)]).toBeHidden()
+          await expect(focused[name]()).toBeFocused()
+          await expect(lastAction[name]()).toBeInViewport()
+        }
+        const reachLast = async (name: keyof typeof triggers) => {
+          for (let step = 0; step < files.length * 2 + 3; step++) {
+            if (await lastAction[name]().evaluate(element => element === document.activeElement)) break
+            const key = witness.project.use.browserName === 'webkit' && name === 'info' ? 'Alt+Tab' : 'Tab'
+            await page.keyboard.press(key)
+          }
+          await expect(lastAction[name]()).toBeFocused()
+        }
+        const second = other(first)
+        await activate(first)
+        await verify(first)
+        await reachLast(first)
+        await activate(second)
+        await verify(second)
+        await reachLast(second)
+        await page.keyboard.press('Escape')
+        await expect(dialogs[second]).toBeHidden()
+        await expect(triggers[second]).toBeFocused()
+
+        await activate(second)
+        await verify(second)
+        await activate(second)
+        await expect(dialogs[second]).toBeHidden()
+        await expect(triggers[second]).toBeFocused()
+
+        await activate(first)
+        await verify(first)
+        // Click the active document's text surface below the popups, not
+        // an unrelated title action. The native destination keeps focus.
+        const editor = page.locator('.editor-component')
+        const outside = await editor.evaluate(element => {
+          const rect = element.getBoundingClientRect()
+          for (const y of [rect.top + 24, rect.top + 52]) {
+            for (const x of [rect.left + 28, rect.left + 90, rect.left + 150]) {
+              if (element.contains(document.elementFromPoint(x, y))) return { x, y }
+            }
+          }
+          return null
+        })
+        expect(outside).not.toBeNull()
+        await page.mouse.click(outside!.x, outside!.y)
+        await expect(dialogs[first]).toBeHidden()
+        await expect(editor).toBeFocused()
+        await witness.attach('fit02-popup-focus', { body: JSON.stringify({ method, first, second, lastActionReached: true,
+          escapeRestored: true, repeatedTriggerRestored: true, outsideEditorFocused: true }), contentType: 'application/json' })
+      })
+    }
+  }
+})

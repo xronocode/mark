@@ -2667,6 +2667,7 @@
           <SummaryDelta>C-SEC-SAVE-HANDLE: check_path semantics unchanged (stdlib-only); the shared writer now calls it a second time immediately before the open and denies when the canonical answer changed in the race window.</SummaryDelta>
 </M-010>
     <M-011>
+      <SummaryDelta>C-EDITOR-TAB-STRIP-DEFAULT T-030: the document information disclosure restores its trigger on Escape and consumes the matching key release before the document-wide Find handler can take focus. Modal Escape and native outside-pointer focus remain with their owners.</SummaryDelta>
       <SummaryDelta>C-FS-SAVE-DURABILITY-NOTICE: the document coordinator treats the native uncertainty code as a failed acknowledgement and shows a distinct localized notice with the existing retry action. Affected tabs retain their dirty state and their previous save checkpoints.</SummaryDelta>
       <SummaryDelta>C-SIDEBAR-FILES-RECENTS T-030: an unsuccessful Recent event registration retries only while the pane is visible in the active editor. Reconnecting reconciles missed history once through the existing coalesced reader.</SummaryDelta>
       <SummaryDelta>C-SIDEBAR-FILES-RECENTS: pressing the sidebar divider suppresses the browser default so a file row exposed under the moving divider cannot take over the resize gesture.</SummaryDelta>

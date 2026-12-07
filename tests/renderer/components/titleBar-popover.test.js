@@ -537,6 +537,36 @@ describe('titleBar trim + document info popover (C-40 T-002)', () => {
       expect(wrapper.find('.doc-info-popover').exists()).toBe(false)
     })
 
+    it('consumes only the disclosure Escape release and clears it on blur or unmount', async () => {
+      for (const interruption of [null, 'blur', 'unmount']) {
+        const wrapper = mountBar()
+        document.body.append(wrapper.element)
+        const releases = vi.fn()
+        document.addEventListener('keyup', releases)
+        try {
+          await openPopover(wrapper)
+          const action = wrapper.get('.doc-info-popover button').element
+          action.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+          await flushPromises()
+          const release = (key) => document.activeElement.dispatchEvent(
+            new KeyboardEvent('keyup', { key, bubbles: true })
+          )
+
+          release('Tab')
+          expect(releases).toHaveBeenCalledTimes(1)
+          if (interruption === 'blur') window.dispatchEvent(new Event('blur'))
+          if (interruption === 'unmount') wrapper.unmount()
+          release('Escape')
+          expect(releases).toHaveBeenCalledTimes(interruption ? 2 : 1)
+          release('Escape')
+          expect(releases).toHaveBeenCalledTimes(interruption ? 3 : 2)
+        } finally {
+          document.removeEventListener('keyup', releases)
+          if (interruption !== 'unmount') wrapper.unmount()
+        }
+      }
+    })
+
     it('lets the active modal consume Escape before closing the underlying disclosure', async () => {
       const wrapper = mountBar()
       const modal = document.createElement('div')

@@ -303,9 +303,11 @@
 //   handleRevealClick - Popover reveal → window.electron.shell.showItemInFolder.
 //   handleCopyPathClick - Popover Copy path → native clipboard plugin write (WKWebView-safe).
 //   onDocMouseDown/onDocKeydown - Outside-click (window capture phase, ahead of Tauri drag.js) and Escape closers for the popover.
+//   clearDocumentInfoEscapeRelease/onDocumentInfoEscapeRelease - Consume the Escape release that belongs to this disclosure, preserving restored focus.
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-TAB-STRIP-DEFAULT T-030: preserve document-info trigger focus across Escape release without intercepting a modal's Escape.
 //   - C-EDITOR-TAB-STRIP-DEFAULT T-030: ignore clipboard completions from an earlier document disclosure.
 //   - 2026-11-12 C-EXPORT-SETTINGS-SECTION-RECOVERY: PDF/HTML quick export captures remembered settings and opens Save directly.
 //   - 2026-11-09 v2.5.2: the bar's z-index rises 2 → 6 — muya's table
@@ -745,9 +747,23 @@ const onDocMouseDown = (event) => {
   closePopover()
 }
 
+const clearDocumentInfoEscapeRelease = () => {
+  window.removeEventListener('keyup', onDocumentInfoEscapeRelease, true)
+  window.removeEventListener('blur', clearDocumentInfoEscapeRelease)
+}
+
+const onDocumentInfoEscapeRelease = (event) => {
+  if (event.key !== 'Escape') return
+  // Find handles Escape on keyup and otherwise takes focus back into the editor.
+  event.stopPropagation()
+  clearDocumentInfoEscapeRelease()
+}
+
 const onDocKeydown = (event) => {
   if (!popoverOpen.value) return
   if (event.key === 'Escape' && !event.target?.closest?.('[aria-modal="true"]')) {
+    window.addEventListener('keyup', onDocumentInfoEscapeRelease, true)
+    window.addEventListener('blur', clearDocumentInfoEscapeRelease, { once: true })
     event.preventDefault()
     event.stopPropagation()
     closePopover(true)
@@ -959,6 +975,7 @@ onBeforeUnmount(() => {
   closePopover()
   window.removeEventListener('mousedown', onDocMouseDown, true)
   document.removeEventListener('keydown', onDocKeydown)
+  clearDocumentInfoEscapeRelease()
   if (typeof resizeUnlisten === 'function') {
     resizeUnlisten()
     resizeUnlisten = null

@@ -391,7 +391,13 @@ describe('editor.vue — coverage', () => {
     const Editor = loadEditorComponent
       ? await loadEditorComponent()
       : (await import('@/components/editorWithTabs/editor.vue')).default
-    const { ElDialog, ElForm, ElFormItem, ElInputNumber, ElButton } = createRequire(import.meta.url)('element-plus')
+    // Load only the real components used by the fixture. The package root
+    // also loads unrelated controls and can exhaust this test's deadline on CI.
+    const require = createRequire(import.meta.url)
+    const { ElDialog } = require('element-plus/lib/components/dialog/index.js')
+    const { ElForm, ElFormItem } = require('element-plus/lib/components/form/index.js')
+    const { ElInputNumber } = require('element-plus/lib/components/input-number/index.js')
+    const { ElButton } = require('element-plus/lib/components/button/index.js')
     return mount(Editor, {
       attachTo,
       props: {
