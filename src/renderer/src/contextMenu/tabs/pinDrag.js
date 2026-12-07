@@ -15,6 +15,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - 2026-12-08 C-EDITOR-TAB-STRIP-DEFAULT: cancel only on window blur while a dragged tab moves.
 //   LAST_CHANGE: v1.0.0 - 2026-12-03 C-SIDEBAR-FILES-RECENTS: route local tab gestures to the shared pin intent.
 // END_CHANGE_SUMMARY
 
@@ -124,7 +125,9 @@ export const createEditorPinDrag = (isSidebarVisible) => {
       window.addEventListener('touchend', release, options)
       window.addEventListener('touchcancel', cancel, options)
     }
-    window.addEventListener('blur', cancel, options)
+    // Chromium blurs a focused tab when Dragula moves it in the strip.
+    // Do not capture descendant blur events while watching window deactivation.
+    window.addEventListener('blur', cancel, { signal: listeners.signal })
     window.addEventListener('keydown', onKey, options)
   }
 

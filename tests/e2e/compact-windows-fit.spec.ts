@@ -747,3 +747,122 @@ test.describe('Open documents at the editor minimum', () => {
     await expect(popup.getByRole('heading')).toBeFocused()
   })
 })
+
+test.describe('editor-tab-strip DRAG-01 scroll edge', () => {
+  for (const kind of ['pinned', 'ordinary', 'cross-group'] as const) {
+    test(`DRAG-01 real drag at the scroll edge keeps group isolation: ${kind}`, async ({ page }, info) => {
+      await atSize(page, 600, 400)
+      await installCompactPrefs(page)
+      await bootEditor(page, { tabBarVisibility: true, sideBarVisibility: false })
+      const files = Array.from({ length: 9 }, (_, index) => `/tmp/drag-edge/file-${index}.md`)
+      for (const [index, path] of files.entries()) await openFileTab(page, path, `# File ${index}\n`)
+      const source = files[0]
+      const destination = kind === 'cross-group' ? files[8] : files[7]
+      const pins = kind === 'pinned' ? files.slice(0, 8).reverse()
+        : kind === 'ordinary' ? [files[8]] : files.slice(0, 2).reverse()
+      await page.addStyleTag({ content: '.editor-tabs .tabs-container > li { width: 132px; box-sizing: border-box }' })
+      await page.evaluate((pins) => {
+        const w = window as any
+        w.__prefsState.pinnedFiles = pins
+        w.__invokeLog = []
+        w.__reorderOperations = []
+        const pinia = (document.querySelector('#app') as any).__vue_app__.config.globalProperties.$pinia
+        const editor = pinia._s.get('editor')
+        const reorder = editor.EXCHANGE_TABS_BY_ID
+        editor.EXCHANGE_TABS_BY_ID = (parameters: unknown) => {
+          w.__reorderOperations.push(parameters)
+          return reorder(parameters)
+        }
+        w.__emitFakeEvent('mt::pins::changed', null)
+      }, pins)
+      const track = page.locator('.scrollable-tabs')
+      const strip = track.locator('.tabs-container')
+      const tab = (path: string) => strip.locator(`li[title="${path}"]:not(.gu-mirror)`)
+      const projection = () => strip.locator('li:not(.gu-mirror)').evaluateAll(rows => rows.map(row => row.getAttribute('title')))
+      const expectedBefore = kind === 'ordinary' ? [files[8], ...files.slice(0, 8)] : files
+      await expect.poll(projection).toEqual(expectedBefore)
+      await tab(source).focus()
+      await page.keyboard.press('Enter')
+      await expect(tab(source)).toHaveClass(/active/)
+      await expect(tab(source)).toBeFocused()
+      await track.evaluate(el => { el.scrollLeft = 0 })
+      // Activation can enqueue writes for earlier file positions. Establish a
+      // quiet interval before measuring the gesture.
+      let stable = 0
+      let lastCount = -1
+      await expect.poll(async () => {
+        const count = await page.evaluate(() => (window as any).__invokeLog.length)
+        stable = count === lastCount ? stable + 1 : 0
+        lastCount = count
+        return stable
+      }, { intervals: [400, 400, 500, 500], timeout: 10000 }).toBeGreaterThanOrEqual(3)
+      const viewport = await track.boundingBox()
+      const from = await tab(source).boundingBox()
+      const offscreen = await tab(destination).boundingBox()
+      if (!viewport || !from || !offscreen) throw new Error('Expected real drag geometry')
+      expect(offscreen.x).toBeGreaterThan(viewport.x + viewport.width)
+      const start = { x: Math.max(from.x, viewport.x) + 42, y: from.y + from.height / 2 }
+      expect(start.x).toBeLessThan(viewport.x + viewport.width)
+      await expect.poll(() => page.evaluate(({ x, y }) => {
+        const hit = document.elementFromPoint(x, y)
+        return hit?.closest('li')?.getAttribute('title')
+      }, start)).toBe(source)
+      const snapshot = () => page.evaluate(() => {
+        const w = window as any
+        const editor = (document.querySelector('#app') as any).__vue_app__.config.globalProperties.$pinia.state.value.editor
+        return { tabs: editor.tabs.map(({ id, pathname }: any) => ({ id, pathname })), active: editor.currentFile.id,
+          text: editor.currentFile.markdown, pins: [...w.__prefsState.pinnedFiles], reorder: [...w.__reorderOperations],
+          io: w.__invokeLog.filter((command: string) => command === 'mt_prefs_mutate_pin' ||
+            /^mt_recent_(add|remove|clear|insert)/.test(command) || /^mt_prefs_set/.test(command)) }
+      })
+      const before = await snapshot()
+      const { y } = start
+      let scroll = 0
+      let hovered
+      await page.mouse.move(start.x, y)
+      await page.mouse.down()
+      try {
+        await page.mouse.move(start.x + 30, y, { steps: 6 })
+        await expect(strip.locator('.gu-mirror')).toHaveCount(1)
+        await page.mouse.move(viewport.x + viewport.width - 3, y, { steps: 12 })
+        await expect.poll(() => track.evaluate(el => el.scrollLeft), { timeout: 10000 }).toBeGreaterThan(0)
+        await expect.poll(() => track.evaluate(el => Math.abs(el.scrollWidth - el.clientWidth - el.scrollLeft)),
+          { timeout: 12000 }).toBeLessThanOrEqual(1)
+        const revealed = await tab(destination).boundingBox()
+        if (!revealed) throw new Error('The autoscroller did not reveal the destination')
+        const release = { x: revealed.x + revealed.width * 0.64, y }
+        expect(release.x).toBeLessThan(viewport.x + viewport.width - 20)
+        const hit = () => page.evaluate(({ x, y }) => document.elementsFromPoint(x, y)
+          .map(el => el.closest('li:not(.gu-mirror)')?.getAttribute('title')).find(Boolean), release)
+        await page.mouse.move(release.x, y, { steps: 8 })
+        // Dragula can move the source over the pointer as its placeholder.
+        await expect.poll(async () => [destination, source].includes(await hit() ?? '')).toBe(true)
+        scroll = await track.evaluate(el => el.scrollLeft)
+        hovered = await snapshot()
+        await info.attach('drag01-before-release', { body: JSON.stringify({ kind, release, scroll,
+          hit: await hit(), temporaryProjection: await projection(), before, hovered }), contentType: 'application/json' })
+        expect(hovered).toEqual(before)
+      } finally {
+        await page.mouse.up()
+      }
+      await expect(strip.locator('.gu-mirror')).toHaveCount(0)
+      const updated = [...files.slice(1, 8), source, files[8]]
+      const expectedAfter = kind === 'cross-group' ? expectedBefore
+        : kind === 'ordinary' ? [files[8], ...updated.slice(0, 8)] : updated
+      await info.attach('drag01-after-release', { body: JSON.stringify({ kind, projection: await projection(),
+        state: await snapshot(), expectedAfter }), contentType: 'application/json' })
+      await expect.poll(projection).toEqual(expectedAfter)
+      await expect(tab(source)).toBeFocused()
+      const after = await snapshot()
+      expect(after.active).toBe(before.active)
+      expect(after.text).toBe(before.text)
+      expect(after.pins).toEqual(pins)
+      expect(after.tabs.map((entry: any) => entry.pathname)).toEqual(kind === 'cross-group' ? files : updated)
+      expect(after.io.filter((command: string) => !/^mt_prefs_set/.test(command)))
+        .toEqual(before.io.filter((command: string) => !/^mt_prefs_set/.test(command)))
+      expect(after.reorder).toHaveLength(kind === 'cross-group' ? 0 : 1)
+      await info.attach('drag01-edge', { body: JSON.stringify({ kind, scroll, viewport, offscreen, before, hovered, after }),
+        contentType: 'application/json' })
+    })
+  }
+})

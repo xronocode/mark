@@ -375,6 +375,26 @@ describe('tab drag reorder', () => {
     }
   })
 
+  it('keeps a tab drag through descendant blur and cancels when the window loses focus', async () => {
+    const { wrapper } = await seedAndMount({ currentFileIndex: 1, attachTo: document.body })
+    const tab = wrapper.get('[data-id="tab-2"]').element
+    const drake = dragula.mock.results.at(-1).value
+    try {
+      tab.focus()
+      drake.emit('drag', tab)
+      tab.blur()
+      expect(document.activeElement).toBe(document.body)
+      expect(drake.cancel).not.toHaveBeenCalled()
+
+      window.dispatchEvent(new Event('blur'))
+      expect(drake.cancel).toHaveBeenCalledExactlyOnceWith(true)
+      window.dispatchEvent(new Event('blur'))
+      expect(drake.cancel).toHaveBeenCalledTimes(1)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('returns focus to the editor when the focused dragged tab disappears', async () => {
     const { wrapper, editorStore } = await seedAndMount({ currentFileIndex: 1, attachTo: document.body })
     try {
