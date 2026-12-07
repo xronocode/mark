@@ -73,7 +73,7 @@
         "id": "OPS-RELOAD-CHECKPOINT",
         "summary": "Reuse one saved document checkpoint check across external reload paths.",
         "commits": [
-          "5d413286e0990bb1c6cade678eff3368f00e7626"
+          "19b909e95044e60baa57105be908ba4142000e7f"
         ],
         "testingProtocol": {
           "automatic": [
@@ -126,7 +126,7 @@
         "id": "OPS-DEPENDABOT-386",
         "summary": "Update clap, ignore, url, and their lockfile dependencies.",
         "commits": [
-          "8e480c01c578de0a10c282c01686d38c4ad28c8a"
+          "1c7f6c4bb38c9db70e1dc10d2213ee2630f09f90"
         ],
         "pullRequest": "https://github.com/xronocode/mark/pull/386",
         "testingProtocol": {
@@ -145,6 +145,33 @@
               "section": "manual",
               "scenario": "Exercise the packaged candidate with the combined dependency set.",
               "reason": "Installed smoke will use the final candidate."
+            }
+          ]
+        }
+      },
+      {
+        "id": "OPS-DEPENDABOT-385",
+        "summary": "Update the stats gateway Wrangler tool from 4.166.0 to 4.169.0.",
+        "commits": [
+          "1194154dc0e6ce178371a2864fcfaf68811b7a8e"
+        ],
+        "pullRequest": "https://github.com/xronocode/mark/pull/385",
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "GitHub Actions required checks and local stats-gateway Vitest suites",
+              "result": "All four required checks passed on the updated head. Both locked installs passed and 70 local gateway tests passed.",
+              "date": "2026-12-06",
+              "build": "c7374ca2a39b8af229c9671bb326af2273dffdd5",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/47707490684/job/146278002470"
+            }
+          ],
+          "manual": [],
+          "intentionallyUnverified": [
+            {
+              "section": "manual",
+              "scenario": "Deploy the stats gateway to its production environment.",
+              "reason": "This updates the locked tooling. Gateway deployment follows its own owner-authorized workflow."
             }
           ]
         }
@@ -171,7 +198,7 @@
         ]
       },
       {
-        "sha": "5d413286e0990bb1c6cade678eff3368f00e7626",
+        "sha": "19b909e95044e60baa57105be908ba4142000e7f",
         "classification": "operational",
         "itemIds": [
           "OPS-RELOAD-CHECKPOINT"
@@ -185,10 +212,17 @@
         ]
       },
       {
-        "sha": "8e480c01c578de0a10c282c01686d38c4ad28c8a",
+        "sha": "1c7f6c4bb38c9db70e1dc10d2213ee2630f09f90",
         "classification": "operational",
         "itemIds": [
           "OPS-DEPENDABOT-386"
+        ]
+      },
+      {
+        "sha": "1194154dc0e6ce178371a2864fcfaf68811b7a8e",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-DEPENDABOT-385"
         ]
       }
     ]
