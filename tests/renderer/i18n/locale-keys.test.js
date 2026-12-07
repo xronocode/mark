@@ -29,6 +29,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-FS-SAVE-DURABILITY-NOTICE: distinguish uncertain durability from generic save failure in every shipped locale.
 //   - 2026-11-23 v1.6.0 C-PREFS-WRITE-TRUTH: the write-failure notice
 //     pin — preferences.writeFailure.title and
 //     preferences.writeFailure.body present and non-empty in all ten
@@ -262,4 +263,13 @@ describe('preferences.writeFailure notice keys (C-PREFS-WRITE-TRUTH)', () => {
         .not.toBe(readKey(table, 'rollback.prefsSkippedBody'))
     }
   })
+})
+
+it.each(LOCALES)('explains uncertain save durability separately from generic failure in %s', (locale) => {
+  const table = readTable(locale)
+  const notice = readKey(table, 'documentOperations.durability-uncertain')
+  expect(notice).toBeTypeOf('string')
+  expect(notice.trim()).not.toBe('')
+  expect(notice).toContain('{names}')
+  expect(notice).not.toBe(readKey(table, 'documentOperations.failed'))
 })

@@ -601,7 +601,7 @@ export const useEditorStore = defineStore('editor', {
       const owners = request?.owners || outcome.affectedOwners
       const names = owners.map(owner => this.tabs.find(t => t.id===owner.id && t.documentToken===owner.documentToken))
         .filter(Boolean).map(tab => tab.pathname || tab.filename).join(', ')
-      const reason = ['composing','busy','collision','changed','new-dirty','stale','unavailable'].includes(outcome.reason) ? outcome.reason : 'failed'
+      const reason = ['composing','busy','collision','changed','new-dirty','stale','unavailable','durability-uncertain'].includes(outcome.reason) ? outcome.reason : 'failed'
       const t = (key, values) => i18n.global.t(`documentOperations.${key}`, values)
       const retry = async () => {
         if (!owners.every(owner => this.tabs.some(tab => tab.id===owner.id && tab.documentToken===owner.documentToken))) {
@@ -3116,6 +3116,7 @@ export const useEditorStore = defineStore('editor', {
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-FS-SAVE-DURABILITY-NOTICE: explain an uncertain write through the localized save notice.
 //   - C-EDITOR-MULTIWINDOW T-003: preserve edits as a draft if an open ticket expires.
 //   - C-EDITOR-MULTIWINDOW T-003: retarget open-file watchers after a successful path change.
 //   - C-SIDEBAR-FILES-RECENTS: keep pin availability missing after an unverified modify event.

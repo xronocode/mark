@@ -6,6 +6,7 @@
       <LegacySources>docs/knowledge-graph.xml; docs/development-plan.xml</LegacySources>
     </ProjectMetadata>
     <M-001>
+      <SummaryDelta>C-FS-ATOMIC-DOCUMENT-WRITE: the snapshot command propagates uncertainty of directory durability as a failed acknowledgement after complete publication, leaving the editor save checkpoint and adoption transaction pending a successful save.</SummaryDelta>
       <SummaryDelta>C-EDITOR-MULTIWINDOW T-005: Close waits once for the exact starting renderer and then enters the normal approval channel or shows a native startup notice. Quit names the starting editor in its native admission outcome and shows the same notice without discarding any editor state.</SummaryDelta>
       <SummaryDelta>C-EDITOR-MULTIWINDOW T-003: an expired unconfirmed open releases only its own native ticket. A new open or Save As can reuse the path. The renderer preserves any already-edited content as an unsaved draft.</SummaryDelta>
       <SummaryDelta>C-EDITOR-MULTIWINDOW T-004: ordinary session saves and Quit retain documents backed by the native caller’s path grants or adopted ownership. Workspace roots require a native tree grant before they can be used for restoration.</SummaryDelta>
@@ -651,9 +652,10 @@
           <SummaryDelta>C-DEV-ENV-ISOLATION: debug builds bind the dev namespace default and the MARK_PROFILE_IDENTIFIER escape through mt_paths::resolve_boot_identifier at the unchanged C-STABILIZE-PROFILE-ISOLATION boot binding point; release binding stays byte-identical.</SummaryDelta>
 </M-001>
     <M-002>
+      <SummaryDelta>C-FS-ATOMIC-DOCUMENT-WRITE: stage in the held destination directory, preserve supported access metadata and sync the complete stage before a single namespace publication. The absent-destination path uses no-replace publication. Sync affected directory metadata before acknowledging success.</SummaryDelta>
       <SummaryDelta>C-EDITOR-MULTIWINDOW T-003: a newly chosen Save As destination carries an exclusive-create requirement through the validated filesystem open. A file published at the same filesystem name while two writes are pending keeps its bytes.</SummaryDelta>
       <SummaryDelta>C-EDITOR-MULTIWINDOW T-003: direct text and binary writes, directory creation, unlink and copy destinations reserve their authorized canonical paths in the editor registry through the filesystem syscall. Other editors cannot mutate an owned document through a shared workspace grant. Move reserves both paths and transfers the claim after success. The compatibility Trash command checks ownership before reporting unavailability.</SummaryDelta>
-      <SummaryDelta>C-METADATA-SAVE-SAFETY T-001: fs_write_bytes_inner shares validated write_all/sync_all mechanics with the text/binary facades. Codec validation belongs before this mutating boundary; in-place I/O remains non-atomic.</SummaryDelta>
+      <SummaryDelta>C-METADATA-SAVE-SAFETY T-001: fs_write_bytes_inner shares validated write_all/sync_all mechanics with the text/binary facades. Codec validation belongs before the M-002 write boundary.</SummaryDelta>
       <Name>mt-fs-commands</Name>
       <DisplayName>mt-fs-commands</DisplayName>
       <Type>INTEGRATION</Type>
@@ -2268,6 +2270,7 @@
       <SummaryDelta>C-SIDEBAR-FILES-RECENTS T-040 and T-050: View Open documents dispatches only to the focused editor webview and has a scoped native label update. Document and file context menus preserve public IDs and may carry finite glyph state.</SummaryDelta>
     </M-009>
     <M-010>
+      <SummaryDelta>C-FS-ATOMIC-DOCUMENT-WRITE: M-002 repeats the caller’s path validation before staging and again before publication, and checks the resolved path against the held directory identity.</SummaryDelta>
       <Name>mt-security</Name>
       <DisplayName>mt-security</DisplayName>
       <Type>UTILITY</Type>
@@ -2663,6 +2666,7 @@
           <SummaryDelta>C-SEC-SAVE-HANDLE: check_path semantics unchanged (stdlib-only); the shared writer now calls it a second time immediately before the open and denies when the canonical answer changed in the race window.</SummaryDelta>
 </M-010>
     <M-011>
+      <SummaryDelta>C-FS-SAVE-DURABILITY-NOTICE: the document coordinator treats the native uncertainty code as a failed acknowledgement and shows a distinct localized notice with the existing retry action. Affected tabs retain their dirty state and their previous save checkpoints.</SummaryDelta>
       <SummaryDelta>C-SIDEBAR-FILES-RECENTS T-030: an unsuccessful Recent event registration retries only while the pane is visible in the active editor. Reconnecting reconciles missed history once through the existing coalesced reader.</SummaryDelta>
       <SummaryDelta>C-SIDEBAR-FILES-RECENTS: pressing the sidebar divider suppresses the browser default so a file row exposed under the moving divider cannot take over the resize gesture.</SummaryDelta>
       <SummaryDelta>C-EDITOR-MULTIWINDOW T-003: the save coordinator acknowledges an addressed native document ticket before changing a tab to the saved destination. It declines the pending claim when the write response arrives for a stale tab.</SummaryDelta>

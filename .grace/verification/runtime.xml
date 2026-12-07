@@ -494,6 +494,7 @@
     <V-M-002>
       <Priority>critical</Priority>
       <Commands>
+        <Command>cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark atomic_document_write</Command>
         <Command>cargo test --manifest-path src-tauri/Cargo.toml --bin mark m013b::fs::tests</Command>
         <Command>
           cd src-tauri &amp;&amp; cargo test --manifest-path
@@ -502,9 +503,11 @@
       <Command>cargo test --manifest-path src-tauri/Cargo.toml --bin mark m013b</Command>
       </Commands>
       <Scenarios>
+        <Scenario>C-FS-ATOMIC-DOCUMENT-WRITE: stage creation, partial writes, stage sync and publication failures preserve exact existing bytes or leave a new destination absent. Directory sync failure retains complete new bytes and returns the uncertainty error. Each case checks that the owned stage is gone.</Scenario>
+        <Scenario>C-FS-ATOMIC-DOCUMENT-WRITE: an exclusive writer loses to an exact or filesystem-equivalent destination published during staging. Both writes succeed for distinct case and Unicode spellings on volumes that distinguish them.</Scenario>
         <Scenario>C-EDITOR-MULTIWINDOW T-003: retain the absence of a Save As destination at native picker approval. File creation fails if the destination appears before writing. Test exact, case and Unicode-equivalent names after both paths have passed validation, and verify that distinct names remain writable and explicit replacement still works.</Scenario>
         <Scenario>C-EDITOR-MULTIWINDOW T-003: a shared grant does not authorize mutation of a document adopted by another editor. The native reservation refuses the competing write and preserves the original bytes. The owning editor can write the same path. Move rejects an alias to a foreign source and occupied destinations, retains the old claim after an I/O failure, and transfers the claim to the successful destination. The Trash check distinguishes a foreign file or parent from an authorized call on a build without native Trash.</Scenario>
-        <scenario-metadata-t001-vm002>T-001: common byte writer retains sandbox/symlink/size and text/binary facade behavior. In-place writer is not atomic; encoding rejection occurs before this function is called.</scenario-metadata-t001-vm002>
+        <scenario-metadata-t001-vm002>T-001: common byte writer retains sandbox/symlink/size and text/binary facade behavior. Encoding rejection occurs before this function is called.</scenario-metadata-t001-vm002>
         <Scenario>scenario-1: read/write UTF-8 roundtrip preserves bytes.</Scenario>
         <Scenario>scenario-2: 10 MB file reads within memory budget (no OOM).</Scenario>
         <Scenario>scenario-3: Symlinks resolved but honor sandbox rules from M-010.</Scenario>
@@ -3605,6 +3608,7 @@
         <Command>npx --no-install playwright test --project=chromium tests/e2e/unsaved-dialog-theme.spec.ts</Command>
       </Commands>
       <Scenarios>
+        <Scenario>C-FS-SAVE-DURABILITY-NOTICE: Save As, Close and Quit keep the prior path and save checkpoint after an uncertain write. Close and Quit commit only on a fresh successful acknowledgement. The store selects a dedicated notice and each shipped locale carries distinct text.</Scenario>
         <Scenario>C-EDITOR-MULTIWINDOW: editor-store.pending-opens.test.js opens a native-owned tab in a ready editor with selection deferred, selects it, and verifies that its first rich edit changes the stored Markdown and marks the tab dirty.</Scenario>
         <Scenario>C-EDITOR-MULTIWINDOW: editor-multiwindow.spec.ts sends a matching native Quit cancellation while confirmation is open. The prompt closes and preserves the draft. An unrelated cancellation leaves the prompt open. A later Quit can present a fresh confirmation.</Scenario>
         <Scenario>C-EDITOR-MULTIWINDOW: app-deep.test.js verifies the editor applies the authoritative tab visibility and performs one pin hydration when the native pin listener fails. A listener failure after unmount cannot refresh a retired editor.</Scenario>

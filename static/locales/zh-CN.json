@@ -1937,6 +1937,7 @@
     "stale": "文档已更改或重新打开。请重新开始操作：{names}",
     "unavailable": "编辑器正在切换文档。完成后请重试：{names}",
     "failed": "保存或关闭失败。文档保持打开：{names}",
+    "durability-uncertain": "Mark 已写入新内容，但无法确认内容已持久保存到磁盘。文档仍处于打开状态。\n{names}",
     "retryClose": "重新保存并关闭",
     "retrySave": "重新保存"
   },

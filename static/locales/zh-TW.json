@@ -1945,6 +1945,7 @@
     "stale": "文件已變更或重新開啟。請重新開始操作：{names}",
     "unavailable": "編輯器正在切換文件。完成後請重試：{names}",
     "failed": "儲存或關閉失敗。文件保持開啟：{names}",
+    "durability-uncertain": "Mark 已寫入新內容，但無法確認內容已持久儲存至磁碟。文件仍維持開啟。\n{names}",
     "retryClose": "重新儲存並關閉",
     "retrySave": "重新儲存"
   },

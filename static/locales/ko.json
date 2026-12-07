@@ -1937,6 +1937,7 @@
     "stale": "문서가 변경되었거나 다시 열렸습니다. 새 작업을 시작하세요: {names}",
     "unavailable": "문서를 전환 중입니다. 완료 후 다시 시도하세요: {names}",
     "failed": "저장 또는 닫기에 실패했습니다. 문서는 열린 상태입니다: {names}",
+    "durability-uncertain": "Mark가 새 내용을 기록했지만 디스크에 확실히 저장되었는지 확인하지 못했습니다. 문서는 열린 상태로 유지됩니다.\n{names}",
     "retryClose": "다시 저장 후 닫기",
     "retrySave": "다시 저장"
   },

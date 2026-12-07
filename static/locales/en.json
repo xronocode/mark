@@ -1961,6 +1961,7 @@
     "stale": "This document changed or was reopened. Start a new operation: {names}",
     "unavailable": "The editor is still switching documents. Retry when it is ready: {names}",
     "failed": "Saving or closing failed. Documents were kept open: {names}",
+    "durability-uncertain": "Mark wrote the new contents but couldn’t confirm the write was durable. The document is still open.\n{names}",
     "retryClose": "Save again and close",
     "retrySave": "Save again"
   },

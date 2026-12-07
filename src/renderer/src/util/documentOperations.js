@@ -11,6 +11,7 @@
 //   createDocumentOperations - isolated per-store coordinator; run/save/isBusy/invalidate.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
+//   - C-FS-SAVE-DURABILITY-NOTICE: report uncertain durability without advancing the save checkpoint.
 //   - 2026-12-05 C-EDITOR-MULTIWINDOW: commit the native adoption ticket before updating a saved tab's pathname and release or decline incomplete adoptions.
 //     Check the app Quit request around confirmation and save steps so an aborted request cannot finish closing its editors.
 //   LAST_CHANGE: 2026-11-10 C-SAVE-CLOSE-DATA-SAFETY: correlated writes and IME-first batch barrier.
@@ -114,9 +115,13 @@ export const createDocumentOperations = deps => {
       return {status:'completed',affectedOwners:[owner],snapshot:Object.freeze({...current.snapshot,sourcePath:targetPath,isSaved:true})}
     } catch (error) {
       const tab=find(owner); if(tab) { tab.isSaved=false; tab.requiresExplicitSave=true }
-      const encodingCode = String(error?.message || error).match(/MT_ENC_(?:UNKNOWN|UNSUPPORTED|INVALID_POLICY|UNREPRESENTABLE|MIXED_EOL)/)?.[0]
+      const message = String(error?.message || error)
+      const encodingCode = message.match(/MT_ENC_(?:UNKNOWN|UNSUPPORTED|INVALID_POLICY|UNREPRESENTABLE|MIXED_EOL)/)?.[0]
       if (encodingCode) return result('failed',[owner],encodingCode,request)
-      if (String(error?.message || error).includes('MT_DOCUMENT_DESTINATION_OWNED')) return result('blocked',[owner],'collision',request)
+      if (message.includes('MT_DOCUMENT_DESTINATION_OWNED')) return result('blocked',[owner],'collision',request)
+      if (message.includes('MT_DOCUMENT_WRITE_DURABILITY_UNCERTAIN')) {
+        return result('failed', [owner], 'durability-uncertain', request)
+      }
       return result('failed',[owner],'write-failed',request)
     } finally {
       try {

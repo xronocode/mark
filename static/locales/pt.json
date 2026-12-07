@@ -1946,6 +1946,7 @@
     "stale": "O documento foi alterado ou reaberto. Inicie uma nova operação: {names}",
     "unavailable": "O editor ainda está a mudar de documento. Tente novamente depois: {names}",
     "failed": "Não foi possível guardar ou fechar. Os documentos continuam abertos: {names}",
+    "durability-uncertain": "O Mark gravou o novo conteúdo, mas não conseguiu confirmar que foi guardado de forma duradoura. O documento continua aberto.\n{names}",
     "retryClose": "Guardar novamente e fechar",
     "retrySave": "Guardar novamente"
   },

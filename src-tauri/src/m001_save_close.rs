@@ -284,10 +284,7 @@ fn save_to_path_with_mode(
     was_picked: bool,
     create_new: bool,
 ) -> Result<Option<SavedTabState>, String> {
-    // C-SEC-SAVE-HANDLE: this is the only disk write of the save route; it
-    // funnels through the hardened M-002 writer (fence-before-open), so a
-    // planted race-window mutation surfaces here as the renderer-expected
-    // MT_FS_PATH_DENIED-family error string.
+    // The only mutation of this snapshot is M-002's atomic publication.
     match crate::m013b::fs::write_document_bytes(target_path, markdown.as_bytes(), sandbox, create_new) {
         Ok(()) => {
             safe_eprintln!("[m001][save_close][BLOCK_FILE_SAVED id={id} path={target_path} was_picked={was_picked}]");
@@ -471,10 +468,12 @@ fn write_document_snapshot_at(
     };
     crate::m013b::fs::write_document_bytes(write_path, &bytes, sandbox, create_new)
         .map_err(|error| {
-            if error.code == crate::m013b::fs::MT_FS_DESTINATION_EXISTS {
-                "MT_DOCUMENT_DESTINATION_OWNED"
-            } else {
-                "MT_DOCUMENT_WRITE_FAILED"
+            match error.code.as_str() {
+                crate::m013b::fs::MT_FS_DESTINATION_EXISTS => "MT_DOCUMENT_DESTINATION_OWNED",
+                crate::m013b::error::MT_FS_WRITE_DURABILITY_UNCERTAIN => {
+                    "MT_DOCUMENT_WRITE_DURABILITY_UNCERTAIN"
+                }
+                _ => "MT_DOCUMENT_WRITE_FAILED",
             }
         })?;
     safe_eprintln!(
@@ -2043,6 +2042,57 @@ mod tests {
                 assert!(!new.parent().unwrap().exists());
             }
         }
+    }
+
+    #[test]
+    fn snapshot_save_as_keeps_source_ownership_on_directory_sync_failure_and_retries() {
+        use crate::m001_editor_windows::OpenAdmission;
+        let editors = EditorWindows::default();
+        let owner = editors.register_primary().unwrap();
+        let security = SecurityCtx::default();
+        security.register_editor(&owner);
+        let directory = TempDir::new().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        let source = root.join("source.md");
+        let target = root.join("target.md");
+        std::fs::write(&source, b"previous").unwrap();
+        let OpenAdmission::Deliver(original) = editors.reserve_open(&owner, source.clone()).unwrap() else {
+            panic!("expected an open ticket for the original document");
+        };
+        assert!(editors.begin_adoption(&owner, &original.wire()));
+        assert!(editors.commit_adoption(&owner, &original.wire()));
+
+        let choose = |attempt: &str| {
+            let mut request = snapshot_request(&target);
+            request.request_id = attempt.into();
+            request.source_path = source.to_str().unwrap().into();
+            request.native_open_ticket = Some(original.wire());
+            assert!(editors.begin_save_picker(&owner, &request.document_token, &request.request_id));
+            assert!(editors.settle_save_picker(
+                &owner, &request.document_token, &request.request_id, Some(target.clone())
+            ));
+            request
+        };
+        let first = choose("before-directory-sync");
+        crate::m013b::fs::fail_next_directory_sync();
+        assert_eq!(
+            write_owned_document_snapshot(&editors, &security, &owner, first).unwrap_err(),
+            "MT_DOCUMENT_WRITE_DURABILITY_UNCERTAIN"
+        );
+        assert_eq!(std::fs::read(&target).unwrap(), b"fresh\n");
+        assert_eq!(std::fs::read(&source).unwrap(), b"previous");
+        assert_eq!(editors.adopted_owner(&source), Some(owner.clone()));
+        assert!(editors.document_ticket(&owner, &target).is_none());
+        assert!(security.authorize(&owner, &target, "save").is_err());
+
+        let mut retry = choose("explicit-normal-retry");
+        retry.markdown = "edited before retry\n".into();
+        let reply = write_owned_document_snapshot(&editors, &security, &owner, retry).unwrap();
+        assert!(editors.commit_adoption(&owner, &reply.open_ticket.unwrap()));
+        assert_eq!(editors.adopted_owner(&target), Some(owner));
+        assert!(editors.adopted_owner(&source).is_none());
+        assert_eq!(std::fs::read(&target).unwrap(), b"edited before retry\n");
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 2);
     }
 
     // ── C-SEC-SAVE-HANDLE route-level race refusals ──

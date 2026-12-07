@@ -1942,6 +1942,7 @@
     "stale": "Das Dokument wurde geändert oder erneut geöffnet. Starten Sie einen neuen Vorgang: {names}",
     "unavailable": "Der Editor wechselt noch das Dokument. Versuchen Sie es danach erneut: {names}",
     "failed": "Speichern oder Schließen fehlgeschlagen. Dokumente bleiben geöffnet: {names}",
+    "durability-uncertain": "Mark hat den neuen Inhalt geschrieben, konnte aber die dauerhafte Speicherung nicht bestätigen. Das Dokument bleibt geöffnet.\n{names}",
     "retryClose": "Erneut speichern und schließen",
     "retrySave": "Erneut speichern"
   },

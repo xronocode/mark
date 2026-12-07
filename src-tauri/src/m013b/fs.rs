@@ -2,29 +2,13 @@
 // START_MODULE_CONTRACT
 //   PURPOSE: M-002/M-013-B sandboxed native filesystem operations.
 //   SCOPE: Guard paths, regular-file/size reads, text/byte writes and file operations.
-//          Byte callers validate encoding before mutation. Writes remain in-place
-//          with write_all and sync_all; no atomic replacement or crash guarantee.
-//          C-SEC-SAVE-HANDLE fence-before-open invariant: write_validated_bytes
-//          runs its LAST m010_security::check_path re-fence AFTER all directory
-//          mutation (create_dir_all) and immediately before the only opening
-//          syscall (create or exclusive create on the re-validated path), denying any
-//          canonical-resolution change introduced inside the window with the
-//          MT_FS_PATH_DENIED family (BLOCK_REVALIDATION_CHANGED). Deny-only-NEW-
-//          links: a link planted in the window changes the re-fence canonical
-//          result and is denied whether it points inward or outward, while every
-//          resolution already present before the window is identical at both
-//          fences and keeps its current allowance or denial. Residual race,
-//          stated not hidden: one kernel pathwalk remains between the re-fence
-//          and the open — std offers no held-descriptor final-component open on
-//          any desktop platform (Unix custom_flags exposes no O_NOFOLLOW
-//          constant; Windows FILE_FLAG_OPEN_REPARSE_POINT covers the final
-//          component only and intermediates still resolve), so closing it needs
-//          the per-platform follow-up (Linux openat2 RESOLVE flags via
-//          libc/rustix, macOS per-component openat with O_NOFOLLOW, Windows
-//          per-component CreateFileW with a junction/mount-point policy) under
-//          its own approval. race_window_hook is declared test-only contract
-//          surface (cfg(test) path-keyed injection seam); outside test builds
-//          it is an inline no-op.
+//          Byte callers validate encoding before mutation. Unix publication is
+//          directory-relative and stages complete bytes before the namespace commit.
+//          The shared writer fences resolution after parent creation. An authorized existing
+//          symbolic link resolves to its canonical file; a change in resolution is refused.
+//          Staging and publication retain an authorized directory handle and check the
+//          path again just before switching the destination to the completed file.
+//          race_window_hook is a test-only seam between parent creation and the second fence.
 //   DEPENDS: m010_security, m013b error/state, m014_encoding, bookmarks, std::fs.
 //   LINKS: M-002, M-013-B; V-M-002; C-METADATA-SAVE-SAFETY T-001;
 //          .grace/changes/active/C-SEC-SAVE-HANDLE.
@@ -36,6 +20,7 @@
 //   fs_read_inner - sandboxed text read.
 //   mt_fs_read - native text read command.
 //   fs_write_inner - UTF-8 compatibility facade.
+//   fail_next_directory_sync - Test-only failure for the next directory sync on this thread.
 //   fs_write_bytes_inner - sandboxed byte writer after caller prevalidation.
 //   MT_FS_DESTINATION_EXISTS - a destination appeared after explicit creation was authorized.
 //   write_document_bytes - preserve an exclusive-create request through the validated writer.
@@ -63,6 +48,7 @@
 //   mt_fs_move - native move command.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
+//   - C-FS-ATOMIC-DOCUMENT-WRITE: stage document bytes and publish atomically in the held destination directory.
 //   - C-EDITOR-MULTIWINDOW T-003: use exclusive filesystem creation for newly chosen document paths.
 //   - C-EDITOR-MULTIWINDOW T-003: direct writes and deletion reserve the authorized destination.
 //     Native move reserves both paths and transfers the open document claim on success.
@@ -87,10 +73,15 @@ use crate::m013b::state::{GrantedPath, SecurityCtx};
 use crate::m001_editor_windows::{EditorTarget, EditorWindows, PathMutation};
 use crate::m014_encoding;
 use std::fs;
+#[cfg(test)]
 use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
 use tauri::{Manager, State, WebviewWindow};
+
+mod atomic_write;
+#[cfg(test)]
+pub(crate) use atomic_write::fail_next_directory_sync;
 
 /// 10 MB read ceiling. V-M-002 scenario-2 says 10 MB reads should
 /// succeed without OOM; we set the upper bound at the same level so
@@ -280,6 +271,8 @@ fn write_validated_bytes(
     // (1) C-SEC-SAVE-HANDLE first fence — unchanged M-010 boundary check.
     let validated = m010_security::check_path(sandbox, Path::new(path))
         .map_err(|e| IpcError::from_security_path(cmd, e))?;
+    let created_parents = atomic_write::missing_parents(&validated)
+        .map_err(|e| IpcError::from_io(cmd, e))?;
     // (2) directory mutation — unchanged, still BEFORE the last fence.
     if let Some(parent) = validated.parent() {
         fs::create_dir_all(parent).map_err(|e| IpcError::from_io(cmd, e))?;
@@ -288,7 +281,7 @@ fn write_validated_bytes(
     //     between directory mutation and the re-fence; inline no-op outside
     //     test builds (spec C-SEC-SAVE-HANDLE Assumption 3).
     race_window_hook(&validated);
-    // (4) C-SEC-SAVE-HANDLE re-fence — the LAST M-010 validation, after all
+    // (4) C-SEC-SAVE-HANDLE re-fence after all
     //     directory mutation, on the same request string (full check_path:
     //     lexical, NUL/overlong and canonical steps all run again).
     let revalidated = m010_security::check_path(sandbox, Path::new(path))
@@ -305,17 +298,24 @@ fn write_validated_bytes(
             sandbox: validated.display().to_string(),
         }));
     }
-    // (6) the ONLY opening syscall — on the path the last fence validated,
-    //     with no filesystem work between (4) and here (the comparison is pure).
-    //     Residual single-pathwalk race between (4) and this open is stated in
-    //     the module contract, not hidden.
-    let mut file = open_validated_write_target(&revalidated, cmd, create_new)?;
-    // (7) write and sync through the validated handle.
-    file.write_all(bytes).map_err(|e| IpcError::from_io(cmd, e))?;
-    file.sync_all().map_err(|e| IpcError::from_io(cmd, e))?;
-    Ok(())
+    atomic_write::write(
+        &revalidated,
+        bytes,
+        cmd,
+        create_new,
+        &created_parents,
+        || {
+            let current = m010_security::check_path(sandbox, Path::new(path))
+                .map_err(|e| IpcError::from_security_path(cmd, e))?;
+            if current != revalidated {
+                return Err(fs_caller_error(cmd, "The resolved document path changed during save"));
+            }
+            Ok(())
+        },
+    )
 }
 
+#[cfg(test)]
 fn open_validated_write_target(path: &Path, command: &str, create_new: bool) -> Result<fs::File, IpcError> {
     let result = if create_new { fs::File::create_new(path) } else { fs::File::create(path) };
     result.map_err(|error| {
@@ -1279,6 +1279,47 @@ mod tests {
         let err = fs_write_inner(target.to_str().unwrap(), "x", dir.path()).unwrap_err();
         assert_eq!(err.code, MT_FS_PATH_DENIED);
         assert!(!target.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn atomic_document_write_keeps_the_open_previous_snapshot() {
+        use std::io::Read;
+
+        let directory = tempfile::tempdir().unwrap();
+        let destination = directory.path().join("document.md");
+        let previous = b"previous complete document\n";
+        let replacement = b"replacement complete document\n";
+        fs::write(&destination, previous).unwrap();
+        let mut existing_reader = fs::File::open(&destination).unwrap();
+
+        fs_write_bytes_inner(destination.to_str().unwrap(), replacement, directory.path()).unwrap();
+
+        let mut existing_snapshot = Vec::new();
+        existing_reader.read_to_end(&mut existing_snapshot).unwrap();
+        assert_eq!(existing_snapshot, previous);
+        assert_eq!(fs::read(destination).unwrap(), replacement);
+        assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 1);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn atomic_document_write_preserves_a_busy_windows_file_and_allows_retry() {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
+
+        let root = TempDir::new().unwrap();
+        let target = root.path().join("document.md");
+        fs::write(&target, b"previous").unwrap();
+        let reader = fs::OpenOptions::new().read(true)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE).open(&target).unwrap();
+        let target_name = target.to_str().unwrap();
+        assert!(fs_write_bytes_inner(target_name, b"replacement", root.path()).is_err());
+        assert_eq!(fs::read(&target).unwrap(), b"previous");
+        drop(reader);
+        fs_write_bytes_inner(target_name, b"replacement", root.path()).unwrap();
+        assert_eq!(fs::read(target).unwrap(), b"replacement");
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
     }
 
     #[test]

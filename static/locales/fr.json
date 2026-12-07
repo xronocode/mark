@@ -1946,6 +1946,7 @@
     "stale": "Le document a changé ou a été rouvert. Relancez l’action : {names}",
     "unavailable": "L’éditeur change encore de document. Réessayez ensuite : {names}",
     "failed": "L’enregistrement ou la fermeture a échoué. Les documents restent ouverts : {names}",
+    "durability-uncertain": "Mark a écrit le nouveau contenu, mais n’a pas pu confirmer son enregistrement durable. Le document reste ouvert.\n{names}",
     "retryClose": "Enregistrer à nouveau et fermer",
     "retrySave": "Enregistrer à nouveau"
   },
