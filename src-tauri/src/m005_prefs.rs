@@ -1039,7 +1039,15 @@ mod tests {
             let name = case["name"].as_str().unwrap();
             let dir = TempDir::new().unwrap();
             let root = dir.path().canonicalize().unwrap();
-            let path_for = |name: &str| root.join(name).to_str().unwrap().to_owned();
+            let path_for = |name: &str| {
+                // Keep the wire spelling on Windows, where Path::join normalizes
+                // dot segments when the canonical root has a verbatim prefix.
+                let separator = std::path::MAIN_SEPARATOR_STR;
+                let mut spelling = root.as_os_str().to_owned();
+                spelling.push(separator);
+                spelling.push(name.replace('/', separator));
+                spelling.into_string().unwrap()
+            };
             let as_paths = |names: &Value| names.as_array().unwrap().iter()
                 .map(|name| path_for(name.as_str().unwrap())).collect::<Vec<_>>();
             let prefs = PrefsState::from_path(root.join("preferences.json"));
@@ -1066,7 +1074,16 @@ mod tests {
             let mut args = case["intent"].clone();
             for key in ["path", "destination"] {
                 if let Some(name) = args[key].as_str() {
-                    args[key] = json!(path_for(name));
+                    let spelling = path_for(name);
+                    if name.split('/').any(|component| component == "..") {
+                        assert!(
+                            Path::new(&spelling).components().any(
+                                |component| component == std::path::Component::ParentDir
+                            ),
+                            "{name}: fixture must retain its parent-directory component"
+                        );
+                    }
+                    args[key] = json!(spelling);
                 }
             }
             let intent: PinIntent = serde_json::from_value(args).unwrap();
