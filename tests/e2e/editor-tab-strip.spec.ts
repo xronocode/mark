@@ -4,7 +4,7 @@ import { bootEditor, openFileTab } from './fixtures/helpers'
 
 // START_MODULE_CONTRACT
 //   PURPOSE: Verify the editor tab strip at Welcome and after opening documents.
-//   SCOPE: Initial visibility, the stored hide choice, exactly one new tab per activation, and focus handoff between overflow and document disclosure.
+//   SCOPE: Initial visibility, the stored hide choice, exactly one new tab per activation, focused pin projection, and focus handoff between overflow and document disclosure.
 //   DEPENDS: Built renderer, Playwright, canonical Tauri shim.
 //   LINKS: .grace/changes/active/C-EDITOR-TAB-STRIP-DEFAULT/plan.xml.
 //   ROLE: TEST
@@ -82,6 +82,57 @@ test.describe('editor-tab-strip', () => {
     expect(await page.evaluate(() => (window as any).__invokeLog
       .filter((command: string) => command === 'mt_recent_add' || command === 'mt_prefs_mutate_pin'))).toEqual([])
   })
+
+  for (const focusedIsActive of [true, false]) {
+    test(`pin projection keeps the focused tab node when active=${focusedIsActive}`, async ({ page }) => {
+      await installTauriShim(page)
+      await bootEditor(page, { sideBarVisibility: false })
+      const paths = ['/tmp/one/same.md', '/tmp/two/same.md', '/tmp/other.md']
+      for (const [index, path] of paths.entries()) await openFileTab(page, path, `# Document ${index}`)
+
+      await page.evaluate((pinnedPath) => {
+        const w = window as any
+        const get = w.__mockInvoke.mt_prefs_get
+        w.__focusPins = [pinnedPath]
+        w.__mockInvoke.mt_prefs_get = (args: { key: string }) => args.key === 'pinnedFiles' ? w.__focusPins : get?.(args)
+        w.__mockInvoke.mt_window_popup_context_menu = () => 'pinFile'
+        w.__mockInvoke.mt_prefs_mutate_pin = ({ intent }: { intent: { pinned: boolean; path: string } }) => {
+          w.__focusPins = intent.pinned ? [...w.__focusPins, intent.path] : w.__focusPins.filter((path: string) => path !== intent.path)
+          w.__emitFakeEvent('mt::pins::changed', null)
+          return true
+        }
+        w.__emitFakeEvent('mt::pins::changed', null)
+      }, paths[1])
+
+      const strip = page.locator('.tabs-container')
+      const order = () => strip.locator('li').evaluateAll(rows => rows.map(row => row.getAttribute('title')))
+      const focused = strip.locator(`li[title="${paths[0]}"]`)
+      const active = strip.locator(`li[title="${paths[focusedIsActive ? 0 : 2]}"]`)
+      await expect.poll(order).toEqual([paths[1], paths[0], paths[2]])
+      await active.click()
+      await expect(active).toHaveAttribute('aria-current', 'true')
+      const original = await focused.elementHandle()
+
+      await focused.focus()
+      for (const projected of [paths, [paths[1], paths[0], paths[2]]]) {
+        await page.keyboard.press('Shift+F10')
+        await expect.poll(order).toEqual(projected)
+        await expect(focused).toBeFocused()
+        expect(await focused.evaluate((el, node) => el === node, original)).toBe(true)
+        await expect(active).toHaveAttribute('aria-current', 'true')
+      }
+
+      const title = page.getByRole('button', { name: 'Document info', exact: true })
+      await title.focus()
+      await page.evaluate((pins) => {
+        const w = window as any
+        w.__focusPins = pins
+        w.__emitFakeEvent('mt::pins::changed', null)
+      }, paths.slice(0, 2))
+      await expect.poll(order).toEqual(paths)
+      await expect(title).toBeFocused()
+    })
+  }
 
   for (const input of ['pointer', 'keyboard'] as const) {
     test(`overflow and the title disclosure take turns owning focus with ${input}`, async ({ page }) => {

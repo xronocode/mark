@@ -147,6 +147,7 @@
 // FILE: src/renderer/src/components/editorWithTabs/tabs.vue
 // VERSION: 1.7.0
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-TAB-STRIP-DEFAULT T-040: restore focus if keyed projection moves the focused tab.
 //   - C-EDITOR-TAB-STRIP-DEFAULT: cancel rendered copy when its captured document is no longer current.
 //   - 2026-12-04 C-EDITOR-TAB-STRIP-DEFAULT T-040: render committed pins first and constrain reorder to their canonical group.
 //   - 2026-12-04 C-EDITOR-TAB-STRIP-DEFAULT T-030: expose the persistent, named New Tab button to pointer and keyboard.
@@ -420,24 +421,27 @@ const scrollActiveTabIntoView = () => {
 }
 // END_BLOCK_SCROLL_ACTIVE_TAB_INTO_VIEW
 
-// Watch the active id plus the tab order as ONE primitive: Vue dedups
-// watcher sources with Object.is, so an array-returning getter would fire on
-// every tracked re-run even when id and order are unchanged (e.g. LOAD_CHANGE
-// restoring the same id). Reorder/add/remove can move the active tab
-// off-screen while its id stays the same — hence the order in the source.
+// Observe primitive sources so unchanged IDs and order do not repeat
+// layout work when a document snapshot is refreshed.
 watch(
-  () => {
-    const activeId = (currentFile.value && currentFile.value.id) || ''
-    return `${activeId}\u0000${tabs.value.map((t) => t.id).join('\u0000')}`
-  },
-  (_current, previous) => {
-    const activeId = currentFile.value?.id || ''
-    if (!previous.startsWith(`${activeId}\u0000`)) {
+  [() => currentFile.value?.id || '', () => tabs.value.map(({ id }) => id).join('\u0000')],
+  ([activeId, order], [previousActiveId, previousOrder]) => {
+    if (activeId !== previousActiveId) {
       userScrolledPastActive = false
     } else if (activeId && activeTabScrollTarget() !== null) {
       userScrolledPastActive = true
     }
-    void nextTick(scrollActiveTabIntoView)
+    const focusedTab = order !== previousOrder ? document.activeElement : null
+    const restoreFocus = focusedTab?.parentElement === tabDropContainer.value
+    void nextTick(() => {
+      scrollActiveTabIntoView()
+      // Moving a keyed node can drop its native focus even though the
+      // same tab survives. Leave an intentionally focused control alone.
+      if (restoreFocus && document.activeElement === document.body &&
+          focusedTab.parentElement === tabDropContainer.value && focusedTab.getClientRects().length) {
+        focusedTab.focus({ preventScroll: true })
+      }
+    })
   }
 )
 
