@@ -2030,6 +2030,7 @@
       <LegacySource>docs/knowledge-graph.xml: M-008; docs/development-plan.xml: M-008</LegacySource>
     </M-008>
     <M-009>
+      <SummaryDelta>C-EDITOR-MULTIWINDOW T-005: the Windows and Linux application popup exposes File &gt; Quit Mark and dispatches the same guarded application transaction as the macOS Mark menu.</SummaryDelta>
       <SummaryDelta>C-EDITOR-MULTIWINDOW T-006: application menu actions have native handlers, editor commands resolve the focused lifetime, and title-bar popup selections retain the invoking editor lifetime. Only the focused editor updates native checkmarks.</SummaryDelta>
       <SummaryDelta>C-EDITOR-TAB-STRIP-DEFAULT T-020: native Open documents and Toggle Tab Bar dispatch directly inside the addressed editor WebView. The menu bar uses the focused editor webview. The title-bar popup captures its invoking window and binds these selections to its own native menu invocation. Settings receives neither command.</SummaryDelta>
       <SummaryDelta>C-METADATA-SAVE-SAFETY T-002: existing EOL/encoding/final-newline command routes use a composition-first store action; format palettes refuse before delay/focus/dispatch. Native command IDs are unchanged.</SummaryDelta>

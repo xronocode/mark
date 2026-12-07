@@ -23,7 +23,9 @@
 //            (tauri 2's Menu::get only matches top-level items, so the
 //            old mt_update_sidebar_menu lookup never found
 //            view.toggle-sidebar inside the View submenu); the walker
-//            is shared with the v1-compat mt_update_sidebar_menu shim.
+//            is shared with the v1-compat mt_update_sidebar_menu shim;
+//            (e) Windows and Linux File > Quit Mark uses the same
+//            app-wide transaction as the macOS Mark menu.
 //   DEPENDS: serde, tauri (Runtime, AppHandle, menu::* in target build).
 //   LINKS:   docs/development-plan.xml M-009; docs/knowledge-graph.xml
 //            M-009; docs/verification-plan.xml V-M-009. Renderer command
@@ -1206,8 +1208,14 @@ pub fn build_native_menu<R: tauri::Runtime>(
                         .build(handle)?,
                 )
                 .build()?,
-        )
-        .build()?;
+        );
+
+    #[cfg(not(target_os = "macos"))]
+    let file_submenu = file_submenu.separator().item(
+        &MenuItemBuilder::with_id("file.quit", "Quit Mark").build(handle)?,
+    );
+
+    let file_submenu = file_submenu.build()?;
 
     // ── Edit menu ────────────────────────────────────────────────────
     let edit_submenu = SubmenuBuilder::new(handle, "Edit")
