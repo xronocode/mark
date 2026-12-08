@@ -8,7 +8,7 @@ import type { RecentRemoval } from '../../src/renderer/src/ipc/contract/types'
 //   PURPOSE: Exercise addressed editor menus and shared tab visibility across renderer instances.
 //   SCOPE: Two browser pages with injected native events and preference storage.
 //   DEPENDS: Playwright, built renderer, and the Tauri shim.
-//   LINKS: .grace/changes/active/C-EDITOR-MULTIWINDOW/plan.xml T-006 and T-007.
+//   LINKS: .grace/changes/active/C-EDITOR-MULTIWINDOW-REBASED/plan.xml T-006 and T-007.
 //   ROLE: TEST
 //   MAP_MODE: LOCALS
 // END_MODULE_CONTRACT

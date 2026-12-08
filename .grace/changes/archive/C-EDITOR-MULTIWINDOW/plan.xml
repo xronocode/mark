@@ -1,5 +1,7 @@
-<GraceChangePlan graceVersion="4.0" status="approved">
+<GraceChangePlan graceVersion="4.0" status="superseded">
   <C-EDITOR-MULTIWINDOW>
+    <ReplacementChange>C-EDITOR-MULTIWINDOW-REBASED</ReplacementChange>
+    <SupersededReason>The release integration was replayed on updated main. The original and replayed baseline commits have the same patch identity. The successor uses the replayed ancestor and retains the approved implementation and acceptance requirements.</SupersededReason>
     <IntentSummary>Implement two real native editor windows for the approved tab-strip and sidebar candidate. Add a single native ownership registry, explicit per-window routing, compatible session persistence, and transactional app Quit. Baseline commit 39ca3563a4ff6f97826d44687969ff63601c54a0 has production and test tree 43a666ebac397759854fe50ec7f8c58ccecf1827. Keep editor creation internal until close, permissions and session paths are wired. Complete the installed AC-14 matrix before archive.</IntentSummary>
     <BaselineAssertions>
       <MustExist><Value>M-001</Value></MustExist>

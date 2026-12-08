@@ -1,5 +1,6 @@
 <GraceChangeSpec graceVersion="4.0" status="approved">
-  <C-EDITOR-MULTIWINDOW>
+  <C-EDITOR-MULTIWINDOW-REBASED>
+    <Supersedes>C-EDITOR-MULTIWINDOW</Supersedes>
     <Name>Two native editor windows with independent document ownership</Name>
     <Created>2026-12-04</Created>
     <Summary>Allow Mark to create and use two real editor windows in one running application. Preserve drafts through window close and application quit. Provide the installed-shell evidence required by C-EDITOR-TAB-STRIP-DEFAULT AC-14 and the second-window leg of AC-10.</Summary>
@@ -60,5 +61,5 @@
       <Assumption>Recommended product defaults are a blank Welcome on New Window, continued native focus for an existing file owner, and no cross-window tab transfer for this release.</Assumption>
       <Assumption>A fresh or restored editor window has stable session identity and a separate process-lifetime token. A successful explicit app quit is coordinated across live editors, while the system's forced process termination follows the existing platform and recovery constraints.</Assumption>
     </Assumptions>
-  </C-EDITOR-MULTIWINDOW>
+  </C-EDITOR-MULTIWINDOW-REBASED>
 </GraceChangeSpec>
