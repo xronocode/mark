@@ -3611,7 +3611,7 @@
       </Commands>
       <Scenarios>
         <Scenario>C-QUICK-OPEN-DEBOUNCE-FIXTURE: unloading cancels and rejects the pending debounce. The test awaits rejection and verifies no later file walk starts.</Scenario>
-        <Scenario>C-READING-POSITION-CAS: pause startup position cleanup and commit another editor position during the pause. Verify reattempt and preserved peer position, including when a stale missing path becomes readable.</Scenario>
+        <Scenario>C-READING-POSITION-CAS: pause startup position cleanup and commit another editor position during the pause. Verify reattempt and preserved peer position, including when a stale missing path becomes readable. Use the persistent browser fixture to verify one committed position write for a navigation burst.</Scenario>
         <Scenario>C-COLD-OPEN-POSITION-SNAPSHOT: with the position IPC deliberately stalled, check selection and clamping from a snapshot and default state when the snapshot is explicitly null.</Scenario>
         <Scenario>C-FS-SAVE-DURABILITY-NOTICE: Save As, Close and Quit keep the prior path and save checkpoint after an uncertain write. Close and Quit commit only on a fresh successful acknowledgement. The store selects a dedicated notice and each shipped locale carries distinct text.</Scenario>
         <Scenario>C-EDITOR-MULTIWINDOW: editor-store.pending-opens.test.js opens a native-owned tab in a ready editor with selection deferred, selects it, and verifies that its first rich edit changes the stored Markdown and marks the tab dirty.</Scenario>
