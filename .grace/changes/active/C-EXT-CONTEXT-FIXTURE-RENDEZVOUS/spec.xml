@@ -1,0 +1,17 @@
+<GraceChangeSpec graceVersion="4.0" status="approved">
+  <C-EXT-CONTEXT-FIXTURE-RENDEZVOUS>
+    <Name>Synchronize the pending context cancellation fixture</Name>
+    <Created>2026-12-08</Created>
+    <Summary>Wait for the fixture responder to receive the request before attempting cancellation.</Summary>
+    <Problem>The pending entry becomes visible before the request is emitted. An early assertion can panic with the fixture gate closed and prevent the test runtime from shutting down.</Problem>
+    <Goals><R-RENDEZVOUS>Exercise cancellation after the extension context request has actually reached the held responder.</R-RENDEZVOUS></Goals>
+    <Constraints><Constraint>Preserve the cancellation outcomes and deadlines. Make responder release safe on unsuccessful test exits.</Constraint></Constraints>
+    <NonGoals><NonGoal>Change extension runtime behavior, credentials or permissions.</NonGoal></NonGoals>
+    <AcceptanceCriteria>
+      <AC-01>The test waits for actual responder entry while the read remains pending, disables the extension, and proves the cancelled read resolves promptly without applying a stale binding.</AC-01>
+      <AC-02>The fixture releases its responder on every scoped exit, including assertion failures.</AC-02>
+    </AcceptanceCriteria>
+    <AffectedAreas><M-045/><V-M-045/></AffectedAreas>
+    <VerificationIntent><Check>Run the existing cancellation test and the related extension context tests, including the targeted instrumented Windows configuration that reproduced the original test failure.</Check></VerificationIntent>
+  </C-EXT-CONTEXT-FIXTURE-RENDEZVOUS>
+</GraceChangeSpec>

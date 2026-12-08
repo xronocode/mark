@@ -18,6 +18,8 @@
 // END_MODULE_MAP
 
 // START_CHANGE_SUMMARY
+//   - 2026-12-08 C-EXT-CONTEXT-FIXTURE-RENDEZVOUS: wait for responder entry
+//     and release the cancellation fixture on every test exit.
 //   - 2026-12-04 CI: construct the HTTP-date retry fixture on an exact
 //     second so its minimum-delay assertion does not depend on clock phase.
 //   - 2026-11-26 integration-acks fix pins: failing-first —
@@ -1516,12 +1518,21 @@ fn incoming_fixture_with_grant(enabled: bool, capabilities: &[&str], grant: bool
     IncomingFixture { app, state, events, id, token, credential, live_events, last_binding, context_gate, context_requests }
 }
 
-/// C-EXT-TRUST-COHERENCE: arm the fixture's context responder to hold its
-/// response until the returned gate is released, so a disable can land
-/// while the read is pending.
-fn gate_context_responder(f: &IncomingFixture) -> Arc<(Mutex<bool>, std::sync::Condvar)> {
+struct HeldContextResponse(Arc<(Mutex<bool>, std::sync::Condvar)>);
+
+impl Drop for HeldContextResponse {
+    fn drop(&mut self) {
+        let (ready, wake) = &*self.0;
+        *ready.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = true;
+        wake.notify_all();
+    }
+}
+
+/// Hold the fixture response until disable completes. Scope exit also
+/// releases the responder if the test fails before disable.
+fn gate_context_responder(f: &IncomingFixture) -> HeldContextResponse {
     *f.context_gate.0.lock().unwrap() = false;
-    f.context_gate.clone()
+    HeldContextResponse(f.context_gate.clone())
 }
 
 fn handed_binding(f: &IncomingFixture) -> (String, String) {
@@ -2700,14 +2711,15 @@ async fn context_disable_cancels_the_pending_read() {
             Json(super::live_server::ExtContextRequest { extension_id: id }))
             .await.into_response()
     });
-    // The read is pending: its entry is registered and its renderer
-    // request emitted.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    loop {
-        let registered = !f.state.pending_context.lock().unwrap().is_empty();
-        if registered || std::time::Instant::now() >= deadline { break; }
-        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-    }
+    // Pending registration precedes emit. Wait for the responder itself
+    // before checking that the same read is still pending.
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while f.context_requests.load(std::sync::atomic::Ordering::Relaxed) == 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("the renderer request reached its held responder");
     assert!(!f.state.pending_context.lock().unwrap().is_empty(), "the context read registered its pending entry");
     assert_eq!(f.context_requests.load(std::sync::atomic::Ordering::Relaxed), 1, "the renderer request was emitted");
     // A successful disable drains the pending read it owns: the woken
@@ -2715,7 +2727,7 @@ async fn context_disable_cancels_the_pending_read() {
     // the drain, and the drained entry makes the unchanged listener drop
     // the late response released below.
     super::mt_ext_disable(f.id.clone(), f.app.state(), f.app.handle().clone()).await.unwrap();
-    *release.0.lock().unwrap() = true; release.1.notify_all();
+    drop(release);
     let response = tokio::time::timeout(std::time::Duration::from_secs(1), pending).await
         .expect("the drained read wakes immediately instead of spending the 5s timeout")
         .unwrap();

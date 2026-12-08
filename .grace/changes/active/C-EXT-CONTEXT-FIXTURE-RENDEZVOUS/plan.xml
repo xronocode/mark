@@ -1,0 +1,22 @@
+<GraceChangePlan graceVersion="4.0" status="approved">
+  <C-EXT-CONTEXT-FIXTURE-RENDEZVOUS>
+    <IntentSummary>Observe the existing responder counter and release its gate on scope exit.</IntentSummary>
+    <BaselineAssertions><MustExist><Value>M-045</Value></MustExist></BaselineAssertions>
+    <TargetAssertions>
+      <MustVerify><Module>M-045</Module></MustVerify>
+      <MustPassCommand><Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m045_ext::tests::context_</Command></MustPassCommand>
+    </TargetAssertions>
+    <DurableScope><GraphAnchors><M-045/></GraphAnchors><VerificationAnchors><V-M-045/></VerificationAnchors></DurableScope>
+    <ObservedWriteScope>
+      <File>src-tauri/src/m045_ext/tests.rs</File>
+      <File>.grace/verification/features.xml</File>
+    </ObservedWriteScope>
+    <ImplementationPlan>
+      <T-001>
+        <Title>Await the captured context request and always release the fixture</Title><DependsOn></DependsOn>
+        <AcceptanceCriteria><Criterion>The request reached its responder before disable, the pending read is fenced promptly and the fixture cannot hang on assertion failure.</Criterion></AcceptanceCriteria>
+        <Verification><Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m045_ext::tests::context_</Command></Verification>
+      </T-001>
+    </ImplementationPlan>
+  </C-EXT-CONTEXT-FIXTURE-RENDEZVOUS>
+</GraceChangePlan>
