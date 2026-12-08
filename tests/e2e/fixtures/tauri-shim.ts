@@ -39,6 +39,7 @@ export async function installTauriShim(page: Page, label = 'main'): Promise<void
     if (!(window as any).__mockInvoke) (window as any).__mockInvoke = {}
 
     let pinnedFiles: string[] = []
+    let filePositions: unknown = null
     let pinWrites: Promise<boolean> = Promise.resolve(false)
     const sessionKeys = {
       lastSessionTabs: 'tabs',
@@ -88,7 +89,17 @@ export async function installTauriShim(page: Page, label = 'main'): Promise<void
       // backend prefs/keybindings — used at boot by install-window-globals
       // and bootstrap-ipc.
       // Honor per-spec prefs storage while exercising the new pin-intent contract.
-      mt_prefs_get: ({ key }) => key === 'pinnedFiles' ? pinnedFiles : null,
+      mt_prefs_get: ({ key }) => {
+        if (key === 'pinnedFiles') return pinnedFiles
+        return key === 'filePositions' ? structuredClone(filePositions) : null
+      },
+      mt_prefs_set: ({ key, value, positionCompare }) => {
+        if (positionCompare && key !== 'filePositions') throw Error('MT_PREFS_POSITION_COMPARE_KEY')
+        if (key !== 'filePositions') return null
+        if (positionCompare && JSON.stringify(positionCompare.expected) !== JSON.stringify(filePositions)) return false
+        filePositions = structuredClone(value)
+        return positionCompare ? true : null
+      },
       mt_prefs_mutate_pin: ({ intent }) => {
         const mutate = async () => {
           const w = window as any

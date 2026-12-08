@@ -2,8 +2,8 @@
 // VERSION: 1.2.0
 // START_MODULE_CONTRACT
 //   PURPOSE: C-FILE-POSITION-MEMORY the per-file reading position store — one prefs key (filePositions) holding per-file entries of the last scrollTop and muyaIndexCursor (line/ch), so reopening a file or relaunching the app returns the reader to where they were.
-//   SCOPE: Pure store transforms (sanitizeEntry, normalizeStore, storeWithEntry, capStoreFiles, moveFileEntry, clampEntryToMarkdown) plus the IO-bound high-level flows (loadFilePosition = read + prune missing files + cap + write-back when changed; saveFilePosition = write one file's entry; moveFilePositionsEntry = the Mark-rename move). All three flows serialize through one module-level mutation queue (a concurrent quit-flush of N tabs must not interleave read→transform→write and drop all but the last tab's entry) and never persist a store derived from a failed read. The muyaIndexCursor semantics belong to muya — this module stays schema-only and pure apart from the IO flows, mirroring tableLayoutStore.js.
-//   DEPENDS: @/ipc/runtime ipcPrefs (mt::prefs::get / mt::prefs::set — the existing loose-typed prefs IPC; the renderer holds the schema, so no backend change); window.fileUtils.stat for the prune — the tri-state verdict (confirmed-missing only via MT_FS_NOT_FOUND / isFile:false) keeps entries whenever the answer is «cannot tell» (absent capability, thrown stat, flagless shape).
+//   SCOPE: Pure store transforms (sanitizeEntry, normalizeStore, storeWithEntry, capStoreFiles, moveFileEntry, clampEntryToMarkdown) plus the IO-bound high-level flows (loadFilePosition = read + prune missing files + cap + write-back when changed; saveFilePosition = write one file's entry; moveFilePositionsEntry = the Mark-rename move). All three flows serialize through one module-level mutation queue (a concurrent quit-flush of N tabs must not interleave read→transform→write and drop all but the last tab's entry) and use a native conditional write to preserve peer-editor updates. The muyaIndexCursor semantics belong to muya — this module stays schema-only and pure apart from the IO flows, mirroring tableLayoutStore.js.
+//   DEPENDS: @/ipc/runtime ipcPrefs (read plus conditional committed replacement; renderer owns the entry schema); window.fileUtils.stat for the prune — the tri-state verdict (confirmed-missing only via MT_FS_NOT_FOUND / isFile:false) keeps entries whenever the answer is «cannot tell» (absent capability, thrown stat, flagless shape).
 //   LINKS: .grace/changes/archive/C-FILE-POSITION-MEMORY (spec D-2/D-3, corners C-5/C-6/C-8); .grace/graph/runtime.xml M-011 (store/editor.js recorder + restore wiring); store/editor.js NEW_TAB_WITH_CONTENT (restore), FORCE_CLOSE_TAB/_saveSessionState (flushes), RENAME/RENAME_IF_NEEDED (moves); tableLayoutStore.js (the pattern this module mirrors).
 //   ROLE: RUNTIME
 //   MAP_MODE: EXPORTS
@@ -30,6 +30,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-READING-POSITION-CAS: reread and retry a conflicting position edit across editor windows.
 //   - 2026-12-05 C-EDITOR-MULTIWINDOW: recognize a missing file from the native stat rejection retained as the IPC error cause.
 //   - 2026-11-23 C-SESSION-DURABILITY: (1) the save path caps the store
 //     with the existing capStoreFiles before writing — the on-disk store
@@ -164,14 +165,14 @@ export const clampEntryToMarkdown = (entry, markdown) => {
 // END_BLOCK_POSITION_TRANSFORMS
 
 // START_BLOCK_POSITION_IO
-// The injected IO is { get(key), set(key, value) } — the prefs facade by
+// The injected IO is { get(key), set(key, value, expected) } — the prefs facade by
 // default, fakes in tests. A failed read degrades to the empty store (a
 // corrupted profile never blocks editing); a failed write warns with the
 // anchored marker and resolves (a position is a convenience, never a
 // blocker).
 export const defaultIo = {
   get: (key) => ipcPrefs.get(key),
-  set: (key, value) => ipcPrefs.set(key, value)
+  set: (_key, value, expected) => ipcPrefs.compareFilePositions(expected, value)
 }
 
 export const readStore = async (io = defaultIo) => {
@@ -187,18 +188,17 @@ export const readStore = async (io = defaultIo) => {
 // a degraded read that silently becomes the base of the next save wipes
 // every other file's remembered position. This reader rethrows; callers
 // abort the mutation (no write) on failure.
-const readStoreStrict = async (io = defaultIo) => {
+const readStoreStrict = async (io) => {
   try {
-    return normalizeStore(await io.get(FILE_POSITIONS_PREFS_KEY))
+    return await io.get(FILE_POSITIONS_PREFS_KEY)
   } catch (e) {
     console.warn(`[FilePositionStore][readStore][BLOCK_POSITION_READ_FAILED] ${e}`)
     throw e
   }
 }
 
-export const writeStore = async (store, io = defaultIo) => {
-  await io.set(FILE_POSITIONS_PREFS_KEY, store)
-}
+export const writeStore = (store, io, expected) =>
+  io.set(FILE_POSITIONS_PREFS_KEY, store, expected)
 
 // START_BLOCK_POSITION_MUTEX
 // One queue for every read→transform→write of the prefs key. The quit
@@ -271,83 +271,77 @@ export const pruneMissingFiles = async (store, statExists = statFileExists) => {
   return { store: { version: 1, files }, pruned }
 }
 
-// The C-FILE-POSITION-MEMORY restore path: prune entries whose file no
-// longer exists, cap the store size, write the corrected store back when
-// anything changed, and hand the caller the file's entry (null when none).
-// A failed read aborts the restore (null) without any write-back.
+const MAX_POSITION_EDIT_ATTEMPTS = 4
+
+// A local queue orders edits from one editor. The native comparison orders
+// commits across editors and prevents a slow file stat from reviving old data.
+const editPositionStore = async (io, operation, edit) => {
+  let result = null
+  for (let attempt = 0; attempt < MAX_POSITION_EDIT_ATTEMPTS; attempt++) {
+    let current
+    try {
+      current = await readStoreStrict(io)
+    } catch {
+      return { result, written: false }
+    }
+    const { next, value } = await edit(normalizeStore(current))
+    result = value
+    if (!next) return { result, written: false }
+    try {
+      const committed = await writeStore(next, io, current)
+      if (committed !== false) return { result, written: true }
+    } catch (error) {
+      console.warn(`[FilePositionStore][${operation}][BLOCK_POSITION_WRITE_FAILED] ${error}`)
+      return { result, written: false }
+    }
+  }
+  console.warn(`[FilePositionStore][${operation}][BLOCK_POSITION_EDIT_CONFLICT]`)
+  return { result, written: false }
+}
+
 export const loadFilePosition = (pathname, io = defaultIo, statExists = statFileExists) =>
   serializedStoreMutation(async () => {
     if (!pathname) return null
-    let rawStore
-    try {
-      rawStore = await readStoreStrict(io)
-    } catch (e) {
-      return null
-    }
-    const { store: prunedStore, pruned } = await pruneMissingFiles(rawStore, statExists)
-    const { store: cappedStore, capped } = capStoreFiles(prunedStore)
-    if (pruned.length > 0 || capped) {
-      try {
-        await writeStore(cappedStore, io)
-        console.debug(
-          `[FilePositionStore][loadFilePosition][BLOCK_POSITION_PRUNED files=${pruned.length} capped=${capped}]`
-        )
-      } catch (e) {
-        console.warn(`[FilePositionStore][loadFilePosition][BLOCK_POSITION_WRITE_FAILED] ${e}`)
+    const { result, written } = await editPositionStore(io, 'loadFilePosition', async store => {
+      const { store: prunedStore, pruned } = await pruneMissingFiles(store, statExists)
+      const { store: cappedStore, capped } = capStoreFiles(prunedStore)
+      return {
+        next: pruned.length > 0 || capped ? cappedStore : null,
+        value: { entry: cappedStore.files[pathname] || null, pruned: pruned.length, capped }
       }
+    })
+    if (written) {
+      console.debug(
+        `[FilePositionStore][loadFilePosition][BLOCK_POSITION_PRUNED files=${result.pruned} capped=${result.capped}]`
+      )
     }
-    return cappedStore.files[pathname] || null
+    return result?.entry ?? null
   })
 
-// The save path: replace ONE file's entry (the recorder flush owns
-// coalescing; this write is the debounced/close/quit boundary). Runs on
-// the serialization queue; a failed read aborts without writing.
-// C-SESSION-DURABILITY: the write applies the SAME capStoreFiles
-// discipline the read path already applies (newest-by-savedAt kept,
-// ties deterministic), so the on-disk store can never silently outgrow
-// MAX_POSITION_FILES between reads.
 export const saveFilePosition = (pathname, entry, io = defaultIo) =>
   serializedStoreMutation(async () => {
     if (!pathname) return false
-    let rawStore
-    try {
-      rawStore = await readStoreStrict(io)
-    } catch (e) {
-      return false
-    }
-    const nextStore = storeWithEntry(rawStore, pathname, entry)
-    const { store: cappedStore } = capStoreFiles(nextStore)
-    try {
-      await writeStore(cappedStore, io)
-      return true
-    } catch (e) {
-      console.warn(`[FilePositionStore][saveFilePosition][BLOCK_POSITION_WRITE_FAILED] ${e}`)
-      return false
-    }
+    const savedAt = Date.now()
+    const { written } = await editPositionStore(io, 'saveFilePosition', store => {
+      const next = storeWithEntry(store, pathname, entry, savedAt)
+      const { store: capped } = capStoreFiles(next)
+      return { next: capped, value: null }
+    })
+    return written
   })
 
-// The rename move: the position follows the new path; a Finder move does
-// not (it never runs through here — the next load prunes the orphan).
 export const moveFilePositionsEntry = (from, to, io = defaultIo) =>
   serializedStoreMutation(async () => {
     if (!from || !to || from === to) return false
-    let rawStore
-    try {
-      rawStore = await readStoreStrict(io)
-    } catch (e) {
-      return false
-    }
-    if (!rawStore.files[from]) return false
-    const nextStore = moveFileEntry(rawStore, from, to)
-    try {
-      await writeStore(nextStore, io)
+    const { written } = await editPositionStore(io, 'moveFilePositionsEntry', store => ({
+      next: store.files[from] ? moveFileEntry(store, from, to) : null,
+      value: null
+    }))
+    if (written) {
       console.debug(
         `[FilePositionStore][moveFilePositionsEntry][BLOCK_POSITION_MOVED] ${from} -> ${to}`
       )
-      return true
-    } catch (e) {
-      console.warn(`[FilePositionStore][moveFilePositionsEntry][BLOCK_POSITION_WRITE_FAILED] ${e}`)
-      return false
     }
+    return written
   })
 // END_BLOCK_POSITION_IO

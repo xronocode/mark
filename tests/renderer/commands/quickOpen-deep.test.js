@@ -486,13 +486,14 @@ describe('QuickOpenCommand — deep coverage', () => {
     it('cancels the pending debounce timer and clears _cancelFn', async () => {
       let cancelDebounce
       delayState.impl = () => {
-        const p = new Promise((resolve) => { setTimeout(resolve, 100) })
-        p.cancel = vi.fn()
-        cancelDebounce = p.cancel
-        return p
+        const pending = new Promise((_, reject) => {
+          cancelDebounce = vi.fn(() => reject(new Error('debounce cancelled')))
+        })
+        pending.cancel = cancelDebounce
+        return pending
       }
 
-      cmd.search('typing')
+      const search = cmd.search('typing')
       // The search is parked inside the debounce.
       expect(typeof cmd._cancelFn).toBe('function')
 
@@ -500,6 +501,8 @@ describe('QuickOpenCommand — deep coverage', () => {
       expect(cancelDebounce).toHaveBeenCalledTimes(1)
       expect(cmd._cancelFn).toBeNull()
       expect(cmd.subcommands).toEqual([])
+      await expect(search).rejects.toThrow('debounce cancelled')
+      expect(mockSearchFn).not.toHaveBeenCalled()
     })
   })
 })

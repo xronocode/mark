@@ -35,3 +35,14 @@ The following hashes identify the files at candidate `26216c17`. The changed pla
 | spec.xml | `fc431216016d3b7c3d3b8a77a9a39965ff275d404a359ce8cb42455630af9817` |
 | plan.xml | `80ce1266ae3477052dc649cdc3130a5f6dd440a55c14ee6f10cb6c05e0853da8` |
 | verification.md | `6805d9c21991da140cb0723969d07224ba240d179686e1f12162ccdafff6693b` |
+
+
+## Review of the replayed verification contract
+
+The product, user and architecture reviews passed in that order on the same inputs. The ledger uses the replayed baseline and identifies separate installed evidence for overlapping Close and Quit, stale participant retirement and paired explicit and ordinary launch from a two-window profile. The review covers the stated requirements and their acceptance evidence definitions. Installed results are recorded against their tested revision.
+
+| Input | SHA-256 |
+| --- | --- |
+| `spec.xml` | `d4068de88dcc07c66b543d52d9d9e74847e09ccb32279e3f68f20ec53f5155e3` |
+| `plan.xml` | `8f10cbd2c2d1a9250d2cc34fdda558f6d6beab1d496897961093e7561bec2058` |
+| `verification.md` | `e347e19ee60e9f237c0e3de80ff3a9c039635678d65ff7043dc74419b754aeae` |

@@ -167,6 +167,89 @@ describe('util/filePositionStore (C-FILE-POSITION-MEMORY)', () => {
     expect(io2.calls.filter(([op]) => op === 'set')).toHaveLength(0)
   })
 
+  it.each([false, true])('preserves a peer position while startup pruning waits (file returned: %s)', async (fileReturned) => {
+    const { loadFilePosition, FILE_POSITIONS_PREFS_KEY } = await load()
+    const io = fakeIo()
+    const seed = { version: 1, files: { '/gone.md': anEntry(), '/primary.md': anEntry() } }
+    io.dump().set(FILE_POSITIONS_PREFS_KEY, seed)
+    const set = io.set
+    io.set = async (key, value, expected) => {
+      if (expected !== undefined && JSON.stringify(expected) !== JSON.stringify(io.dump().get(key))) return false
+      await set(key, value)
+      return true
+    }
+
+    let openStat
+    let finishStat
+    const statEntered = new Promise(resolve => { openStat = resolve })
+    const statReleased = new Promise(resolve => { finishStat = resolve })
+    let hasReturned = false
+    const pruning = loadFilePosition('/primary.md', io, async pathname => {
+      if (pathname !== '/gone.md') return true
+      openStat()
+      const existsAtCheck = fileReturned && hasReturned
+      await statReleased
+      return existsAtCheck
+    })
+    await statEntered
+    const peerEntry = anEntry({ scrollTop: 40 })
+    const updatedPath = fileReturned ? '/gone.md' : '/peer.md'
+    hasReturned = true
+    await set(FILE_POSITIONS_PREFS_KEY, { ...seed, files: { ...seed.files, [updatedPath]: peerEntry } })
+    finishStat()
+    await pruning
+
+    const committed = io.dump().get(FILE_POSITIONS_PREFS_KEY)
+    expect(committed.files[updatedPath]).toEqual(peerEntry)
+    if (!fileReturned) expect(committed.files['/gone.md']).toBeUndefined()
+  })
+
+  it.each(['save', 'move'])('retries a %s after another editor commits', async (operation) => {
+    const { saveFilePosition, moveFilePositionsEntry, FILE_POSITIONS_PREFS_KEY } = await load()
+    const io = fakeIo()
+    const entry = anEntry()
+    const peer = anEntry({ scrollTop: 42 })
+    io.dump().set(FILE_POSITIONS_PREFS_KEY, { version: 1, files: { '/original.md': entry } })
+    const set = io.set
+    let attempted = 0
+    io.set = async (key, value, expected) => {
+      if (++attempted === 1) {
+        await set(key, { version: 1, files: { ...expected.files, '/peer.md': peer } })
+        return false
+      }
+      expect(expected.files['/peer.md']).toEqual(peer)
+      return set(key, value)
+    }
+
+    const result = operation === 'save'
+      ? await saveFilePosition('/edited.md', entry, io)
+      : await moveFilePositionsEntry('/original.md', '/edited.md', io)
+
+    expect(result).toBe(true)
+    expect(attempted).toBe(2)
+    const files = io.dump().get(FILE_POSITIONS_PREFS_KEY).files
+    expect(files['/peer.md']).toEqual(peer)
+    expect(files['/edited.md'].scrollTop).toBe(entry.scrollTop)
+    expect(Boolean(files['/original.md'])).toBe(operation === 'save')
+  })
+
+  it('bounds retries and reports a save that could not commit', async () => {
+    const { saveFilePosition, FILE_POSITIONS_PREFS_KEY } = await load()
+    const io = fakeIo()
+    const profile = { version: 1, files: { '/peer.md': anEntry() } }
+    io.dump().set(FILE_POSITIONS_PREFS_KEY, profile)
+    io.set = vi.fn(async () => false)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      expect(await saveFilePosition('/saved.md', anEntry(), io)).toBe(false)
+      expect(io.set).toHaveBeenCalledTimes(4)
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('BLOCK_POSITION_EDIT_CONFLICT'))
+    } finally {
+      warn.mockRestore()
+    }
+    expect(io.dump().get(FILE_POSITIONS_PREFS_KEY)).toEqual(profile)
+  })
+
   it('saveFilePosition writes one entry; moveFilePositionsEntry moves it (C-6/C-7)', async () => {
     const { saveFilePosition, moveFilePositionsEntry, FILE_POSITIONS_PREFS_KEY } = await load()
     const io = fakeIo()

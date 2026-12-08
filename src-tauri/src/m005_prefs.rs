@@ -37,6 +37,7 @@
 //   MIGRATION_SCHEMA_VERSION_ALPHA - Schema identifier for alpha installs.
 //   KEY_APP_VERSION_CHANNEL - Version channel persisted during migration.
 //   PrefsEntry - One entry in the atomic preferences batch.
+//   FilePositionCompare - Expected committed snapshot for a conditional position write.
 //   PrefsStore - JSON-backed preferences and atomic persistence.
 //   PrefsStore::load_from - Read the store at its profile path.
 //   PrefsStore::save - Persist the backing map.
@@ -48,6 +49,7 @@
 //   PrefsState::from_path - Load a profile fixture for tests.
 //   PrefsState::get - Clone one preference value.
 //   PrefsState::startup_file_position - Clone one position from the committed store.
+//   PrefsState::compare_file_positions - Commit only against the same position store snapshot.
 //   PrefsState::contains_pinned_path - Check exact durable membership of a pinned path.
 //   PrefsState::set - Persist one preference transaction.
 //   PrefsState::set_many - Persist a batch in one atomic transaction.
@@ -74,6 +76,7 @@
 //   restore_workspace - Restore the persisted workspace at startup.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
+//   - C-READING-POSITION-CAS: compare under the rollback-capable preference lock before replacing positions.
 //   - C-COLD-OPEN-POSITION-SNAPSHOT: read one committed position without IO or revision changes.
 //   - C-SIDEBAR-FILES-RECENTS: verify the browser pin fixture against adopted ownership and persisted intent outcomes.
 //   - C-EDITOR-MULTIWINDOW: number public preference reads and notifications in capture order.
@@ -415,11 +418,15 @@ impl PrefsState {
         self.inner
             .lock()
             .expect("PrefsState mutex poisoned")
-            .get("filePositions")
+            .get(KEY_FILE_POSITIONS)
             .and_then(|store| store.get("files"))
             .and_then(|files| files.get(pathname))
             .cloned()
             .unwrap_or(Value::Null)
+    }
+
+    pub(crate) fn compare_file_positions(&self, expected: Value, value: Value) -> std::io::Result<bool> {
+        self.update_many(|data| file_position_update(data, expected, value))
     }
 
     pub(crate) fn contains_pinned_path(&self, path: &str) -> bool {
@@ -768,6 +775,7 @@ pub fn replace_prefs_from_snapshot(
 // The committed list backs explicit pinned opens. Addition requires an
 // adopted document, while removal and ordering remain app-wide actions.
 const KEY_PINNED_FILES: &str = "pinnedFiles";
+const KEY_FILE_POSITIONS: &str = "filePositions";
 
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -883,6 +891,19 @@ pub async fn mt_prefs_get(
     Ok(map.remove(&key).unwrap_or(Value::Null))
 }
 
+#[derive(Deserialize)]
+pub struct FilePositionCompare {
+    expected: Value,
+}
+
+fn file_position_update(data: &Map<String, Value>, expected: Value, value: Value) -> (Vec<PrefsEntry>, bool) {
+    let committed = data.get(KEY_FILE_POSITIONS).unwrap_or(&Value::Null);
+    if committed != &expected {
+        return (Vec::new(), false);
+    }
+    (vec![PrefsEntry { key: KEY_FILE_POSITIONS.into(), value }], true)
+}
+
 /// Write a single pref. Persists synchronously to disk (atomic via
 /// .tmp + rename) AND broadcasts the new full snapshot to every
 /// open window via `mt::user-preference` so cross-window state stays
@@ -895,16 +916,28 @@ pub async fn mt_prefs_get(
 pub async fn mt_prefs_set(
     key: String,
     value: Value,
+    position_compare: Option<FilePositionCompare>,
     app: tauri::AppHandle,
     prefs: State<'_, PrefsState>,
-) -> Result<(), String> {
+) -> Result<Option<bool>, String> {
     if crate::m001_editor_sessions::is_session_preference(&key) {
         return Err("MT_EDITOR_SESSION_OWNERSHIP_REQUIRED".into());
     }
     if key == KEY_PINNED_FILES {
         return Err("MT_PREFS_PIN_INTENT_REQUIRED".into());
     }
-    prefs.set(key.clone(), value).map_err(|e| e.to_string())?;
+    let accepted = if let Some(compare) = position_compare {
+        if key != KEY_FILE_POSITIONS {
+            return Err("MT_PREFS_POSITION_COMPARE_KEY".into());
+        }
+        if !prefs.compare_file_positions(compare.expected, value).map_err(|e| e.to_string())? {
+            return Ok(Some(false));
+        }
+        Some(true)
+    } else {
+        prefs.set(key.clone(), value).map_err(|e| e.to_string())?;
+        None
+    };
     let snapshot = prefs.versioned_public_snapshot();
     // Broadcast to all webviews so cross-window listeners (registered
     // once at boot in src/renderer/src/bootstrap-ipc.js) update their
@@ -918,7 +951,7 @@ pub async fn mt_prefs_set(
         "[Prefs][broadcast][BLOCK_FANOUT count={} key={key}]",
         app.webview_windows().len()
     );
-    Ok(())
+    Ok(accepted)
 }
 
 /// C-SESSION-WRITE-ATOMICITY: write a whole preference batch (the
@@ -1061,6 +1094,42 @@ pub fn restore_workspace(prefs: &PrefsState, sec: &SecurityCtx) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reading_position_compare_persists_one_current_value_and_refuses_a_stale_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("prefs.json");
+        let prefs = PrefsState::from_path(path.clone());
+        let initial = serde_json::json!({"version": 1, "files": {}});
+        let latest = serde_json::json!({"version": 1, "files": {"/peer.md": {"scrollTop": 22}}});
+        assert!(prefs.compare_file_positions(Value::Null, initial.clone()).unwrap());
+        assert!(prefs.compare_file_positions(initial.clone(), latest.clone()).unwrap());
+
+        let committed_bytes = fs::read(&path).unwrap();
+        assert!(!prefs.compare_file_positions(initial.clone(), initial).unwrap());
+        assert_eq!(fs::read(&path).unwrap(), committed_bytes);
+        assert_eq!(prefs.get(KEY_FILE_POSITIONS), Some(latest.clone()));
+        assert_eq!(PrefsState::from_path(path).get(KEY_FILE_POSITIONS), Some(latest));
+    }
+
+    #[test]
+    fn reading_position_compare_write_failure_rolls_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("prefs.json");
+        let prefs = PrefsState::from_path(path.clone());
+        let latest = serde_json::json!({"version": 1, "files": {"/peer.md": {"scrollTop": 22}}});
+        assert!(prefs.compare_file_positions(Value::Null, latest.clone()).unwrap());
+        let committed_bytes = fs::read(&path).unwrap();
+
+        let failed = prefs.update_many_with_rename(
+            |data| file_position_update(data, latest.clone(), Value::Null),
+            &|_, _| Err(std::io::Error::other("test promotion failure")),
+        );
+
+        assert!(failed.is_err());
+        assert_eq!(prefs.get(KEY_FILE_POSITIONS), Some(latest));
+        assert_eq!(fs::read(path).unwrap(), committed_bytes);
+    }
 
     #[test]
     fn cold_open_position_reads_only_the_exact_committed_record() {
