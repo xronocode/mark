@@ -242,12 +242,14 @@
 //   restoreRowFocus - focus a surviving row or heading after a focused row disappears.
 //   pinnedRows / usePinMenu / onDrop - display stored order and dispatch path-keyed pin intent.
 //   nextPinMenuId - bind each rendered menu and its handlers to one opening.
+//   onPinMenuEscapeRelease - keep Find from taking focus after Pinned actions closes on Escape.
 //   tabStripVisible - use effective editor readiness and document count for the empty Pinned hint.
 //   currentPinTarget / capturePinCurrent / pinCurrentFile - capture the eligible current document and pin it from the empty pane.
 //   handlePinCurrentKeydown - capture the same current document for keyboard activation.
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-MULTIWINDOW-REBASED: keep the restored pinned action trigger focused through Escape release.
 //   - C-SIDEBAR-FILES-RECENTS T-030: retry a failed history listener while Recent is visible and reconcile missed changes after reconnecting.
 //   - C-EDITOR-TAB-STRIP-DEFAULT: use the effective tab strip for the Pinned prompt on Welcome.
 //   - C-SIDEBAR-FILES-RECENTS T-030: expire pinned menus with their captured rows and bind actions to one opening.
@@ -833,9 +835,21 @@ function usePinMenu(action, event) {
   if (pinnedStore.isPinned(destination)) return pinnedStore.MOVE_PINNED_BY_PATH({ path, destination, position: action })
 }
 
+function clearPinMenuEscapeRelease() {
+  window.removeEventListener('keyup', onPinMenuEscapeRelease, true)
+}
+
+function onPinMenuEscapeRelease(event) {
+  if (event.key !== 'Escape') return
+  // Find handles Escape on keyup and otherwise takes focus back into the editor.
+  event.stopPropagation()
+  clearPinMenuEscapeRelease()
+}
+
 function handlePinMenuKeys(event) {
   if (event.key === 'Escape' || event.key === 'Tab') {
     if (event.key === 'Escape') {
+      window.addEventListener('keyup', onPinMenuEscapeRelease, true)
       event.preventDefault()
       event.stopPropagation()
     }
@@ -903,6 +917,7 @@ function onGlobalPointerDown(event) {
 }
 
 function onWindowBlur() {
+  clearPinMenuEscapeRelease()
   windowActive.value = false
   updateHistoryRetry()
   scheduleStats(pathsToStat.value)
@@ -986,6 +1001,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  clearPinMenuEscapeRelease()
   disposed = true
   clearTimeout(historyRetryTimer)
   clearTimeout(midnightTimer)

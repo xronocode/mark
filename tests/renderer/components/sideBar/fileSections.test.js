@@ -1372,6 +1372,48 @@ describe('components/sideBar/fileSections.vue', () => {
     expect(invoke.mock.calls.filter(([command]) => command === 'mt_prefs_mutate_pin')).toHaveLength(0)
   })
 
+  it('keeps the pinned action trigger focused through the Escape release', async () => {
+    await mountSections('pinned')
+    const trigger = row('/tmp/pin-a.md', 'pinned').get('.section-row-actions')
+    const documentKeyup = vi.fn()
+    document.addEventListener('keyup', documentKeyup)
+    try {
+      await trigger.trigger('click')
+      const menu = pane('pinned').get('[role="menu"]')
+      await menu.trigger('keydown', { key: 'Escape' })
+      expect(document.activeElement).toBe(trigger.element)
+      await trigger.trigger('keyup', { key: 'ArrowDown' })
+      expect(documentKeyup).toHaveBeenCalledTimes(1)
+      await trigger.trigger('keyup', { key: 'Escape' })
+      expect(documentKeyup).toHaveBeenCalledTimes(1)
+      expect(document.activeElement).toBe(trigger.element)
+      await trigger.trigger('keyup', { key: 'Escape' })
+      expect(documentKeyup).toHaveBeenCalledTimes(2)
+    } finally {
+      document.removeEventListener('keyup', documentKeyup)
+    }
+  })
+
+  it.each(['blur', 'unmount'])('releases the pending pinned menu Escape handler on %s', async (reason) => {
+    await mountSections('pinned')
+    const trigger = row('/tmp/pin-a.md', 'pinned').get('.section-row-actions')
+    const documentKeyup = vi.fn()
+    document.addEventListener('keyup', documentKeyup)
+    try {
+      await trigger.trigger('click')
+      await pane('pinned').get('[role="menu"]').trigger('keydown', { key: 'Escape' })
+      if (reason === 'blur') window.dispatchEvent(new Event('blur'))
+      else {
+        wrapper.unmount()
+        wrapper = null
+      }
+      document.body.dispatchEvent(new KeyboardEvent('keyup', { key: 'Escape', bubbles: true }))
+      expect(documentKeyup).toHaveBeenCalledTimes(1)
+    } finally {
+      document.removeEventListener('keyup', documentKeyup)
+    }
+  })
+
   it('lets Tab leave pinned actions and keeps focus on an outside dismissal', async () => {
     await mountSections('pinned')
     const panel = pane('pinned')
