@@ -1,7 +1,12 @@
 <template>
   <div ref="strip" class="editor-tabs">
     <div ref="tabContainer" class="scrollable-tabs">
-      <ul ref="tabDropContainer" class="tabs-container">
+      <ul
+        ref="tabDropContainer"
+        class="tabs-container"
+        @pointerdown.capture="onTabPointerDown"
+        @click.capture="suppressClickFromDrag"
+      >
         <li
           v-for="file of tabs"
           :key="file.id"
@@ -12,7 +17,7 @@
           :aria-description="pinnedStore.isPinned(file.pathname) ? t('sideBar.tree.pinned') : undefined"
           tabindex="0"
           @keydown="handleTabKeydown($event, file)"
-          @click.stop="!suppressDragClick && selectFile(file)"
+          @click.stop="selectFile(file)"
           @click.middle="closeTab(file.id)"
           @contextmenu.prevent="handleContextMenu($event, file)"
         >
@@ -147,6 +152,7 @@
 // FILE: src/renderer/src/components/editorWithTabs/tabs.vue
 // VERSION: 1.7.0
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-TAB-STRIP-DEFAULT T-040: ignore the release click of a cancelled tab drag until a fresh primary press.
 //   - C-EDITOR-TAB-STRIP-DEFAULT T-040: restore focus if keyed projection moves the focused tab.
 //   - C-EDITOR-TAB-STRIP-DEFAULT: cancel rendered copy when its captured document is no longer current.
 //   - 2026-12-04 C-EDITOR-TAB-STRIP-DEFAULT T-040: render committed pins first and constrain reorder to their canonical group.
@@ -228,7 +234,6 @@ let drake = null
 let dragSource = null
 let dragDestination = null
 let stopDragValidation
-let dragClickTimer
 let suppressDragClick = false
 let userScrolledPastActive = false
 const pinDrag = createEditorPinDrag(() => layoutStore.showSideBar)
@@ -291,6 +296,17 @@ const selectFile = (file) => {
   if (file.id !== currentFile.value.id) {
     editorStore.UPDATE_CURRENT_FILE(file)
   }
+}
+
+// A destination change can cancel the drag while the pointer is still down.
+const onTabPointerDown = (event) => {
+  if (event.isPrimary && event.button === 0) suppressDragClick = false
+}
+
+const suppressClickFromDrag = (event) => {
+  if (!suppressDragClick || event.detail === 0) return
+  event.preventDefault()
+  event.stopPropagation()
 }
 
 const handleTabKeydown = (event, file) => {
@@ -649,7 +665,6 @@ onMounted(() => {
     const tab = editorStore.tabs.find(({ id }) => id === el.dataset.id)
     if (!tab) return
     suppressDragClick = true
-    clearTimeout(dragClickTimer)
     dragSource = {
       id: tab.id,
       element: el,
@@ -678,7 +693,6 @@ onMounted(() => {
     pinDrag.end()
     dragSource = null
     dragDestination = null
-    dragClickTimer = setTimeout(() => { suppressDragClick = false }, 0)
     if (finished?.focused) {
       void nextTick(() => {
         if (document.activeElement !== document.body) return
@@ -757,7 +771,6 @@ onBeforeUnmount(() => {
     pinDrag.cancel()
     drake.destroy()
   }
-  clearTimeout(dragClickTimer)
   clearTimeout(pendingDocumentCopy)
 
   // Remove event listeners

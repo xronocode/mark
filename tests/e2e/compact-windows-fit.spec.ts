@@ -959,3 +959,73 @@ test.describe('editor-tab-strip FIT-02 popup handoff at 600 × 400', () => {
     }
   }
 })
+
+test.describe('editor-tab-strip DRAG-02 reorder destination changes mid-gesture', () => {
+  for (const change of ['rename', 'close', 'pin'] as const) {
+    test('a cancelled drag does not activate another tab after destination ' + change, async ({ page }) => {
+      const [source, destination, neighbor, current] = ['a', 'b', 'c', 'peer']
+        .map(name => '/tmp/drag-destination/' + name + '.md')
+      await atSize(page, 1000, 600)
+      await installCompactPrefs(page)
+      await bootEditor(page)
+      const paths = [source, destination, neighbor, current]
+      for (const path of paths) await openFileTab(page, path, '# ' + path)
+      const strip = page.locator('.tabs-container')
+      const row = (path: string) => strip.locator('li[title="' + path + '"]:not(.gu-mirror)')
+      await expect(row(current)).toHaveAttribute('aria-current', 'true')
+      await row(source).focus()
+      const from = await row(source).boundingBox()
+      const to = await row(destination).boundingBox()
+      if (!from || !to) throw new Error('Expected visible drag source and destination')
+      const release = { x: to.x + to.width * 0.25, y: to.y + to.height / 2 }
+      await page.mouse.move(from.x + from.width * 0.35, from.y + from.height / 2)
+      await page.mouse.down()
+      try {
+        await page.mouse.move(release.x, release.y, { steps: 10 })
+        await expect(strip.locator('.gu-mirror')).toHaveCount(1)
+        await page.evaluate(({ change, destination }) => {
+          const w = window as any
+          const pinia = (document.querySelector('#app') as any).__vue_app__.config.globalProperties.$pinia
+          const editor = pinia._s.get('editor')
+          const target = editor.tabs.find((tab: { pathname: string }) => tab.pathname === destination)
+          if (change === 'pin') {
+            w.__prefsState.pinnedFiles = [destination]
+            w.__emitFakeEvent('mt::pins::changed', null)
+          } else if (change === 'close') {
+            void editor.CLOSE_TAB(target)
+          } else {
+            target.pathname = destination + '.renamed.md'
+          }
+        }, { change, destination })
+        await expect(strip.locator('.gu-mirror')).toHaveCount(0)
+        if (change === 'pin') {
+          // Both ends of the cancelled pointer gesture now target the
+          // source, so the browser will emit a real click on that tab.
+          await expect.poll(() => page.evaluate(({ x, y }) =>
+            document.elementFromPoint(x, y)?.closest('li')?.getAttribute('title'), release)).toBe(source)
+          await page.evaluate(() => new Promise<void>(resolve => {
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+          }))
+        }
+      } finally {
+        await page.mouse.up()
+      }
+      await expect(row(current)).toHaveAttribute('aria-current', 'true')
+      await expect(row(source)).toBeFocused()
+      const readCanonical = () => page.evaluate(() => {
+        const pinia = (document.querySelector('#app') as any).__vue_app__.config.globalProperties.$pinia
+        return pinia._s.get('editor').tabs.map((tab: { pathname: string }) => tab.pathname)
+      })
+      const expected = change === 'close' ? [source, neighbor, current]
+        : change === 'rename' ? [source, destination + '.renamed.md', neighbor, current] : paths
+      expect(await readCanonical()).toEqual(expected)
+
+      // Moving focus with the keyboard and making a fresh click work
+      // immediately after discarding a release from the old gesture.
+      await row(neighbor).press('Enter')
+      await expect(row(neighbor)).toHaveAttribute('aria-current', 'true')
+      await row(source).click({ position: { x: 20, y: 12 } })
+      await expect(row(source)).toHaveAttribute('aria-current', 'true')
+    })
+  }
+})
