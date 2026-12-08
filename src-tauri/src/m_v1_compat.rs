@@ -61,6 +61,7 @@
 // END_MODULE_MAP
 //
 // CHANGE_SUMMARY:
+//   - C-EDITOR-TAB-STRIP-DEFAULT: bootstrap uses the same stored visibility choice as the native View menu.
 //   - C-COLD-OPEN-POSITION-SNAPSHOT: attach one authorized position during primary startup.
 //   - C-EDITOR-MULTIWINDOW: send a numbered preference snapshot to legacy listeners.
 //   - C-EDITOR-MULTIWINDOW T-003: track delivered tickets and notify their owner on expiry.
@@ -164,10 +165,7 @@ pub async fn mt_request_keybindings(
         .get("sideBarVisibility")
         .and_then(|v| v.as_bool())
         .unwrap_or(true);
-    let tab_bar_visibility = prefs
-        .get("tabBarVisibility")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(true);
+    let tab_bar_visibility = prefs.startup_tab_bar_visibility();
     let source_code_mode_enabled = prefs
         .get("sourceCodeModeEnabled")
         .and_then(|v| v.as_bool())

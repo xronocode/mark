@@ -45,7 +45,7 @@
 //   ContextMenuItemSpec - Validated renderer payload for a native context-menu row.
 //   standard_menu - Returns the renderer-facing application-menu taxonomy.
 //   mt_menu_taxonomy - Exposes the application-menu taxonomy through Tauri IPC.
-//   build_native_menu - Builds the installed native application menu.
+//   build_native_menu - Builds the native application menu with the committed startup tab-bar check.
 //   dispatch_application_menu - Route application actions and addressed editor menu commands.
 //   dispatch_focused_editor_command - Emit a menu command only to the captured or last-focused editor.
 //   mt_menu_set_open_documents_label - Updates the native Open documents label to match the renderer locale.
@@ -59,6 +59,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-TAB-STRIP-DEFAULT: seed Toggle Tab Bar from the committed choice before the first native View menu opens.
 //   - C-EDITOR-TAB-STRIP-DEFAULT T-020: bind popup View actions to the invoking window across native menu focus changes.
 //   - 2026-12-03 C-SIDEBAR-FILES-RECENTS T-040: route View › Open documents
 //     once to the originating editor and synchronize its localized label.
@@ -1096,6 +1097,9 @@ pub fn build_native_menu<R: tauri::Runtime>(
     handle: &tauri::AppHandle<R>,
 ) -> tauri::Result<tauri::menu::Menu<R>> {
     use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
+    use tauri::Manager;
+
+    let tab_bar_checked = handle.state::<crate::m005_prefs::PrefsState>().startup_tab_bar_visibility();
 
     // ── File menu ────────────────────────────────────────────────────
     let file_submenu = SubmenuBuilder::with_id(handle, "file", "File")
@@ -1393,7 +1397,7 @@ pub fn build_native_menu<R: tauri::Runtime>(
         )
         .item(
             &tauri::menu::CheckMenuItemBuilder::with_id("view.toggle-tabbar", "Toggle Tab Bar")
-                .checked(true)
+                .checked(tab_bar_checked)
                 .build(handle)?,
         )
         .item(&MenuItemBuilder::with_id("view.open-documents", "Open documents").build(handle)?)

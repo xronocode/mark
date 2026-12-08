@@ -48,6 +48,7 @@
 //   PrefsState::boot - Load the profile and initialize legacy migration state.
 //   PrefsState::from_path - Load a profile fixture for tests.
 //   PrefsState::get - Clone one preference value.
+//   PrefsState::startup_tab_bar_visibility - Read the canonical visibility choice without writing preferences.
 //   PrefsState::startup_file_position - Clone one position from the committed store.
 //   PrefsState::compare_file_positions - Commit only against the same position store snapshot.
 //   PrefsState::contains_pinned_path - Check exact durable membership of a pinned path.
@@ -76,6 +77,7 @@
 //   restore_workspace - Restore the persisted workspace at startup.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-TAB-STRIP-DEFAULT: share the read-only startup visibility choice with the native View menu and editor bootstrap.
 //   - C-READING-POSITION-CAS: compare under the rollback-capable preference lock before replacing positions.
 //   - C-COLD-OPEN-POSITION-SNAPSHOT: read one committed position without IO or revision changes.
 //   - C-SIDEBAR-FILES-RECENTS: verify the browser pin fixture against adopted ownership and persisted intent outcomes.
@@ -411,6 +413,11 @@ impl PrefsState {
             .expect("PrefsState mutex poisoned")
             .get(key)
             .cloned()
+    }
+
+    /// Resolve the canonical startup choice without reading aliases or writing defaults.
+    pub(crate) fn startup_tab_bar_visibility(&self) -> bool {
+        self.get("tabBarVisibility").and_then(|value| value.as_bool()).unwrap_or(true)
     }
 
     /// Snapshot a single authorized pathname's position without persistence.
@@ -1186,6 +1193,26 @@ mod tests {
     }
     use serde_json::json;
     use tempfile::TempDir;
+
+    #[test]
+    fn startup_tab_bar_visibility_uses_only_the_canonical_boolean_without_writing() {
+        for (profile, expected) in [
+            (json!({"tabBarVisibility": false, "showTabBar": true}), false),
+            (json!({"tabBarVisibility": true, "tabBarVisible": false}), true),
+            (json!({"tabBarVisibility": null, "showTabBar": false}), true),
+            (json!({"tabBarVisibility": "false", "showTabBar": false}), true),
+            (json!({"tabBarVisible": false}), true),
+        ] {
+            let dir = TempDir::new().unwrap();
+            let path = dir.path().join("preferences.json");
+            let bytes = serde_json::to_vec(&profile).unwrap();
+            std::fs::write(&path, &bytes).unwrap();
+            let prefs = PrefsState::from_path(path.clone());
+
+            assert_eq!(prefs.startup_tab_bar_visibility(), expected, "{profile}");
+            assert_eq!(std::fs::read(path).unwrap(), bytes);
+        }
+    }
 
     #[test]
     fn pin_intent_matches_browser_contract_fixture() {
