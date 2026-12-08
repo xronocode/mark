@@ -10,7 +10,7 @@
 //            from main process). Per-component listeners that fire
 //            AFTER user interaction stay in their component as bus.on
 //            or local listen() calls.
-//   DEPENDS: @tauri-apps/api/event, @tauri-apps/api/core, @tauri-apps/api/window,
+//   DEPENDS: Vue watch, @tauri-apps/api/event, @tauri-apps/api/core, @tauri-apps/api/window,
 //            services/notification,
 //            util/bookmarkPersistenceWarning, pinia stores
 //            (preferences, project, editor) and the dynamically imported
@@ -22,6 +22,7 @@
 //            retained as migration provenance.
 //
 // CHANGE_SUMMARY:
+//   - C-EDITOR-MULTIWINDOW: sync the New Window menu label when the active translation changes.
 //   - C-COLD-OPEN-POSITION-SNAPSHOT: prune positions after successful startup adoption.
 //   - C-EDITOR-MULTIWINDOW: drop stale native preference broadcasts before any view refresh.
 //   - C-EDITOR-MULTIWINDOW T-003: discard an unconfirmed tab only through the ticket-aware store action.
@@ -56,6 +57,7 @@
 //                elapsed_ms (window.__BOOT_T0__ anchor when present, else
 //                performance.now() origin). See V-M-025 ordering invariants.
 
+import { watch } from 'vue'
 import { listen } from '@tauri-apps/api/event'
 import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
@@ -162,12 +164,6 @@ const setupIpcListenersImpl = async () => {
     })
     : null
 
-  const syncNewWindowLabel = () => {
-    if (isEditor) return invoke('mt_menu_set_new_window_label', { label: t('commands.file.newWindow') })
-      .catch(error => console.warn('[boot][menu][BLOCK_NEW_WINDOW_LABEL_FAILED]', error))
-    return Promise.resolve()
-  }
-
   // C-15 T-M5: fetch build capabilities once at boot — MAS builds hide
   // sandbox-hostile surfaces (command registry + settings UI). The store
   // keeps fail-open desktop defaults, so the gate only prunes when the
@@ -211,7 +207,7 @@ const setupIpcListenersImpl = async () => {
     listen('mt::current-language', (event) => {
       const lang = event?.payload
       if (typeof lang === 'string' && lang) {
-        void Promise.resolve(setLanguage(lang)).then(syncNewWindowLabel)
+        void setLanguage(lang)
         bus.emit('language-changed', lang)
       }
     }),
@@ -535,7 +531,13 @@ const setupIpcListenersImpl = async () => {
       })
     }).catch(() => console.warn('[boot][session][BLOCK_RECOVERY_NOTICE_FAILED]'))
   }
-  void syncNewWindowLabel()
+  if (isEditor) {
+    // Startup preferences can load the locale after IPC listeners are ready.
+    watch(() => t('commands.file.newWindow'), (label) => {
+      void invoke('mt_menu_set_new_window_label', { label })
+        .catch(error => console.warn('[boot][menu][BLOCK_NEW_WINDOW_LABEL_FAILED]', error))
+    }, { immediate: true })
+  }
   setTimeout(() => editorStore.END_BOOT_PHASE(), 0)
 }
 

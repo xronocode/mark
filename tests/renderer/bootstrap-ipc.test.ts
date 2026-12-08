@@ -27,9 +27,13 @@
 
 // ─── per-file mocks ────────────────────────────────────────────────
 
+import { ref } from 'vue'
+
 const setLanguageMock = vi.fn()
-vi.mock('@/i18n', () => ({ setLanguage: setLanguageMock, t: (k: string) => k }))
-vi.mock('./i18n', () => ({ setLanguage: setLanguageMock, t: (k: string) => k }))
+let newWindowLabel = ref('commands.file.newWindow')
+const translate = (key: string) => key === 'commands.file.newWindow' ? newWindowLabel.value : key
+vi.mock('@/i18n', () => ({ setLanguage: setLanguageMock, t: translate }))
+vi.mock('./i18n', () => ({ setLanguage: setLanguageMock, t: translate }))
 
 const busEmitMock = vi.fn()
 const busOnMock = vi.fn()
@@ -113,6 +117,7 @@ async function freshBootstrap(): Promise<{
   Object.values(__projectStub).forEach((v: any) => v?.mockReset?.())
   Object.values(__editorStub).forEach((v: any) => v?.mockReset?.())
   setLanguageMock.mockReset()
+  newWindowLabel = ref('commands.file.newWindow')
   busEmitMock.mockReset()
 
   vi.doMock('@/ipc/contract/listener', () => ({
@@ -459,6 +464,24 @@ describe('bootstrap-ipc / setupIpcListeners', () => {
     })
   })
 
+  it('updates the native New Window label after a late startup locale load', async () => {
+    const { setupIpcListeners } = await freshBootstrap()
+    const { invoke } = await import('@tauri-apps/api/core')
+    await setupIpcListeners()
+    expect(invoke).toHaveBeenCalledWith('mt_menu_set_new_window_label', {
+      label: 'commands.file.newWindow'
+    })
+
+    newWindowLabel.value = 'Nouvelle fenêtre'
+
+    await vi.waitFor(() => {
+      expect(invoke).toHaveBeenLastCalledWith('mt_menu_set_new_window_label', {
+        label: 'Nouvelle fenêtre'
+      })
+    })
+    expect(setLanguageMock).not.toHaveBeenCalled()
+  })
+
   describe('mt::current-language', () => {
     it('keeps editor language changes working when the native label update fails', async () => {
       const { setupIpcListeners, handlers } = await freshBootstrap()
@@ -468,12 +491,15 @@ describe('bootstrap-ipc / setupIpcListeners', () => {
       try {
         await setupIpcListeners()
         invoke.mockRejectedValueOnce(failure)
+        setLanguageMock.mockImplementationOnce(async () => {
+          newWindowLabel.value = 'Neues Fenster'
+        })
         handlers.get('mt::current-language')!({ payload: 'de' })
         await vi.waitFor(() => {
           expect(warn).toHaveBeenCalledWith('[boot][menu][BLOCK_NEW_WINDOW_LABEL_FAILED]', failure)
         })
         expect(invoke).toHaveBeenLastCalledWith('mt_menu_set_new_window_label', {
-          label: 'commands.file.newWindow'
+          label: 'Neues Fenster'
         })
         expect(busEmitMock).toHaveBeenCalledExactlyOnceWith('language-changed', 'de')
       } finally {
