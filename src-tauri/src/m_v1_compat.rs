@@ -61,6 +61,7 @@
 // END_MODULE_MAP
 //
 // CHANGE_SUMMARY:
+//   - C-COLD-OPEN-POSITION-SNAPSHOT: attach one authorized position during primary startup.
 //   - C-EDITOR-MULTIWINDOW: send a numbered preference snapshot to legacy listeners.
 //   - C-EDITOR-MULTIWINDOW T-003: track delivered tickets and notify their owner on expiry.
 //   - 2026-11-15 C-SETTINGS-WINDOW-RESTORE: unminimize and show existing
@@ -675,18 +676,21 @@ pub(crate) fn emit_external_open(
     app: &tauri::AppHandle,
     editor: &crate::m001_editor_windows::EditorTarget,
     request: &crate::LaunchOpen,
+    include_startup_position: bool,
 ) -> Result<(), String> {
     emit_open_new_tab_with_options(app, editor.label(), &request.path, OpenOptions {
         preview: request.preview,
         watch: request.watch,
         diff: request.diff,
         external: Some((editor, request)),
+        include_startup_position,
         ..Default::default()
     }).map(drop)
 }
 
 #[derive(Default)]
 struct OpenOptions<'a> {
+    include_startup_position: bool,
     preview: bool,
     watch: bool,
     diff: bool,
@@ -710,7 +714,7 @@ fn emit_open_new_tab_with_options(
     pathname: &str,
     options: OpenOptions<'_>,
 ) -> Result<OpenedDocument, String> {
-    let OpenOptions { preview: preview_mode, watch: watch_mode, diff: diff_mode, restored, external, picker, restore_owner, defer_selection, pinned } = options;
+    let OpenOptions { preview: preview_mode, watch: watch_mode, diff: diff_mode, restored, external, picker, restore_owner, defer_selection, pinned, include_startup_position } = options;
     use crate::m001_editor_windows::{EditorWindows, OpenAdmission, OPEN_ADOPTION_TIMEOUT};
     use std::path::Path;
 
@@ -792,6 +796,9 @@ fn emit_open_new_tab_with_options(
         }
         document["watchMode"] = json!(watch_mode);
         document["diffMode"] = json!(diff_mode);
+        if include_startup_position {
+            document["startupFilePosition"] = app.state::<PrefsState>().startup_file_position(path);
+        }
         document["openTicket"] = json!(ticket.wire());
         if defer_selection {
             document["selected"] = json!(false);

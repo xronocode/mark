@@ -344,7 +344,10 @@ fn deliver_launch_open(
     } else {
         ("BLOCK_DIRECT_EMIT", "BLOCK_DIRECT_EMIT_FAILED")
     };
-    match m_v1_compat::emit_external_open(app, editor, request) {
+    // The original editor's initial drain can restore the committed position
+    // without making its adoption ticket wait for a renderer preference read.
+    let include_startup_position = origin == "pending_opens" && editor.label() == "main";
+    match m_v1_compat::emit_external_open(app, editor, request, include_startup_position) {
         Ok(()) => safe_eprintln!("[main][{origin}][{success} path={path}]"),
         Err(error) => {
             safe_eprintln!("[main][{origin}][{failure} path={path} err={error}]");

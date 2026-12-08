@@ -2072,14 +2072,18 @@ export const useEditorStore = defineStore('editor', {
         // setMarkdownToEditor's identical-markdown early return skips the
         // cursor (corner C-4). Block-key cursors are session-scoped and never
         // persisted; muyaIndexCursor (line/ch) is the durable representation.
-        // The await runs BEFORE any tab surgery: closing a saved blank tab
+        // The startup ticket may supply an explicit position or null from the
+        // native store. Other opens read the serialized preferences before
+        // any tab surgery: closing a saved blank tab
         // and activating the new one must stay in one synchronous run, or
         // Vue flushes a tab-less editor state between them and unmounts the
         // whole editor column (the review wave's boot-remount regression).
         let restored = null
         if (pathname) {
           try {
-            const entry = await loadFilePosition(pathname)
+            const entry = nativeOpenTicket && Object.hasOwn(markdownDocument, 'startupFilePosition')
+              ? markdownDocument.startupFilePosition
+              : await loadFilePosition(pathname)
             restored = entry ? clampEntryToMarkdown(entry, markdown) : null
           } catch (e) {
             console.warn(`[editor][position][BLOCK_POSITION_RESTORE_FAILED] ${e}`)

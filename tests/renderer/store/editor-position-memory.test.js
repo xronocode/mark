@@ -230,6 +230,32 @@ describe('store/editor.js — C-FILE-POSITION-MEMORY', () => {
     expect(restored.muyaIndexCursor.focus.line).toBe(3)
   })
 
+  it.each([
+    [{ scrollTop: 120, muyaIndexCursor: { anchor: { line: 999, ch: 99 }, focus: { line: 999, ch: 99 } }, savedAt: 1 }, 120, 3],
+    [null, undefined, undefined],
+    [{ scrollTop: -1, muyaIndexCursor: { anchor: {} } }, undefined, undefined]
+  ])('adopts a native startup file with snapshot %j while preference reads are pending', async (snapshot, scrollTop, line) => {
+    const pathname = '/docs/report.md'
+    let finishPreferenceRead
+    const preferenceRead = new Promise((resolve) => { finishPreferenceRead = resolve })
+    loadFilePosition.mockImplementation(() => preferenceRead)
+    const opening = editorStore.NEW_TAB_WITH_CONTENT({
+      markdownDocument: { pathname, filename: 'report.md', markdown: '# t\n\nbody\n', startupFilePosition: snapshot },
+      nativeOpenTicket: 'startup-ticket'
+    })
+
+    try {
+      expect(loadFilePosition).not.toHaveBeenCalled()
+      expect(editorStore.currentFile.pathname).toBe(pathname)
+      expect(editorStore.currentFile.scrollTop).toBe(scrollTop)
+      expect(editorStore.currentFile.muyaIndexCursor?.anchor.line).toBe(line)
+    } finally {
+      finishPreferenceRead(null)
+      loadFilePosition.mockResolvedValue(null)
+      await opening
+    }
+  })
+
   it('NEW_TAB_WITH_CONTENT without a saved entry keeps the default state', async () => {
     loadFilePosition.mockResolvedValue(null)
     await editorStore.NEW_TAB_WITH_CONTENT({

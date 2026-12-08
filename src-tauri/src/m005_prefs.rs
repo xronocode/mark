@@ -1,4 +1,4 @@
-// MODULE_CONTRACT
+// START_MODULE_CONTRACT
 //   PURPOSE: M-005 mt-prefs. Persistent key/value store + workspace-set
 //            command that flips SecurityCtx sandbox. The legacy v1.x
 //            import once deferred here shipped as the m005_migrate
@@ -28,8 +28,53 @@
 //            docs/verification-plan.xml V-M-005;
 //            .grace/changes/archive/C-13 (migration retirement).
 //   STATUS:  Phase-B3 step-1 lite shipped.
-//
-// CHANGE_SUMMARY:
+//   ROLE: RUNTIME
+//   MAP_MODE: EXPORTS
+// END_MODULE_CONTRACT
+// START_MODULE_MAP
+//   KEY_WORKSPACE_ROOT - Preference key for the active workspace root.
+//   KEY_MIGRATION_NS - Preference namespace for the migration marker.
+//   MIGRATION_SCHEMA_VERSION_ALPHA - Schema identifier for alpha installs.
+//   KEY_APP_VERSION_CHANNEL - Version channel persisted during migration.
+//   PrefsEntry - One entry in the atomic preferences batch.
+//   PrefsStore - JSON-backed preferences and atomic persistence.
+//   PrefsStore::load_from - Read the store at its profile path.
+//   PrefsStore::save - Persist the backing map.
+//   PrefsStore::get - Borrow a preference from the map.
+//   PrefsStore::set - Set a preference in the map.
+//   PrefsStore::all - Borrow the whole preference map.
+//   PrefsState - Committed preferences behind a store mutex.
+//   PrefsState::boot - Load the profile and initialize legacy migration state.
+//   PrefsState::from_path - Load a profile fixture for tests.
+//   PrefsState::get - Clone one preference value.
+//   PrefsState::startup_file_position - Clone one position from the committed store.
+//   PrefsState::contains_pinned_path - Check exact durable membership of a pinned path.
+//   PrefsState::set - Persist one preference transaction.
+//   PrefsState::set_many - Persist a batch in one atomic transaction.
+//   PrefsState::update - Transform one key under the persistence lock.
+//   PrefsState::update_many - Transform related keys under the persistence lock.
+//   PrefsState::update_many_with_rename - Inject the last write step in a batch update test.
+//   PrefsState::get_many - Read a consistent subset of preference values.
+//   PrefsState::update_with_rename - Inject the last write step in a single-key update test.
+//   PrefsState::public_snapshot - Capture public preferences without private session data.
+//   PrefsState::versioned_public_snapshot - Order the capture of public preferences.
+//   PrefsState::all - Clone the full committed preference map.
+//   PrefsState::replace_from_snapshot - Restore a profile while holding the store lock.
+//   replace_prefs_from_snapshot - Restore a profile without a running preference state.
+//   PinPosition - Requested placement for a path-keyed pin intent.
+//   PinIntent - Supported mutations of the committed pin list.
+//   mt_prefs_mutate_pin - Apply a pin intent using the editor's native document ownership.
+//   mt_prefs_get - Read one allowed preference.
+//   mt_prefs_set - Persist one allowed preference.
+//   mt_prefs_set_many - Persist an allowed preference batch.
+//   mt_prefs_get_many - Read an allowed preference batch.
+//   mt_prefs_get_all - Read the public preference snapshot.
+//   workspace_set_inner - Apply the authorized workspace preference.
+//   mt_workspace_set - Change the workspace for the calling editor.
+//   restore_workspace - Restore the persisted workspace at startup.
+// END_MODULE_MAP
+// START_CHANGE_SUMMARY
+//   - C-COLD-OPEN-POSITION-SNAPSHOT: read one committed position without IO or revision changes.
 //   - C-SIDEBAR-FILES-RECENTS: verify the browser pin fixture against adopted ownership and persisted intent outcomes.
 //   - C-EDITOR-MULTIWINDOW: number public preference reads and notifications in capture order.
 //   - C-EDITOR-MULTIWINDOW T-004: serve a private one-shot recovery notice to the ready primary editor.
@@ -102,6 +147,7 @@
 //     fresh from_path re-read; the save machinery, get/get_many/all,
 //     from_path, the quarantine path, the migration marker and the
 //     command bodies are untouched, no new command.
+// END_CHANGE_SUMMARY
 
 use crate::m013b::SecurityCtx;
 use crate::mt_paths;
@@ -362,6 +408,18 @@ impl PrefsState {
             .expect("PrefsState mutex poisoned")
             .get(key)
             .cloned()
+    }
+
+    /// Snapshot a single authorized pathname's position without persistence.
+    pub(crate) fn startup_file_position(&self, pathname: &str) -> Value {
+        self.inner
+            .lock()
+            .expect("PrefsState mutex poisoned")
+            .get("filePositions")
+            .and_then(|store| store.get("files"))
+            .and_then(|files| files.get(pathname))
+            .cloned()
+            .unwrap_or(Value::Null)
     }
 
     pub(crate) fn contains_pinned_path(&self, path: &str) -> bool {
@@ -1003,6 +1061,34 @@ pub fn restore_workspace(prefs: &PrefsState, sec: &SecurityCtx) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cold_open_position_reads_only_the_exact_committed_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("prefs.json");
+        let prefs = PrefsState::from_path(path.clone());
+        assert_eq!(prefs.startup_file_position("/docs/main.md"), Value::Null);
+
+        let record = serde_json::json!({
+            "scrollTop": 120,
+            "muyaIndexCursor": {"anchor": {"line": 8, "ch": 4}, "focus": {"line": 8, "ch": 4}},
+            "savedAt": 100
+        });
+        prefs.set("filePositions".into(), serde_json::json!({
+            "version": 1,
+            "files": {
+                "/docs/main.md": record.clone(),
+                "/other/main.md": {"scrollTop": 299}
+            }
+        })).unwrap();
+        let bytes_before = fs::read(&path).unwrap();
+        let revision_before = prefs.next_snapshot_revision.load(Ordering::Relaxed);
+
+        assert_eq!(prefs.startup_file_position("/docs/main.md"), record);
+        assert_eq!(prefs.startup_file_position("/docs/missing.md"), Value::Null);
+        assert_eq!(fs::read(&path).unwrap(), bytes_before);
+        assert_eq!(prefs.next_snapshot_revision.load(Ordering::Relaxed), revision_before);
+    }
 
     #[test]
     fn public_preference_snapshots_order_reads_and_broadcasts_without_session_data() {

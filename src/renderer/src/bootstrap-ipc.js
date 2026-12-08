@@ -22,6 +22,7 @@
 //            retained as migration provenance.
 //
 // CHANGE_SUMMARY:
+//   - C-COLD-OPEN-POSITION-SNAPSHOT: prune positions after successful startup adoption.
 //   - C-EDITOR-MULTIWINDOW: drop stale native preference broadcasts before any view refresh.
 //   - C-EDITOR-MULTIWINDOW T-003: discard an unconfirmed tab only through the ticket-aware store action.
 //   - C-EDITOR-MULTIWINDOW: cover bookmark warning recovery in a ready secondary editor.
@@ -62,6 +63,7 @@ import bus from './bus'
 import { setLanguage, t } from './i18n'
 import notice from './services/notification'
 import { createBookmarkPersistenceWarningDrain } from './util/bookmarkPersistenceWarning'
+import { loadFilePosition } from './util/filePositionStore'
 import { ipcFs } from './ipc/runtime'
 import { ipcInvoke } from './ipc/contract'
 import { listenEditorEvent } from './ipc/contract/listener'
@@ -376,6 +378,13 @@ const setupIpcListenersImpl = async () => {
           if (!await acknowledge('commit')) {
             editorStore.REJECT_UNCONFIRMED_OPEN(ticket)
             return
+          }
+          if (markdownDocument.pathname && Object.hasOwn(markdownDocument, 'startupFilePosition')) {
+            // Preserve normal pruning without waiting for it or moving the
+            // already restored cursor when a later preference read finishes.
+            void loadFilePosition(markdownDocument.pathname).catch((error) => {
+              console.warn(`[editor][position][BLOCK_POSITION_PRUNE_FAILED] ${error}`)
+            })
           }
         }
         // C-FIX-009-RECENTLY-CLOSED: every open path funnels through this
