@@ -16,7 +16,6 @@
 //   - C-FS-ATOMIC-DOCUMENT-WRITE T-001: pinned-directory staging, publication and durability on Unix and Windows.
 // END_CHANGE_SUMMARY
 
-use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 

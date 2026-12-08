@@ -53,14 +53,14 @@
 //   PrefsState::contains_pinned_path - Check exact durable membership of a pinned path.
 //   PrefsState::set - Persist one preference transaction.
 //   PrefsState::set_many - Persist a batch in one atomic transaction.
-//   PrefsState::update - Transform one key under the persistence lock.
+//   PrefsState::update - Transform one key under the persistence lock in tests.
 //   PrefsState::update_many - Transform related keys under the persistence lock.
 //   PrefsState::update_many_with_rename - Inject the last write step in a batch update test.
 //   PrefsState::get_many - Read a consistent subset of preference values.
 //   PrefsState::update_with_rename - Inject the last write step in a single-key update test.
 //   PrefsState::public_snapshot - Capture public preferences without private session data.
 //   PrefsState::versioned_public_snapshot - Order the capture of public preferences.
-//   PrefsState::all - Clone the full committed preference map.
+//   PrefsState::all - Clone the full committed preference map in tests.
 //   PrefsState::replace_from_snapshot - Restore a profile while holding the store lock.
 //   replace_prefs_from_snapshot - Restore a profile without a running preference state.
 //   PinPosition - Requested placement for a path-keyed pin intent.
@@ -557,6 +557,7 @@ impl PrefsState {
     /// (no release between read and write). A None outcome signals
     /// «unchanged» and persists NOTHING — no save, no tmp file, no
     /// rename, no generation change, no broadcast.
+    #[cfg(test)]
     pub fn update(&self, key: &str, transform: impl FnOnce(Option<Value>) -> Option<Value>) -> Result<(), std::io::Error> {
         let mut guard = self.inner.lock().expect("PrefsState mutex poisoned");
         let current = guard.get(key).cloned();
@@ -717,6 +718,7 @@ impl PrefsState {
         })
     }
 
+    #[cfg(test)]
     pub fn all(&self) -> Map<String, Value> {
         self.inner
             .lock()
