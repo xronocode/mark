@@ -44,11 +44,13 @@ it('forwards session writes and addressed editor events through the installed sh
     const entries = [{ pathname: '/test/document.md', wasActive: true }]
     await window.electron.reopenClosedFiles(entries)
     await window.electron.ipcRenderer.invoke('mt::fs-trash-item', '/test/document.md')
+    await window.electron.ipcRenderer.invoke('mt::open-file', ['/test/keep.md'])
     expect(native.invoke.mock.calls).toEqual([
       ['mt_commit_editor_session', { revision: 1, snapshot }],
       ['mt_commit_editor_session', { revision: 2, snapshot }],
       ['mt_reopen_closed_files', { entries }],
-      ['mt_fs_trash_item', { path: '/test/document.md' }]
+      ['mt_fs_trash_item', { path: '/test/document.md' }],
+      ['mt_open_file', { args: ['/test/keep.md'] }]
     ])
 
     const onClose = vi.fn()
