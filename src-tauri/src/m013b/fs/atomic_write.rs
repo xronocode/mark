@@ -926,6 +926,21 @@ mod tests {
 
     use super::{platform, WritePhase};
 
+    #[cfg(unix)]
+    #[test]
+    fn atomic_document_write_reports_a_regular_file_in_the_parent_chain() {
+        let sandbox = tempfile::tempdir().unwrap();
+        let parent_entry = sandbox.path().join("parent.md");
+        fs::write(&parent_entry, b"existing document").unwrap();
+
+        let target = parent_entry.join("nested").join("document.md");
+        let error = super::missing_parents(&target).unwrap_err();
+
+        assert_eq!(error.kind(), io::ErrorKind::NotADirectory);
+        assert_eq!(fs::read(&parent_entry).unwrap(), b"existing document");
+        assert_eq!(fs::read_dir(sandbox.path()).unwrap().count(), 1);
+    }
+
     #[test]
     fn atomic_document_write_preserves_a_winner_published_during_staging() {
         for (chosen, competing) in [
