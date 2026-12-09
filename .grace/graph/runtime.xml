@@ -6,6 +6,7 @@
       <LegacySources>docs/knowledge-graph.xml; docs/development-plan.xml</LegacySources>
     </ProjectMetadata>
     <M-001>
+      <SummaryDelta>C-EDITOR-CLOSE-OPEN-HANDOFF: individual Close consumes its correlated token and freezes the exact recipient together. An already admitted unadopted external claim holds its canonical path until the native Close resolves. Retirement reuses the original external retry, while failure resumes the same claim and editor.</SummaryDelta>
       <SummaryDelta>C-FS-ATOMIC-DOCUMENT-WRITE: the snapshot command propagates uncertainty of directory durability as a failed acknowledgement after complete publication, leaving the editor save checkpoint and adoption transaction pending a successful save.</SummaryDelta>
       <SummaryDelta>C-EDITOR-MULTIWINDOW T-005: Close waits once for the exact starting renderer and then enters the normal approval channel or shows a native startup notice. Quit names the starting editor in its native admission outcome and shows the same notice without discarding any editor state.</SummaryDelta>
       <SummaryDelta>C-EDITOR-MULTIWINDOW T-003: an expired unconfirmed open releases only its own native ticket. A new open or Save As can reuse the path. The renderer preserves any already-edited content as an unsaved draft.</SummaryDelta>

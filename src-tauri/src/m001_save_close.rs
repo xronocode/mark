@@ -571,12 +571,7 @@ pub async fn mt_close_window(
     sm_state: State<'_, MainCloseSm>,
 ) -> Result<(), String> {
     let target = editors.ready_target(window.label()).ok_or("MT_EDITOR_UNAVAILABLE")?;
-    if !editors.settle_window_close(&target, &request) {
-        return Err("MT_EDITOR_CLOSE_STALE".into());
-    }
-    if !editors.freeze_quit_editor(&target) {
-        return Err("MT_EDITOR_CLOSE_BUSY".into());
-    }
+    editors.freeze_window_close(&target, &request)?;
     let result = (|| {
         let sessions = window.state::<crate::m001_editor_sessions::EditorSessions>();
         let prefs = window.state::<crate::m005_prefs::PrefsState>();

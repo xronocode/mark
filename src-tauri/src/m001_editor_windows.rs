@@ -65,7 +65,9 @@
 //   EditorWindows::adopted_owner - Resolve the current editor for a canonical open document.
 //   EditorWindows::begin_window_close - Issue one close request for a live editor lifetime.
 //   EditorWindows::take_window_close - Consume only the matching pending close request.
-//   EditorWindows::settle_window_close - Accept only an unexpired close authorization.
+//   EditorWindows::settle_window_close - Consume a matching undelivered close request.
+//   EditorWindows::freeze_window_close - Freeze the recipient after accepting its exact close token.
+//   EditorWindows::transition_document - Resolve and apply a ticket action after any individual close finishes.
 //   EditorWindows::cancel_window_close - Revoke an exact pending close and acknowledge a retry for the same revoked token.
 //   EditorWindows::booting_primary_for_quit - Capture the sole initial editor before listener readiness.
 //   QuitAdmissionBlock - Identify a pending Close owner, starting editor or another busy state.
@@ -85,7 +87,7 @@
 //   - C-EDITOR-MULTIWINDOW T-005: defer Close through startup and distinguish starting editors in Quit.
 //   - C-EDITOR-MULTIWINDOW T-003: time out reserved and attaching open tickets without touching adopted documents.
 //   - C-EDITOR-MULTIWINDOW T-005: identify the active Close owner when an existing prompt blocks app Quit.
-//   LAST_CHANGE: Retire all resources after failed or unclaimed native editor creation.
+//   LAST_CHANGE: Preserve an unadopted external open while its exact editor commits Close.
 // END_CHANGE_SUMMARY
 
 use std::collections::HashMap;
@@ -346,6 +348,7 @@ struct NativeEditors {
     documents: HashMap<PathBuf, DocumentClaim>,
     mutations: HashMap<u128, MutationReservation>,
     quit_frozen: std::collections::HashSet<EditorTarget>,
+    window_close_holds: HashMap<EditorTarget, tokio::sync::watch::Sender<()>>,
     quit_sealed: bool,
     save_selections: HashMap<(EditorTarget, String), SaveSelection>,
 }
@@ -601,7 +604,9 @@ impl EditorWindows {
     }
 
     pub(crate) fn unfreeze_editor(&self, editor: &EditorTarget) {
-        self.lock().quit_frozen.remove(editor);
+        let mut state = self.lock();
+        state.quit_frozen.remove(editor);
+        state.window_close_holds.remove(editor);
     }
 
     #[cfg(test)]
@@ -745,6 +750,29 @@ impl EditorWindows {
             .is_some_and(|request| request.expires > std::time::Instant::now())
     }
 
+    pub(crate) fn freeze_window_close(&self, target: &EditorTarget, token: &str) -> Result<(), &'static str> {
+        let token = u128::from_str_radix(token, 16).map_err(|_| "MT_EDITOR_CLOSE_STALE")?;
+        let mut state = self.lock();
+        let request = state.windows.get_mut(target.label())
+            .filter(|editor| editor.target == *target)
+            .and_then(|editor| editor.take_close(token))
+            .filter(|request| request.expires > Instant::now());
+        if request.is_none() {
+            return Err("MT_EDITOR_CLOSE_STALE");
+        }
+        if state.quit_sealed || state.quit_frozen.contains(target)
+            || state.mutations.values().any(|reservation| reservation.editor == *target)
+            || state.documents.values().any(|claim| {
+                claim.editor == *target && claim.adoption != Adoption::Adopted && claim.external_open.is_none()
+            })
+        {
+            return Err("MT_EDITOR_CLOSE_BUSY");
+        }
+        state.quit_frozen.insert(target.clone());
+        state.window_close_holds.insert(target.clone(), tokio::sync::watch::channel(()).0);
+        Ok(())
+    }
+
     pub(crate) fn cancel_window_close(&self, target: &EditorTarget, token: &str) -> bool {
         let Ok(token) = u128::from_str_radix(token, 16) else {
             return false;
@@ -788,6 +816,7 @@ impl EditorWindows {
             });
             state.save_selections.retain(|(editor, _), _| editor != target);
             state.quit_frozen.remove(target);
+            state.window_close_holds.remove(target);
         }
         external
     }
@@ -858,59 +887,90 @@ impl EditorWindows {
         Ok(OpenAdmission::Deliver(ticket))
     }
 
-    fn transition_adoption(
+    fn apply_open_transition(
         &self,
         editor: &EditorTarget,
-        wire_ticket: &str,
-        before: Adoption,
-        after: Adoption,
-    ) -> bool {
-        let Ok(ticket) = u128::from_str_radix(wire_ticket, 16) else {
-            return false;
-        };
-        let mut state = self.lock();
-        let Some(claim) = state.documents.values_mut().find(|claim| {
-            claim.ticket == OpenTicket(ticket)
-                && claim.editor == *editor
-                && claim.adoption == before
+        ticket: OpenTicket,
+        action: DocumentTransition,
+    ) -> Result<bool, tokio::sync::watch::Receiver<()>> {
+        let mut guard = self.lock();
+        let state = &mut *guard;
+        let Some((pathname, claim)) = state.documents.iter_mut().find(|(_, claim)| {
+            claim.ticket == ticket && claim.editor == *editor
         }) else {
-            return false;
+            return Ok(false);
         };
-        claim.adoption = after;
-        true
-    }
-
-    pub(crate) fn begin_adoption(&self, editor: &EditorTarget, ticket: &str) -> bool {
-        self.transition_adoption(editor, ticket, Adoption::Reserved, Adoption::Attaching)
-    }
-
-    pub(crate) fn commit_adoption(&self, editor: &EditorTarget, ticket: &str) -> bool {
-        let Ok(raw_ticket) = u128::from_str_radix(ticket, 16) else {
-            return false;
-        };
-        let mut state = self.lock();
-        let Some((pathname, claim)) = state.documents.iter().find(|(_, claim)| {
-            claim.ticket == OpenTicket(raw_ticket) && claim.editor == *editor && claim.adoption == Adoption::Attaching
-        }) else {
-            return false;
-        };
-        let pathname = pathname.clone();
-        if let Some(previous) = claim.replaces {
-            let Some(old_path) = state.documents.iter().find_map(|(path, old)| {
-                (old.ticket == previous && old.editor == *editor && old.adoption == Adoption::Adopted)
-                    .then(|| path.clone())
-            }) else {
-                state.documents.remove(&pathname);
-                return false;
-            };
-            state.documents.remove(&old_path);
+        if claim.adoption != Adoption::Adopted && claim.external_open.is_some() {
+            if let Some(hold) = state.window_close_holds.get(editor) {
+                return Err(hold.subscribe());
+            }
         }
-        let claim = state.documents.get_mut(&pathname).expect("owned attachment");
-        claim.replaces = None;
-        claim.external_open = None;
-        claim.adoption = Adoption::Adopted;
-        claim.adopted.send_replace(true);
-        true
+        match (action, claim.adoption) {
+            (DocumentTransition::Begin, Adoption::Reserved) => claim.adoption = Adoption::Attaching,
+            (DocumentTransition::Commit, Adoption::Attaching) => {
+                let pathname = pathname.clone();
+                if let Some(previous) = claim.replaces {
+                    let Some(old_path) = state.documents.iter().find_map(|(path, old)| {
+                        (old.ticket == previous && old.editor == *editor && old.adoption == Adoption::Adopted)
+                            .then(|| path.clone())
+                    }) else {
+                        state.documents.remove(&pathname);
+                        return Ok(false);
+                    };
+                    state.documents.remove(&old_path);
+                }
+                let claim = state.documents.get_mut(&pathname).expect("owned attachment");
+                claim.replaces = None;
+                claim.external_open = None;
+                claim.adoption = Adoption::Adopted;
+                claim.adopted.send_replace(true);
+            }
+            (DocumentTransition::Decline | DocumentTransition::Release, Adoption::Attaching)
+            | (DocumentTransition::Release, Adoption::Adopted) => {
+                if claim.adoption == Adoption::Adopted && state.quit_frozen.contains(editor) {
+                    return Ok(false);
+                }
+                let pathname = pathname.clone();
+                state.documents.remove(&pathname);
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    async fn transition_document(&self, editor: &EditorTarget, ticket: OpenTicket, action: DocumentTransition) -> bool {
+        loop {
+            match self.apply_open_transition(editor, ticket, action) {
+                Ok(applied) => return applied,
+                Err(mut hold) => { let _ = hold.changed().await; }
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn begin_adoption(&self, editor: &EditorTarget, ticket: &str) -> bool {
+        self.test_document_transition(editor, ticket, DocumentTransition::Begin)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn commit_adoption(&self, editor: &EditorTarget, ticket: &str) -> bool {
+        self.test_document_transition(editor, ticket, DocumentTransition::Commit)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn decline_adoption(&self, editor: &EditorTarget, ticket: &str) -> bool {
+        self.test_document_transition(editor, ticket, DocumentTransition::Decline)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn release_document(&self, editor: &EditorTarget, ticket: &str) -> bool {
+        self.test_document_transition(editor, ticket, DocumentTransition::Release)
+    }
+
+    #[cfg(test)]
+    fn test_document_transition(&self, editor: &EditorTarget, ticket: &str, action: DocumentTransition) -> bool {
+        u128::from_str_radix(ticket, 16)
+            .is_ok_and(|ticket| self.apply_open_transition(editor, OpenTicket(ticket), action).unwrap_or(false))
     }
 
     pub(crate) fn document_ticket(&self, editor: &EditorTarget, pathname: &Path) -> Option<OpenTicket> {
@@ -933,17 +993,34 @@ impl EditorWindows {
         ticket: OpenTicket,
         limit: Duration,
     ) -> bool {
-        if self.wait_for_open_adoption(editor, pathname, ticket, limit).await {
-            return false;
+        loop {
+            if self.wait_for_open_adoption(editor, pathname, ticket, limit).await {
+                return false;
+            }
+            match self.expire_open_claim(editor, pathname, ticket) {
+                Ok(expired) => return expired,
+                Err(mut hold) => { let _ = hold.changed().await; }
+            }
         }
+    }
+
+    fn expire_open_claim(
+        &self,
+        editor: &EditorTarget,
+        pathname: &Path,
+        ticket: OpenTicket,
+    ) -> Result<bool, tokio::sync::watch::Receiver<()>> {
         let mut state = self.lock();
-        if state.documents.get(pathname).is_some_and(|claim| {
+        let Some(claim) = state.documents.get(pathname).filter(|claim| {
             claim.editor == *editor && claim.ticket == ticket && claim.adoption != Adoption::Adopted
-        }) {
-            state.documents.remove(pathname);
-            return true;
+        }) else {
+            return Ok(false);
+        };
+        if let Some(hold) = state.window_close_holds.get(editor).filter(|_| claim.external_open.is_some()) {
+            return Err(hold.subscribe());
         }
-        false
+        state.documents.remove(pathname);
+        Ok(true)
     }
 
     async fn wait_for_open_adoption(
@@ -967,30 +1044,13 @@ impl EditorWindows {
         })
     }
 
-    fn remove_claim(&self, editor: &EditorTarget, ticket: OpenTicket, stage: Adoption) -> bool {
+    pub(crate) fn cancel_delivery(&self, editor: &EditorTarget, ticket: OpenTicket) -> bool {
         let mut state = self.lock();
-        if stage == Adoption::Adopted && state.quit_frozen.contains(editor) {
-            return false;
-        }
         let count = state.documents.len();
         state.documents.retain(|_, claim| {
-            claim.ticket != ticket || claim.editor != *editor || claim.adoption != stage
+            claim.ticket != ticket || claim.editor != *editor || claim.adoption != Adoption::Reserved
         });
         count != state.documents.len()
-    }
-
-    pub(crate) fn cancel_delivery(&self, editor: &EditorTarget, ticket: OpenTicket) -> bool {
-        self.remove_claim(editor, ticket, Adoption::Reserved)
-    }
-
-    pub(crate) fn decline_adoption(&self, editor: &EditorTarget, ticket: &str) -> bool {
-        u128::from_str_radix(ticket, 16)
-            .is_ok_and(|ticket| self.remove_claim(editor, OpenTicket(ticket), Adoption::Attaching))
-    }
-
-    pub(crate) fn release_document(&self, editor: &EditorTarget, ticket: &str) -> bool {
-        u128::from_str_radix(ticket, 16)
-            .is_ok_and(|ticket| self.remove_claim(editor, OpenTicket(ticket), Adoption::Adopted))
     }
 
     pub(crate) fn begin_save_picker(
@@ -1156,7 +1216,7 @@ impl EditorWindows {
     }
 }
 
-#[derive(serde::Deserialize)]
+#[derive(Clone, Copy, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum DocumentTransition {
     Begin,
@@ -1166,26 +1226,22 @@ pub(crate) enum DocumentTransition {
 }
 
 #[tauri::command]
-pub(crate) fn mt_document_transition(
+pub(crate) async fn mt_document_transition(
     window: WebviewWindow,
     editors: tauri::State<'_, EditorWindows>,
     ticket: String,
     action: DocumentTransition,
-) -> bool {
+) -> Result<bool, String> {
     let Some(editor) = editors.ready_target(window.label()) else {
-        return false;
+        return Ok(false);
     };
     if ticket.len() != 32 {
-        return false;
+        return Ok(false);
     }
-    match action {
-        DocumentTransition::Begin => editors.begin_adoption(&editor, &ticket),
-        DocumentTransition::Commit => editors.commit_adoption(&editor, &ticket),
-        DocumentTransition::Decline => editors.decline_adoption(&editor, &ticket),
-        DocumentTransition::Release => {
-            editors.release_document(&editor, &ticket) || editors.decline_adoption(&editor, &ticket)
-        }
-    }
+    let Ok(ticket) = u128::from_str_radix(&ticket, 16) else {
+        return Ok(false);
+    };
+    Ok(editors.transition_document(&editor, OpenTicket(ticket), action).await)
 }
 
 fn retire_editor(app: &AppHandle, target: &EditorTarget) {
@@ -1382,6 +1438,131 @@ pub(crate) async fn create_editor_window(
         return Err(error);
     }
     Ok(target)
+}
+
+#[cfg(test)]
+mod close_open_handoff {
+    use super::*;
+    use std::future::{poll_fn, Future};
+    use std::pin::{pin, Pin};
+    use std::task::Poll;
+
+    fn editor() -> (EditorWindows, EditorTarget) {
+        let windows = EditorWindows::default();
+        let target = windows.register_primary().unwrap();
+        windows.mark_ready(&target);
+        (windows, target)
+    }
+
+    fn external_claim(windows: &EditorWindows, target: &EditorTarget, path: &Path) -> (OpenTicket, crate::LaunchOpen) {
+        let request = crate::LaunchOpen {
+            path: path.to_str().unwrap().to_owned(), preview: false, watch: true, diff: false, retried: false,
+        };
+        let OpenAdmission::Deliver(ticket) = windows.reserve_document_open(target, path.to_owned(), Some(request.clone())).unwrap()
+        else { panic!("fresh document must be delivered"); };
+        (ticket, request)
+    }
+
+    async fn observe<F: Future>(mut future: Pin<&mut F>) -> Poll<F::Output> {
+        poll_fn(|cx| Poll::Ready(future.as_mut().poll(cx))).await
+    }
+
+    #[tokio::test]
+    async fn approved_close_retires_the_attaching_recipient_and_transfers_external_input_once() {
+        let (windows, target) = editor();
+        let other = windows.reserve_editor(None).unwrap();
+        windows.mark_ready(&other);
+        let folder = tempfile::tempdir().unwrap();
+        let path = &folder.path().canonicalize().unwrap().join("pending-external.md");
+        let (ticket, request) = external_claim(&windows, &target, path);
+        assert!(windows.begin_adoption(&target, &ticket.wire()));
+
+        let close = windows.begin_window_close(&target).unwrap();
+        assert_eq!(windows.freeze_window_close(&other, &close), Err("MT_EDITOR_CLOSE_STALE"));
+        assert_eq!(windows.freeze_window_close(&target, &close), Ok(()));
+        assert_eq!(windows.freeze_window_close(&target, &close), Err("MT_EDITOR_CLOSE_STALE"));
+        assert_eq!(windows.quit_participants(), Err(QuitAdmissionBlock::Busy));
+        assert_eq!(windows.reserve_open(&other, path.to_owned()), Err("MT_EDITOR_QUIT_FROZEN"));
+
+        let mut commit = pin!(windows.transition_document(&target, ticket, DocumentTransition::Commit));
+        assert_eq!(observe(commit.as_mut()).await, Poll::Pending);
+        assert_eq!(windows.remove(&target), vec![request.clone()]);
+        assert!(windows.remove(&target).is_empty());
+        assert!(!commit.await);
+        assert_eq!(windows.launch_target(Some(&target)), Some(other.clone()));
+        let OpenAdmission::Deliver(retried) = windows.reserve_document_open(&other, path.to_owned(), Some(request)).unwrap()
+        else { panic!("surviving window must receive the released claim"); };
+        assert_ne!(retried, ticket);
+        assert!(!windows.begin_adoption(&target, &ticket.wire()));
+        assert!(windows.begin_adoption(&other, &retried.wire()));
+        assert!(windows.commit_adoption(&other, &retried.wire()));
+        assert_eq!(windows.adopted_owner(path), Some(other));
+    }
+
+    #[tokio::test]
+    async fn failed_close_resumes_original_begin_before_expiry() {
+        let (windows, target) = editor();
+        let folder = tempfile::tempdir().unwrap();
+        let path = &folder.path().canonicalize().unwrap().join("reserved-external.md");
+        let (ticket, _) = external_claim(&windows, &target, path);
+        let close = windows.begin_window_close(&target).unwrap();
+        assert_eq!(windows.freeze_window_close(&target, &close), Ok(()));
+
+        let mut begin = pin!(windows.transition_document(&target, ticket, DocumentTransition::Begin));
+        let mut expiry = pin!(windows.open_delivery_expired(&target, path, ticket, Duration::ZERO));
+        assert_eq!(observe(begin.as_mut()).await, Poll::Pending);
+        assert_eq!(observe(expiry.as_mut()).await, Poll::Pending);
+        assert_eq!(observe(expiry.as_mut()).await, Poll::Pending);
+        assert!(windows.expire_open_claim(&target, path, ticket).is_err());
+
+        windows.unfreeze_editor(&target);
+        assert!(begin.await);
+        assert!(windows.commit_adoption(&target, &ticket.wire()));
+        assert!(!expiry.await);
+        assert_eq!(windows.adopted_owner(path), Some(target.clone()));
+    }
+
+    #[tokio::test]
+    async fn expiry_and_decline_wait_for_close_retirement() {
+        let (windows, target) = editor();
+        let folder = tempfile::tempdir().unwrap();
+        let path = &folder.path().canonicalize().unwrap().join("held-decline.md");
+        let (ticket, request) = external_claim(&windows, &target, path);
+        assert!(windows.begin_adoption(&target, &ticket.wire()));
+        let close = windows.begin_window_close(&target).unwrap();
+        assert_eq!(windows.freeze_window_close(&target, &close), Ok(()));
+
+        let mut decline = pin!(windows.transition_document(&target, ticket, DocumentTransition::Decline));
+        let mut expiry = pin!(windows.open_delivery_expired(&target, path, ticket, Duration::ZERO));
+        assert_eq!(observe(decline.as_mut()).await, Poll::Pending);
+        assert_eq!(observe(expiry.as_mut()).await, Poll::Pending);
+        assert!(windows.expire_open_claim(&target, path, ticket).is_err());
+        assert_eq!(windows.remove(&target), vec![request]);
+        assert!(!decline.await);
+        assert!(!expiry.await);
+    }
+
+    #[test]
+    fn individual_close_keeps_busy_guards_and_global_quit_still_refuses_unadopted_claims() {
+        let (windows, target) = editor();
+        let folder = tempfile::tempdir().unwrap();
+        let path = &folder.path().canonicalize().unwrap().join("ordinary-open.md");
+        let OpenAdmission::Deliver(ticket) = windows.reserve_open(&target, path.to_owned()).unwrap()
+        else { panic!("fresh document must be delivered"); };
+        let close = windows.begin_window_close(&target).unwrap();
+        assert_eq!(windows.freeze_window_close(&target, &close), Err("MT_EDITOR_CLOSE_BUSY"));
+        assert!(windows.cancel_delivery(&target, ticket));
+
+        let mutation = windows.reserve_mutation(&target, &[path]).unwrap();
+        let close = windows.begin_window_close(&target).unwrap();
+        assert_eq!(windows.freeze_window_close(&target, &close), Err("MT_EDITOR_CLOSE_BUSY"));
+        drop(mutation);
+
+        let _ = external_claim(&windows, &target, path);
+        assert!(!windows.freeze_quit_editor(&target));
+        let close = windows.begin_window_close(&target).unwrap();
+        assert_eq!(windows.freeze_window_close(&target, &close), Ok(()));
+    }
 }
 
 #[cfg(test)]
