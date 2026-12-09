@@ -1,4 +1,4 @@
-<GraceChangeSpec graceVersion="4.0" status="approved">
+<GraceChangeSpec graceVersion="4.0" status="applied">
   <C-EDITOR-CLOSE-OPEN-HANDOFF>
     <Name>Finish an authorized editor close during an external open</Name>
     <Created>2026-12-09</Created>
