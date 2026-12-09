@@ -1596,6 +1596,10 @@
           2px var(--prefAccent) focus outline at 1px offset under real
           Tab, as do the View-tab family tile and the Page-tab Reset row
           (compact-windows-fit.spec.ts, quick-settings.test.js).
+          C-COMPACT-AA-KEYBOARD-ORIGIN: at 600x400, Shift+Tab from the
+          closed Quick settings control reaches Standard. Tab proves the
+          Aa focus outline and unchanged state, then leaves Aa. Shift+Tab
+          returns to Aa and Space opens the panel.
           C-PREFS-TRUTH (2026-11-21): the width-precedence both-orders pin
           with the pipeline tier unchanged — tests/renderer/util/theme-width-precedence.test.js
           proves the legacy global tier keeps the saved editorLineWidth

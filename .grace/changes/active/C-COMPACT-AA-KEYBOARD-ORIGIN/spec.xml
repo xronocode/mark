@@ -1,0 +1,23 @@
+<GraceChangeSpec graceVersion="4.0" status="approved">
+  <C-COMPACT-AA-KEYBOARD-ORIGIN>
+    <Name>Start the compact Aa focus test from the title bar</Name>
+    <Created>2026-12-09</Created>
+    <ApprovalBasis>Owner-delegated Mark 2.9.2 stabilization and preservation of the existing compact-window keyboard acceptance.</ApprovalBasis>
+    <Summary>Use the actual neighboring title-bar controls to verify keyboard focus and activation of Quick settings.</Summary>
+    <Problem>Blurring Quick settings leaves the browser's sequential navigation starting point on that control. Forward Tab starts after Quick settings and reaches the rich editor, where Tab is handled as an editor command.</Problem>
+    <Goals>
+      <R-KEYBOARD>Prove that physical-direction keyboard navigation within the title bar reaches Quick settings, shows its existing outline, leaves it, returns to it, and opens it with Space.</R-KEYBOARD>
+    </Goals>
+    <Constraints>
+      <Constraint>Preserve both screenshot and computed-style checks, the no-write and no-layout-change assertions, and the existing editor's Tab behavior.</Constraint>
+      <Constraint>Use actual keyboard events for the tested traversal and activation.</Constraint>
+    </Constraints>
+    <NonGoals><NonGoal>Change production code, editor shortcut behavior, or release publication.</NonGoal></NonGoals>
+    <AcceptanceCriteria>
+      <AC-01>With the existing compact renderer at 600 by 400 pixels, dismiss the panel, use Shift+Tab to reach the Standard control, and navigate into Quick settings. Verify the outline and unchanged value, geometry, classes and writes. Tab away, return by keyboard, and open the panel with Space.</AC-01>
+      <AC-02>The exact hosted renderer workflow reruns the corrected Chromium case and its existing project matrix.</AC-02>
+    </AcceptanceCriteria>
+    <AffectedAreas><M-061/><V-M-061/></AffectedAreas>
+    <VerificationIntent><Check>Run the original setup and the corrected setup on the same built renderer, then verify the corrected tracked test and the hosted candidate.</Check></VerificationIntent>
+  </C-COMPACT-AA-KEYBOARD-ORIGIN>
+</GraceChangeSpec>

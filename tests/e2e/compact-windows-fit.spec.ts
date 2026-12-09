@@ -24,6 +24,8 @@ import { writeFile } from 'node:fs/promises'
 //   rectOf - element rect snapshot helper.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
+//   - 2026-12-09 C-COMPACT-AA-KEYBOARD-ORIGIN: start the Aa focus check
+//     from the adjacent mode control and return to Aa by keyboard after Tab-away.
 //   - 2026-12-03 C-SIDEBAR-FILES-RECENTS T-040: exercise the compact
 //     Open documents popup, the exact-fit boundary and View focus routes.
 //   - 2026-12-04 C-EDITOR-TAB-STRIP-DEFAULT: cover compact pin and document action routes.
@@ -335,19 +337,23 @@ test.describe('compact windows fit (C-COMPACT-WINDOWS-FIT)', () => {
   })
 
   test('shows keyboard focus on the quick-settings Aa button and Space opens the panel', async ({ page }, info) => {
-    // With the panel OPEN, forward Tab from the panel's own focusables walks
-    // into the editor's paragraphs before ever wrapping to the toolbar — the
-    // button is not forward-reachable in a bounded walk. Keyboard users meet
-    // it on the CLOSED toolbar; walk there, prove the focus ring, then prove
-    // the Space activation opens the panel (the unit pin's e2e counterpart).
     const panel = await openPanel(page)
+    const toolbar = page.locator('.title-bar')
+    const button = toolbar.locator('.quick-settings-btn')
     await expect(panel).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(panel).toBeHidden()
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
-    const button = page.locator('.quick-settings-btn')
-    await checkKeyboardFocusCompact(page, button, page.locator('.title-bar'), info, 'compact-aa-button')
-    await button.focus()
+
+    // Use neighboring toolbar controls as the keyboard route. Blurring
+    // the button leaves the browser's Tab starting point after it.
+    await expect(button).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+    await expect(toolbar.getByRole('button', { name: 'Standard', exact: true })).toBeFocused()
+    await checkKeyboardFocusCompact(page, button, toolbar, info, 'compact-aa-button')
+
+    // The focus-ring check tabs away. Return to Aa by keyboard before activation.
+    await page.keyboard.press('Shift+Tab')
+    await expect(button).toBeFocused()
     await page.keyboard.press('Space')
     await expect(panel).toBeVisible()
   })
