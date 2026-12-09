@@ -289,6 +289,26 @@ describe('App.vue page — deep coverage', () => {
       expect(wrapper.find('.editor-placeholder').exists()).toBe(false)
     })
 
+    it('renders the initialized editor and closes Open Documents when document info opens', async () => {
+      const { useMainStore } = await import('@/store')
+      const { useEditorStore } = await import('@/store/editor')
+      const OpenDocuments = (await import('@/components/editorWithTabs/openDocuments.vue')).default
+      useMainStore().init = true
+      useEditorStore().currentFile = { id: 'doc', filename: 'doc.md', pathname: '/test/doc.md', markdown: 'body' }
+
+      const wrapper = mountComponent()
+      await nextTick()
+      expect(wrapper.getComponent({ name: 'EditorWithTabs' }).exists()).toBe(true)
+      const documents = wrapper.getComponent(OpenDocuments)
+      documents.vm.$emit('update:open', true)
+      await nextTick()
+      expect(wrapper.vm.openDocuments).toBe(true)
+
+      wrapper.getComponent({ name: 'TitleBar' }).vm.$emit('document-info-opened')
+      await nextTick()
+      expect(wrapper.vm.openDocuments).toBe(false)
+    })
+
     it('hides placeholder when init is true', async () => {
       const { useMainStore } = await import('@/store')
       const mainStore = useMainStore()

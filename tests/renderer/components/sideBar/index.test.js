@@ -6,6 +6,12 @@ import SideBar from '@/components/sideBar/index.vue'
 import { useLayoutStore } from '@/store/layout'
 import { usePreferencesStore } from '@/store/preferences'
 
+vi.mock('@/contextMenu/tabs/pinDrag', async (importOriginal) => {
+  const real = await importOriginal()
+  const { reactive } = await import('vue')
+  return { ...real, editorPinDrag: reactive({ eligible: false, target: null, announcement: '' }) }
+})
+
 const i18n = createI18n({ legacy: false, locale: 'en', messages: { en: {} } })
 
 describe('sideBar/index.vue', () => {
@@ -97,6 +103,27 @@ describe('sidebar tab focus', () => {
     wrapper = null
     host.remove()
     outside.remove()
+  })
+
+  it('shows the pin cue only while an eligible tab is over the drop target', async () => {
+    const sidebar = mount()
+    const { editorPinDrag } = await import('@/contextMenu/tabs/pinDrag')
+    try {
+      editorPinDrag.eligible = true
+      expect(sidebar.find('.pin-drop-cue').exists()).toBe(false)
+      editorPinDrag.target = 'header'
+      await nextTick()
+      const cue = sidebar.get('.pin-drop-cue')
+      expect(cue.attributes('aria-hidden')).toBe('true')
+      expect(sidebar.get('#sidebar-tab-pinned').classes()).toContain('pin-drop-over')
+
+      editorPinDrag.target = null
+      await nextTick()
+      expect(sidebar.find('.pin-drop-cue').exists()).toBe(false)
+    } finally {
+      editorPinDrag.target = null
+      editorPinDrag.eligible = false
+    }
   })
 
   it('selects the pane clicked by the user', async () => {

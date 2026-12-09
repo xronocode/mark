@@ -375,6 +375,60 @@ describe('tab drag reorder', () => {
     }
   })
 
+  it('drops a trailing pointer click from a drag and accepts the next ordinary pointer interaction', async () => {
+    const { wrapper, editorStore } = await seedAndMount()
+    try {
+      const dragged = wrapper.get('[data-id="tab-2"]').element
+      const next = wrapper.get('[data-id="tab-3"]').element
+      const drake = dragula.mock.results.at(-1).value
+      drake.emit('drag', dragged)
+      drake.emit('dragend', dragged)
+
+      const secondaryButton = Object.assign(new Event('pointerdown', { bubbles: true }), { isPrimary: true, button: 2 })
+      next.dispatchEvent(secondaryButton)
+      const trailing = new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })
+      next.dispatchEvent(trailing)
+      expect(trailing.defaultPrevented).toBe(true)
+      expect(editorStore.currentFile.id).toBe('tab-1')
+
+      const keyboard = new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+      next.dispatchEvent(keyboard)
+      expect(editorStore.currentFile.id).toBe('tab-3')
+
+      const pointer = Object.assign(new Event('pointerdown', { bubbles: true }), { isPrimary: true, button: 0 })
+      dragged.dispatchEvent(pointer)
+      dragged.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }))
+      expect(editorStore.currentFile.id).toBe('tab-2')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('restores focus when moving the keyed tab blurs the same node', async () => {
+    const { wrapper, editorStore } = await seedAndMount({ attachTo: document.body })
+    const group = wrapper.get('.tabs-container').element
+    const focused = wrapper.get('[data-id="tab-2"]').element
+    const nativeInsertBefore = group.insertBefore.bind(group)
+    stubElement(focused, { getClientRects: () => [focused.getBoundingClientRect()] })
+    const moving = vi.spyOn(group, 'insertBefore').mockImplementation((element, before) => {
+      if (document.activeElement === focused) focused.blur()
+      return nativeInsertBefore(element, before)
+    })
+    try {
+      focused.focus()
+      expect(document.activeElement).toBe(focused)
+      editorStore.EXCHANGE_TABS_BY_ID({ fromId: 'tab-2', toId: 'tab-4', position: 'after' })
+      await nextTick()
+      await nextTick()
+      expect(moving).toHaveBeenCalled()
+      expect(wrapper.get('[data-id="tab-2"]').element).toBe(focused)
+      expect(document.activeElement).toBe(focused)
+    } finally {
+      moving.mockRestore()
+      wrapper.unmount()
+    }
+  })
+
   it('keeps a tab drag through descendant blur and cancels when the window loses focus', async () => {
     const { wrapper } = await seedAndMount({ currentFileIndex: 1, attachTo: document.body })
     const tab = wrapper.get('[data-id="tab-2"]').element
