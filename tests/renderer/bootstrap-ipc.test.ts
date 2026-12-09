@@ -219,6 +219,33 @@ describe('bootstrap-ipc / setupIpcListeners', () => {
     invoke.mockReset()
   })
 
+  it('reports a failed recovery preference read without showing a recovery notice', async () => {
+    const { getCurrentWindow } = await import('@tauri-apps/api/window')
+    const original = getCurrentWindow()
+    const { invoke } = await import('@tauri-apps/api/core')
+    const notification = (await import('@/services/notification')).default
+    const notify = vi.spyOn(notification, 'notify').mockImplementation(() => {})
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    getCurrentWindow.mockReturnValue({ ...original, label: 'main' })
+    invoke.mockImplementation(async (command: string, args?: { key?: string }) => {
+      if (command === 'mt_prefs_get' && args?.key === 'editorSessionRecoveryPending') {
+        throw new Error('could not read recovery preference')
+      }
+      return []
+    })
+    try {
+      const { setupIpcListeners } = await freshBootstrap()
+      await setupIpcListeners()
+      await vi.waitFor(() => expect(warning).toHaveBeenCalledWith('[boot][session][BLOCK_RECOVERY_NOTICE_FAILED]'))
+      expect(notify).not.toHaveBeenCalled()
+    } finally {
+      warning.mockRestore()
+      notify.mockRestore()
+      getCurrentWindow.mockReturnValue(original)
+      invoke.mockReset()
+    }
+  })
+
   it('shows the unreadable-session notice to the primary editor without asking Settings or secondary editors', async () => {
     const { getCurrentWindow } = await import('@tauri-apps/api/window')
     const original = getCurrentWindow()

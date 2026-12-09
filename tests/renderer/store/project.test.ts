@@ -364,6 +364,32 @@ describe('store/project', () => {
       expect(addFileSpy).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ pathname: '/fault-root/new.md' }))
     })
 
+    it('waits for an explicit retry when the replacement watcher faults immediately', async () => {
+      const store = await loadStore()
+      const notice = (await import('@/services/notification')).default
+      const disposeReplacement = vi.fn()
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(12_000)
+      ipcWatchSubscribeMock.mockResolvedValueOnce(vi.fn()).mockResolvedValueOnce(disposeReplacement)
+      try {
+        store.ADD_PROJECT('/retry-root')
+        await Promise.resolve()
+        await ipcWatchSubscribeMock.mock.calls[0][1]({ kind: 'fault', paths: [] })
+        await vi.waitFor(() => expect(ipcWatchSubscribeMock).toHaveBeenCalledTimes(2))
+        await ipcWatchSubscribeMock.mock.calls[1][1]({ kind: 'fault', paths: [] })
+
+        expect(disposeReplacement).toHaveBeenCalledOnce()
+        expect(ipcWatchSubscribeMock).toHaveBeenCalledTimes(2)
+        const warning = vi.mocked(notice.notify).mock.calls.map(([opts]) => opts)
+          .find(opts => opts.dedupKey === 'project-watch-/retry-root')
+        expect(warning).toEqual(expect.objectContaining({ sticky: true }))
+        await warning!.actions![0].handler!()
+        expect(ipcWatchSubscribeMock).toHaveBeenCalledTimes(3)
+        expect(ipcWatchSubscribeMock.mock.calls[2][0]).toBe('/retry-root')
+      } finally {
+        clock.mockRestore()
+      }
+    })
+
     it('offers a bounded retry and ignores a notice from a closed folder', async () => {
       const store = await loadStore()
       ipcWatchSubscribeMock.mockResolvedValueOnce(vi.fn()).mockRejectedValueOnce(new Error('backend stalled'))
