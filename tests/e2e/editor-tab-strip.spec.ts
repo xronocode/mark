@@ -134,6 +134,39 @@ test.describe('editor-tab-strip', () => {
     })
   }
 
+  test('Escape release keeps the saved tab focused when Find is closed', async ({ page }) => {
+    await installTauriShim(page)
+    await bootEditor(page, { sideBarVisibility: false })
+    await openFileTab(page, '/tmp/mark-e2e/escape-focus.md', '# Escape focus')
+
+    const active = page.locator('.tabs-container li[aria-current="true"]')
+    await expect(page.locator('.search-bar')).toBeHidden()
+    await active.focus()
+    await expect(active).toBeFocused()
+
+    // The native menu can consume the press and release Escape into the WebView.
+    await page.keyboard.up('Escape')
+
+    await expect(active).toBeFocused()
+  })
+
+  test('Escape closes visible Find and restores editor focus', async ({ page }) => {
+    await installTauriShim(page)
+    await bootEditor(page, { sideBarVisibility: false })
+    await openFileTab(page, '/tmp/mark-e2e/escape-find.md', '# Find\n\nSearch in the editor')
+    await page.evaluate(() => (window as any).__bus.emit('find', 'find'))
+
+    const bar = page.locator('.search-bar')
+    const input = bar.locator('input').first()
+    await expect(input).toBeFocused()
+    await input.fill('editor')
+    await input.press('Escape')
+
+    await expect(bar).toBeHidden()
+    await expect(input).toHaveValue('')
+    await expect(page.locator('.editor-component[contenteditable="true"]')).toBeFocused()
+  })
+
   for (const input of ['pointer', 'keyboard'] as const) {
     test(`overflow and the title disclosure take turns owning focus with ${input}`, async ({ page }) => {
       await installTauriShim(page)
