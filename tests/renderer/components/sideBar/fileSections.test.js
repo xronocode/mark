@@ -245,6 +245,7 @@ describe('components/sideBar/fileSections.vue', () => {
     editor.currentFile = editor.tabs[0]
     await flushPromises()
     const button = pane('pinned').get('.section-pin-current')
+    expect(button.attributes('title')).toBe(tab.pathname)
     button.element.focus()
     await button.trigger('keydown', { key: 'Enter' })
     await button.trigger('click')
@@ -475,7 +476,11 @@ describe('components/sideBar/fileSections.vue', () => {
     await flushPromises()
     expect(names()).toEqual([])
     expect(pane().get('.section-empty').text()).toContain('History is empty')
-    expect(document.activeElement).toBe(pane().get('h2').element)
+    const panel = pane()
+    expect(panel.get('.section-empty p').text()).toBe(english.sideBar.panes.historyEmptyHint)
+    expect(panel.attributes('aria-description')).toBe(english.sideBar.panes.historyDates)
+    expect(panel.attributes('tabindex')).toBe('0')
+    expect(document.activeElement).toBe(panel.get('h2').element)
   })
 
   it('caps distinct paths and keeps missing and inaccessible files distinct', async () => {

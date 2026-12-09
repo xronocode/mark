@@ -85,6 +85,13 @@ describe('Open documents', () => {
 
   it('opens in editor order, distinguishes duplicate names, and refocuses on repeated View calls', async () => {
     await show()
+    const dialog = wrapper.get('[role="dialog"]')
+    expect(dialog.classes()).not.toContain('below-tabs')
+    await wrapper.setProps({ stripVisible: true })
+    expect(dialog.classes()).toContain('below-tabs')
+    expect(dialog.get('#open-documents-title').text()).toBe('Open documents')
+    expect(dialog.attributes('aria-labelledby')).toBe('open-documents-title')
+
     const rows = wrapper.findAll('.document-open')
     expect(rows.map((row) => row.attributes('aria-label'))).toEqual([
       'notes.md · /workspace',
@@ -194,6 +201,8 @@ describe('Open documents', () => {
     })
     await show()
     const [saveAll, closeAll] = wrapper.findAll('.document-actions button')
+    expect(saveAll.text()).toBe('Save all')
+    expect(closeAll.text()).toBe('Close all')
     await saveAll.trigger('click')
     await flushPromises()
     expect(save).toHaveBeenCalledWith(false)

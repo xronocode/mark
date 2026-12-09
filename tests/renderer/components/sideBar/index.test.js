@@ -112,7 +112,9 @@ describe('sidebar tab focus', () => {
       editorPinDrag.eligible = true
       expect(sidebar.find('.pin-drop-cue').exists()).toBe(false)
       editorPinDrag.target = 'header'
+      editorPinDrag.announcement = 'Pinned notes.md'
       await nextTick()
+      expect(sidebar.get('[role="status"]').text()).toBe('Pinned notes.md')
       const cue = sidebar.get('.pin-drop-cue')
       expect(cue.attributes('aria-hidden')).toBe('true')
       expect(sidebar.get('#sidebar-tab-pinned').classes()).toContain('pin-drop-over')
@@ -123,6 +125,7 @@ describe('sidebar tab focus', () => {
     } finally {
       editorPinDrag.target = null
       editorPinDrag.eligible = false
+      editorPinDrag.announcement = ''
     }
   })
 
