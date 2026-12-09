@@ -223,6 +223,30 @@ describe('store/editor — deep coverage (wave 2)', () => {
       expect(unwatch).toHaveBeenCalledExactlyOnceWith('/scope/draft.md')
     })
 
+    it('preserves the active document directory when a background delivery expires', () => {
+      const active = makeTab({ id: 'active', pathname: '/scope/active.md' })
+      const draft = makeTab({
+        id: 'background', pathname: '/other/draft.md', markdown: '# User input',
+        isSaved: false, nativeOpenTicket: 'expired'
+      })
+      editor.tabs = [active, draft]
+      editor.currentFile = editor.tabs[0]
+      const previousDirectory = window.DIRNAME
+      window.DIRNAME = '/scope'
+      try {
+        editor.REJECT_UNCONFIRMED_OPEN('expired')
+
+        expect(editor.currentFile).toMatchObject(active)
+        expect(window.DIRNAME).toBe('/scope')
+        expect(editor.tabs[1]).toMatchObject({
+          id: draft.id, markdown: '# User input', pathname: '', isSaved: false, requiresExplicitSave: true
+        })
+        expect(editor.tabs[1].nativeOpenTicket).toBeUndefined()
+      } finally {
+        window.DIRNAME = previousDirectory
+      }
+    })
+
     it('leaves the replacement ticket alone and closes only a matching unchanged tab', () => {
       const tab = makeTab({ pathname: '/scope/retry.md', isSaved: true, nativeOpenTicket: 'retry' })
       editor.tabs = [tab]
