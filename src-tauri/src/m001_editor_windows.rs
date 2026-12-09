@@ -2710,6 +2710,28 @@ mod open_ownership {
     }
 
     #[test]
+    fn moving_to_the_same_path_preserves_the_open_document_owner() {
+        let editors = EditorWindows::default();
+        let owner = editors.register_primary().unwrap();
+        let peer = editors.reserve_editor(None).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("document.md");
+        let bytes = b"# Still open\n";
+        std::fs::write(&path, bytes).unwrap();
+        let OpenAdmission::Deliver(ticket) = editors.reserve_open(&owner, path.clone()).unwrap() else {
+            panic!("the owner should receive the first open delivery");
+        };
+        assert!(editors.begin_adoption(&owner, &ticket.wire()));
+        assert!(editors.commit_adoption(&owner, &ticket.wire()));
+
+        editors.reserve_move(&owner, &path, &path).unwrap().commit_move();
+
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        assert_eq!(editors.document_ticket(&owner, &path), Some(ticket));
+        assert_eq!(editors.reserve_open(&peer, path), Ok(OpenAdmission::Focus(owner)));
+    }
+
+    #[test]
     fn move_reservation_rejects_a_retired_editor_and_a_folders_own_descendant() {
         let editors = EditorWindows::default();
         let active = editors.register_primary().unwrap();
