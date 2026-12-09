@@ -85,6 +85,9 @@ describe('ipcFs', () => {
         })
         await expect(statFileExists('/tmp/missing.md')).resolves.toBe(false)
 
+        vi.mocked(tauriInvoke).mockRejectedValueOnce('MT_FS_NOT_FOUND: File no longer exists')
+        await expect(statFileExists('/tmp/legacy-missing.md')).resolves.toBe(false)
+
         vi.mocked(tauriInvoke).mockRejectedValueOnce({
           code: 'MT_FS_PATH_DENIED',
           message: 'No such file or directory'

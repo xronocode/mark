@@ -382,9 +382,15 @@ describe('store/project', () => {
         const warning = vi.mocked(notice.notify).mock.calls.map(([opts]) => opts)
           .find(opts => opts.dedupKey === 'project-watch-/retry-root')
         expect(warning).toEqual(expect.objectContaining({ sticky: true }))
+        const { useNotificationsStore } = await import('@/store/notifications')
+        const notifications = useNotificationsStore()
+        notifications.NOTIFY(warning)
+        expect(notifications.stack.map(entry => entry.dedupKey)).toContain('project-watch-/retry-root')
         await warning!.actions![0].handler!()
+
         expect(ipcWatchSubscribeMock).toHaveBeenCalledTimes(3)
         expect(ipcWatchSubscribeMock.mock.calls[2][0]).toBe('/retry-root')
+        expect(notifications.stack.map(entry => entry.dedupKey)).not.toContain('project-watch-/retry-root')
       } finally {
         clock.mockRestore()
       }
@@ -936,11 +942,15 @@ describe('store/project', () => {
       })
     })
 
-    it('C-4: a failed rename surfaces a notice instead of an unhandled rejection', async () => {
+    it.each([
+      [new Error('EEXIST'), 'EEXIST'],
+      [Object.assign(new Error('Rename refused'), { cause: {} }), 'Rename refused'],
+      ['Folder is unavailable', 'Folder is unavailable']
+    ])('uses the available reason when a rename fails (%s)', async (error, message) => {
       const fs = await import('@/util/fileSystem')
       const notice = (await import('@/services/notification')).default
       ;(fs.rename as unknown as ReturnType<typeof vi.fn>).mockClear()
-      ;(fs.rename as unknown as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('EEXIST'))
+      ;(fs.rename as unknown as ReturnType<typeof vi.fn>).mockRejectedValueOnce(error)
       editorStubRef.RENAME_IF_NEEDED.mockClear()
 
       const store = await loadStore()
@@ -949,7 +959,7 @@ describe('store/project', () => {
 
       expect(editorStubRef.RENAME_IF_NEEDED).not.toHaveBeenCalled()
       expect(notice.notify).toHaveBeenCalledWith(
-        expect.objectContaining({ type: 'error', message: 'EEXIST' })
+        expect.objectContaining({ type: 'error', message })
       )
     })
   })
