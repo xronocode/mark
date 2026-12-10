@@ -20,7 +20,7 @@
             class="document-open"
             :aria-current="currentFile.id === tab.id ? 'true' : undefined"
             :aria-label="documentLabel(tab)"
-            :title="tab.pathname || t('openDocuments.untitled')"
+            :title="displayPath(tab.pathname) || t('openDocuments.untitled')"
             aria-haspopup="menu"
             @click="activateDocument(tab)"
             @contextmenu.prevent.stop="openContextMenu($event, tab)"
@@ -82,7 +82,7 @@ import { useEditorStore } from '@/store/editor'
 import { usePinnedStore } from '@/store/pinned'
 import { showContextMenu } from '@/contextMenu/tabs'
 import { ChromeIcon } from '@/components/icons/chromeIcons.js'
-import { pathDirname, shortenMiddle } from '@/util/pathDisplay'
+import { displayPath, pathDirname, shortenMiddle } from '@/util/pathDisplay'
 import bus from '@/bus'
 
 defineProps({ stripVisible: Boolean })

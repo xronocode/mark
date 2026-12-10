@@ -18,7 +18,7 @@
 //   v1.0.0 - 2026-10-15: recent folders ran past the sidebar edge; short paths stay as-is, long ones keep the start and the last segments.
 // END_CHANGE_SUMMARY
 
-import { shortenMiddle, pathBasename, pathDirname } from '@/util/pathDisplay'
+import { shortenMiddle, pathBasename, pathDirname, displayPath } from '@/util/pathDisplay'
 
 const LONG_HOME_PATH = '~/work/clients/acme/very-long-project-name/docs/specs'
 
@@ -62,5 +62,14 @@ describe('pathBasename / pathDirname', () => {
   it('shortens a long Windows path with its own separator', () => {
     expect(shortenMiddle('C:\\vol\\e2e\\clients\\acme\\very-long-project-name\\docs', 36))
       .toBe('C:\\…\\very-long-project-name\\docs')
+  })
+
+  it('show Windows verbatim paths without the \\\\?\\ prefix', () => {
+    expect(displayPath('\\\\?\\D:\\mq\\exist.md')).toBe('D:\\mq\\exist.md')
+    expect(displayPath('\\\\?\\UNC\\server\\share\\a.md')).toBe('\\\\server\\share\\a.md')
+    expect(displayPath('/vol/e2e/a.md')).toBe('/vol/e2e/a.md')
+    expect(pathDirname('\\\\?\\D:\\mq\\exist.md')).toBe('D:\\mq')
+    expect(pathBasename('\\\\?\\D:\\mq\\exist.md')).toBe('exist.md')
+    expect(shortenMiddle('\\\\?\\D:\\mq292c3\\vol-ntfs')).toBe('D:\\mq292c3\\vol-ntfs')
   })
 })

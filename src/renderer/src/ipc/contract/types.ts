@@ -28,6 +28,7 @@
 //   CommandResult - result selected by command name.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
+//   - FIX-292-IPC-BACKEND-CODE: MT_IPC_BACKEND marks a stable MT_* error code reported by a backend command.
 //   - C-READING-POSITION-CAS: type the optional position comparison and outcome.
 //   - 2026-12-05 C-EDITOR-MULTIWINDOW: carry native document ownership and adoption tickets through the save contract.
 //     Define the typed commands for Open Documents, pin intents, dated Recent entries and receipt-based Undo.
@@ -39,7 +40,8 @@ export const IpcErrorCode = {
   UNKNOWN_COMMAND: 'MT_IPC_UNKNOWN_COMMAND',
   TIMEOUT: 'MT_IPC_TIMEOUT',
   VALIDATION: 'MT_IPC_VALIDATION',
-  UNKNOWN_CHANNEL: 'MT_IPC_UNKNOWN_CHANNEL'
+  UNKNOWN_CHANNEL: 'MT_IPC_UNKNOWN_CHANNEL',
+  BACKEND: 'MT_IPC_BACKEND'
 } as const
 
 export type IpcErrorCode = (typeof IpcErrorCode)[keyof typeof IpcErrorCode]

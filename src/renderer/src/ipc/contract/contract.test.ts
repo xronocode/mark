@@ -27,22 +27,24 @@ import {
 // 1. The four error codes named in the M-013-A contract MUST exist.
 //    .grace/graph/runtime.xml M-013 M-013-A contract.errors lists exactly:
 //    MT_IPC_UNKNOWN_COMMAND, MT_IPC_TIMEOUT, MT_IPC_VALIDATION,
-//    MT_IPC_UNKNOWN_CHANNEL.
+//    MT_IPC_UNKNOWN_CHANNEL, MT_IPC_BACKEND.
 // ---------------------------------------------------------------
 const _codes: Record<keyof typeof IpcErrorCode, string> = {
   UNKNOWN_COMMAND: IpcErrorCode.UNKNOWN_COMMAND,
   TIMEOUT: IpcErrorCode.TIMEOUT,
   VALIDATION: IpcErrorCode.VALIDATION,
-  UNKNOWN_CHANNEL: IpcErrorCode.UNKNOWN_CHANNEL
+  UNKNOWN_CHANNEL: IpcErrorCode.UNKNOWN_CHANNEL,
+  BACKEND: IpcErrorCode.BACKEND
 }
 void _codes
 
 // Stable string values — telemetry consumers depend on these.
-const _stableTags: Array<'MT_IPC_UNKNOWN_COMMAND' | 'MT_IPC_TIMEOUT' | 'MT_IPC_VALIDATION' | 'MT_IPC_UNKNOWN_CHANNEL'> = [
+const _stableTags: Array<'MT_IPC_UNKNOWN_COMMAND' | 'MT_IPC_TIMEOUT' | 'MT_IPC_VALIDATION' | 'MT_IPC_UNKNOWN_CHANNEL' | 'MT_IPC_BACKEND'> = [
   IpcErrorCode.UNKNOWN_COMMAND,
   IpcErrorCode.TIMEOUT,
   IpcErrorCode.VALIDATION,
-  IpcErrorCode.UNKNOWN_CHANNEL
+  IpcErrorCode.UNKNOWN_CHANNEL,
+  IpcErrorCode.BACKEND
 ]
 void _stableTags
 
@@ -109,7 +111,7 @@ void _correlatedShape
 // ---------------------------------------------------------------
 const _err = new IpcError(IpcErrorCode.TIMEOUT, 'msg', 'mt::ping')
 const _isError: boolean = _err instanceof Error
-const _code: 'MT_IPC_TIMEOUT' | 'MT_IPC_UNKNOWN_COMMAND' | 'MT_IPC_VALIDATION' | 'MT_IPC_UNKNOWN_CHANNEL' = _err.code
+const _code: 'MT_IPC_TIMEOUT' | 'MT_IPC_UNKNOWN_COMMAND' | 'MT_IPC_VALIDATION' | 'MT_IPC_UNKNOWN_CHANNEL' | 'MT_IPC_BACKEND' = _err.code
 void _isError
 void _code
 

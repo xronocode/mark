@@ -126,7 +126,7 @@
           ref="pinCurrentButton"
           type="button"
           class="section-pin-current"
-          :title="currentPinTarget.pathname"
+          :title="displayPath(currentPinTarget.pathname)"
           @pointerdown="capturePinCurrent"
           @keydown="handlePinCurrentKeydown"
           @click="pinCurrentFile"
@@ -249,6 +249,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - FIX-292-VERBATIM-PATH-DISPLAY: show Windows paths without the \\?\ verbatim prefix.
 //   - C-EDITOR-MULTIWINDOW-REBASED: keep the restored pinned action trigger focused through Escape release.
 //   - C-SIDEBAR-FILES-RECENTS T-030: retry a failed history listener while Recent is visible and reconcile missed changes after reconnecting.
 //   - C-EDITOR-TAB-STRIP-DEFAULT: use the effective tab strip for the Pinned prompt on Welcome.
@@ -272,6 +273,7 @@ import { useEditorStore } from '@/store/editor'
 import { usePinnedStore } from '@/store/pinned'
 import { useLayoutStore } from '@/store/layout'
 import { showEditorTabStrip } from '@/util/editorTabVisibility'
+import { displayPath } from '@/util/pathDisplay'
 import { captureTabPin, getPinUnavailableReason, pinFile } from '@/contextMenu/tabs/actions'
 import { editorPinDrag } from '@/contextMenu/tabs/pinDrag'
 import { useIpcListener } from '../../ipc/contract'
@@ -330,7 +332,7 @@ function rowNames(paths) {
   return paths.map((path, i) => ({
     path,
     name: names[i],
-    parent: duplicates.has(names[i]) ? window.path.dirname(path) : ''
+    parent: duplicates.has(names[i]) ? displayPath(window.path.dirname(path)) : ''
   }))
 }
 
@@ -377,7 +379,7 @@ function rowDescription(row) {
 }
 
 function rowTitle(row) {
-  return [row.path, rowDescription(row)].filter(Boolean).join('\n')
+  return [displayPath(row.path), rowDescription(row)].filter(Boolean).join('\n')
 }
 
 function getVisibleRows(panel) {

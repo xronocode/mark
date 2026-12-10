@@ -49,7 +49,7 @@
               class="row-button"
               role="button"
               tabindex="0"
-              :title="entry.pathname"
+              :title="displayPath(entry.pathname)"
               @click="reopenClosedEntry(entry)"
               @keydown.enter.prevent="reopenClosedEntry(entry)"
             >
@@ -238,6 +238,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - FIX-292-VERBATIM-PATH-DISPLAY: show Windows paths without the \\?\ verbatim prefix.
 //   - 2026-12-03 C-SIDEBAR-FILES-RECENTS T-020: Welcome undo uses a persisted history receipt and refreshes from committed state.
 //   LAST_CHANGE: v2.2.1 - 2026-10-22 FIX-009 acceptance follow-up: the
 //     tab count moved INTO the row title (recent.lastSessionWithCount,
@@ -315,7 +316,7 @@ import { ipcRecent, ipcFs, ipcPrefs } from '@/ipc/runtime'
 import { isMissingPathError } from '@/ipc/runtime/fs'
 import { isOsx, isWindows } from '@/util'
 import { isEditableTarget } from '@/util/editableTarget'
-import { shortenMiddle, pathBasename, pathDirname } from '@/util/pathDisplay'
+import { shortenMiddle, pathBasename, pathDirname, displayPath } from '@/util/pathDisplay'
 import { formatRelativeTime } from '@/util/relativeTime'
 import { getAgentPrompt } from '@/util/agentPrompt'
 import { getRunningVersion, LAST_UPDATE_AT_KEY } from '@/whatsNew/gate'
@@ -357,7 +358,8 @@ const shortcutReopen = isOsx ? '⇧⌘T' : 'Ctrl+Shift+T'
 const basename = pathBasename
 const dirname = pathDirname
 
-const tilde = (dir) => {
+const tilde = (rawDir) => {
+  const dir = displayPath(rawDir)
   if (_homeDir && dir.startsWith(_homeDir)) return '~' + dir.substring(_homeDir.length)
   return dir
 }

@@ -53,6 +53,7 @@ import { askUnsavedClose } from '../components/editorWithTabs/unsavedCloseDialog
 import { getRememberedExportPageOptions } from '../util/exportPageDefaults'
 import { openExportSettings } from '../util/exportSettingsNavigation'
 import { createExternalReloadController, SETTLE_DELAY_MS } from '../util/externalReload'
+import { displayPath } from '../util/pathDisplay'
 
 const formatErrorKeys = Object.freeze({
   MT_ENC_UNKNOWN: 'unknown', MT_ENC_UNSUPPORTED: 'unsupported', MT_ENC_INVALID_POLICY: 'invalidPolicy',
@@ -600,7 +601,7 @@ export const useEditorStore = defineStore('editor', {
     _notifyDocumentOperation(outcome, request) {
       const owners = request?.owners || outcome.affectedOwners
       const names = owners.map(owner => this.tabs.find(t => t.id===owner.id && t.documentToken===owner.documentToken))
-        .filter(Boolean).map(tab => tab.pathname || tab.filename).join(', ')
+        .filter(Boolean).map(tab => displayPath(tab.pathname) || tab.filename).join(', ')
       const reason = ['composing','busy','collision','changed','new-dirty','stale','unavailable','durability-uncertain','incompatible'].includes(outcome.reason) ? outcome.reason : 'failed'
       const t = (key, values) => i18n.global.t(`documentOperations.${key}`, values)
       const retry = async () => {
@@ -3120,6 +3121,7 @@ export const useEditorStore = defineStore('editor', {
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - FIX-292-VERBATIM-PATH-DISPLAY: show Windows paths without the \\?\ verbatim prefix.
 //   - FIX-292-WEBKIT-FLOOR: replace Safari 15.4 APIs (Object.hasOwn, findLast) for the macOS 12.0 floor.
 //   - C-FS-SAVE-DURABILITY-NOTICE: explain an uncertain write through the localized save notice.
 //   - C-EDITOR-MULTIWINDOW T-003: preserve edits as a draft if an open ticket expires.

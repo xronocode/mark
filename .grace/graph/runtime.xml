@@ -5373,6 +5373,9 @@ C-TABLE-BAR-MENU-OVERLAP (2026-11-09): the table drag-pill
           <Error>
             <Code>MT_IPC_UNKNOWN_CHANNEL</Code>
           </Error>
+          <Error>
+            <Code>MT_IPC_BACKEND</Code>
+          </Error>
         </Errors>
       </Contract>
       <Interface>
