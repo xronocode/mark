@@ -2,18 +2,24 @@
 // START_MODULE_CONTRACT
 //   PURPOSE: Publish complete document bytes through a held destination directory.
 //   SCOPE: Temporary file lifetime, permission preservation, namespace publication and durability.
-//   DEPENDS: M-010 validation supplied by M-002, rustix, windows-sys, std::fs.
+//   DEPENDS: M-010 validation supplied by M-002, crate::m013b::fs (parent
+//            staging), m013b::error (IpcError), rustix, libc, windows-sys, std::fs.
 //   LINKS: M-002, V-M-002, C-FS-ATOMIC-DOCUMENT-WRITE.
 //   ROLE: RUNTIME
 //   MAP_MODE: EXPORTS
 // END_MODULE_CONTRACT
 // START_MODULE_MAP
 //   fail_next_directory_sync - test-only, one-shot failure for the public save route.
+//   refuse_next_exclusive_rename - test-only, one-shot unsupported exclusive rename on Unix.
 //   missing_parents - track the directory entries created by an ordinary save.
 //   write - stage and publish a complete document through its pinned parent.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
 //   - C-FS-ATOMIC-DOCUMENT-WRITE T-001: pinned-directory staging, publication and durability on Unix and Windows.
+//   - C-FS-ATOMIC-DOCUMENT-WRITE review round 3: reserve a new name with an exclusive create where the volume
+//     cannot rename exclusively (exFAT); keep extended attributes; refuse incompatible owners, hard links and
+//     unreadable folders as MT_FS_INCOMPATIBLE_DESTINATION; fall back to the volume serial and file index on
+//     Windows volumes without 128-bit file IDs.
 // END_CHANGE_SUMMARY
 
 use std::io;
@@ -43,6 +49,21 @@ thread_local! {
 #[cfg(test)]
 pub(crate) fn fail_next_directory_sync() {
     FAIL_DIRECTORY_SYNC.set(true);
+}
+
+#[cfg(all(test, windows))]
+thread_local! {
+    static REFUSE_FILE_ID_INFO: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(all(test, unix))]
+thread_local! {
+    static REFUSE_EXCLUSIVE_RENAME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(all(test, unix))]
+pub(crate) fn refuse_next_exclusive_rename() {
+    REFUSE_EXCLUSIVE_RENAME.set(true);
 }
 
 pub(super) fn write(
@@ -100,7 +121,9 @@ mod unix {
 
     use rustix::fs::{self as native, AtFlags, FileType, Mode, OFlags, RenameFlags, Stat};
 
-    use super::super::{fs_caller_error, IpcError, MT_FS_DESTINATION_EXISTS};
+    use super::super::{
+        fs_caller_error, fs_incompatible_error, IpcError, MT_FS_DESTINATION_EXISTS,
+    };
 
     fn directory(path: &Path) -> io::Result<File> {
         Ok(native::open(
@@ -121,6 +144,62 @@ mod unix {
             Err(rustix::io::Errno::NOENT) => Ok(None),
             Err(error) => Err(error.into()),
         }
+    }
+
+    fn named(parent: &File, name: &OsStr) -> rustix::io::Result<Option<Stat>> {
+        match native::statat(parent, name, AtFlags::SYMLINK_NOFOLLOW) {
+            Ok(stat) => Ok(Some(stat)),
+            Err(rustix::io::Errno::NOENT) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn exclusive_rename(parent: &File, staged: &str, name: &OsStr) -> rustix::io::Result<()> {
+        #[cfg(test)]
+        if super::REFUSE_EXCLUSIVE_RENAME.replace(false) {
+            return Err(rustix::io::Errno::NOTSUP);
+        }
+        native::renameat_with(parent, staged, parent, name, RenameFlags::NOREPLACE)
+    }
+
+    // START_CONTRACT: publish_new
+    //   PURPOSE: Publish a staged file under a name that must not replace another entry.
+    //   INPUTS: held parent directory, staged entry name, destination name.
+    //   OUTPUTS: Ok after publication; EEXIST when any entry already owns the name.
+    //   SIDE_EFFECTS: Where the volume cannot rename exclusively (exFAT on macOS, some
+    //     network mounts), reserves the name with an exclusive create and replaces only
+    //     that verified reservation (owner decision 2026-12-10). A failed fallback removes
+    //     its own reservation.
+    // END_CONTRACT: publish_new
+    fn publish_new(parent: &File, staged: &str, name: &OsStr) -> rustix::io::Result<()> {
+        let unsupported = match exclusive_rename(parent, staged, name) {
+            Err(
+                error @ (rustix::io::Errno::NOTSUP
+                | rustix::io::Errno::INVAL
+                | rustix::io::Errno::NOSYS),
+            ) => error,
+            result => return result,
+        };
+        safe_eprintln!("[FsCmd][write][BLOCK_EXCLUSIVE_RENAME_UNSUPPORTED reason={unsupported}]");
+        let reservation = native::openat(
+            parent,
+            name,
+            OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::RUSR | Mode::WUSR,
+        )?;
+        let reserved = native::fstat(&reservation)?;
+        let published = match named(parent, name)? {
+            Some(current) if same_entry(&current, &reserved) => {
+                native::renameat(parent, staged, parent, name)
+            }
+            _ => Err(rustix::io::Errno::EXIST),
+        };
+        if published.is_err()
+            && named(parent, name).ok().flatten().is_some_and(|current| same_entry(&current, &reserved))
+        {
+            let _ = native::unlinkat(parent, name, AtFlags::empty());
+        }
+        published
     }
 
     struct Staging<'a> {
@@ -192,23 +271,63 @@ mod unix {
                 source.as_raw_fd(),
                 stage.as_raw_fd(),
                 std::ptr::null_mut(),
+                libc::COPYFILE_SECURITY | libc::COPYFILE_XATTR,
+            )
+        };
+        if result == 0 {
+            return Ok(());
+        }
+        // Extended attributes are kept where the volume accepts them; the
+        // required permission metadata alone decides whether saving proceeds.
+        let attributes = io::Error::last_os_error();
+        // SAFETY: as above.
+        let result = unsafe {
+            libc::fcopyfile(
+                source.as_raw_fd(),
+                stage.as_raw_fd(),
+                std::ptr::null_mut(),
                 libc::COPYFILE_SECURITY,
             )
         };
         if result == 0 {
+            safe_eprintln!("[FsCmd][write][BLOCK_XATTR_COPY_SKIPPED reason={attributes}]");
             Ok(())
         } else {
             Err(io::Error::last_os_error())
         }
     }
 
+    // A replacement whose owner or group cannot be restored is an incompatible
+    // destination. Volumes with synthetic ownership (vfat, exFAT, drvfs) give the
+    // new file the same owner and never reach this refusal.
+    #[cfg(target_os = "linux")]
+    #[derive(Debug)]
+    struct OwnerNotPreservable;
+
+    #[cfg(target_os = "linux")]
+    impl std::fmt::Display for OwnerNotPreservable {
+        fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("Atomic saving cannot keep the document owner")
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    impl std::error::Error for OwnerNotPreservable {}
+
     #[cfg(target_os = "linux")]
     fn copy_permissions(source: &File, stage: &File, original: &Stat) -> io::Result<()> {
         let created = native::fstat(stage)?;
         if created.st_uid != original.st_uid || created.st_gid != original.st_gid {
-            std::os::unix::fs::fchown(stage, Some(original.st_uid), Some(original.st_gid))?;
+            std::os::unix::fs::fchown(stage, Some(original.st_uid), Some(original.st_gid))
+                .map_err(|error| match error.kind() {
+                    io::ErrorKind::PermissionDenied => io::Error::other(OwnerNotPreservable),
+                    _ => error,
+                })?;
         }
-        native::fchmod(stage, Mode::from_bits_truncate(original.st_mode))?;
+        let permissions = Mode::from_bits_truncate(original.st_mode);
+        if Mode::from_bits_truncate(created.st_mode) != permissions {
+            native::fchmod(stage, permissions)?;
+        }
         let acl = "system.posix_acl_access";
         match native::fgetxattr(source, acl, &mut [] as &mut [u8]) {
             Ok(length) => {
@@ -223,7 +342,27 @@ mod unix {
             Err(rustix::io::Errno::NOTSUP) => {}
             Err(error) => return Err(error.into()),
         }
+        copy_user_attributes(source, stage);
         Ok(())
+    }
+
+    // Best effort, like the in-place writes before atomic saving: user.*
+    // attributes follow the document; other namespaces stay with the system.
+    #[cfg(target_os = "linux")]
+    fn copy_user_attributes(source: &File, stage: &File) {
+        let mut names = vec![0; 64 * 1024];
+        let Ok(size) = native::flistxattr(source, names.as_mut_slice()) else { return };
+        for raw in names[..size].split(|byte| *byte == 0).filter(|raw| raw.starts_with(b"user.")) {
+            let Ok(name) = std::ffi::CString::new(raw) else { continue };
+            let mut value = vec![0; 64 * 1024];
+            let copied = native::fgetxattr(source, name.as_c_str(), value.as_mut_slice())
+                .and_then(|length| {
+                    native::fsetxattr(stage, name.as_c_str(), &value[..length], native::XattrFlags::empty())
+                });
+            if let Err(error) = copied {
+                safe_eprintln!("[FsCmd][write][BLOCK_XATTR_COPY_SKIPPED reason={error}]");
+            }
+        }
     }
 
     pub(super) fn write(
@@ -242,7 +381,18 @@ mod unix {
         let name = path
             .file_name()
             .ok_or_else(|| fs_caller_error(command, "Document has no file name"))?;
-        let parent = directory(parent_path).map_err(io_error)?;
+        let parent = directory(parent_path).map_err(|error| {
+            let searchable = native::access(
+                parent_path,
+                native::Access::WRITE_OK | native::Access::EXEC_OK,
+            )
+            .is_ok();
+            if error.raw_os_error() == Some(rustix::io::Errno::ACCESS.raw_os_error()) && searchable {
+                fs_incompatible_error(command, "Atomic saving needs read access to the document folder")
+            } else {
+                io_error(error)
+            }
+        })?;
         let ancestors = created_parents
             .iter()
             .filter(|item| item.as_path() != parent_path)
@@ -279,7 +429,7 @@ mod unix {
                 return Err(IpcError::not_regular_file(command, path));
             }
             if expected.st_nlink > 1 {
-                return Err(fs_caller_error(
+                return Err(fs_incompatible_error(
                     command,
                     "Atomic saving cannot preserve the existing hard links",
                 ));
@@ -311,7 +461,13 @@ mod unix {
         checkpoint(super::WritePhase::StageWrite, Some(&mut staged.file)).map_err(io_error)?;
         staged.file.write_all(bytes).map_err(io_error)?;
         if let Some((target, original)) = &previous {
-            copy_permissions(target, &staged.file, original).map_err(io_error)?;
+            copy_permissions(target, &staged.file, original).map_err(|error| {
+                #[cfg(target_os = "linux")]
+                if error.get_ref().is_some_and(|inner| inner.is::<OwnerNotPreservable>()) {
+                    return fs_incompatible_error(command, &error.to_string());
+                }
+                io_error(error)
+            })?;
         }
         checkpoint(super::WritePhase::StageSync, Some(&mut staged.file)).map_err(io_error)?;
         staged.file.sync_all().map_err(io_error)?;
@@ -330,13 +486,7 @@ mod unix {
             }
             native::renameat(&parent, staged.name.as_str(), &parent, name)
         } else {
-            native::renameat_with(
-                &parent,
-                staged.name.as_str(),
-                &parent,
-                name,
-                RenameFlags::NOREPLACE,
-            )
+            publish_new(&parent, staged.name.as_str(), name)
         };
         publication.map_err(|error| {
             if exclusive && error == rustix::io::Errno::EXIST {
@@ -390,6 +540,135 @@ mod unix {
             assert_eq!(fs::read_dir(&held_directory).unwrap().count(), 1);
             assert_eq!(fs::read_dir(&parent).unwrap().count(), 1);
         }
+
+        #[test]
+        fn atomic_document_write_reserves_the_name_when_exclusive_rename_is_unsupported() {
+            for exclusive in [true, false] {
+                let sandbox = tempfile::tempdir().unwrap();
+                let document = sandbox.path().join("new.md");
+                super::super::refuse_next_exclusive_rename();
+                write(&document, b"brand new", "write", exclusive, &[], || Ok(())).unwrap();
+                assert_eq!(fs::read(&document).unwrap(), b"brand new");
+                assert_eq!(fs::read_dir(sandbox.path()).unwrap().count(), 1);
+            }
+        }
+
+        #[test]
+        fn atomic_document_write_keeps_a_winner_when_exclusive_rename_is_unsupported() {
+            let sandbox = tempfile::tempdir().unwrap();
+            let document = sandbox.path().join("new.md");
+            let checks = Cell::new(0);
+            super::super::refuse_next_exclusive_rename();
+            let error = write(&document, b"second attempt", "write", true, &[], || {
+                checks.set(checks.get() + 1);
+                if checks.get() == 2 {
+                    fs::write(&document, b"winning bytes").unwrap();
+                }
+                Ok(())
+            })
+            .unwrap_err();
+            assert_eq!(error.code, crate::m013b::fs::MT_FS_DESTINATION_EXISTS);
+            assert_eq!(fs::read(&document).unwrap(), b"winning bytes");
+            assert_eq!(fs::read_dir(sandbox.path()).unwrap().count(), 1);
+        }
+
+        #[test]
+        fn atomic_document_write_keeps_extended_attributes() {
+            let sandbox = tempfile::tempdir().unwrap();
+            let document = sandbox.path().join("tagged.md");
+            fs::write(&document, b"previous").unwrap();
+            let name = if cfg!(target_os = "macos") { "com.apple.test.marker" } else { "user.test.marker" };
+            if let Err(error) = native::setxattr(&document, name, b"keep", native::XattrFlags::empty()) {
+                assert_eq!(error, rustix::io::Errno::NOTSUP, "{error}");
+                return;
+            }
+            write(&document, b"replacement", "write", false, &[], || Ok(())).unwrap();
+            let mut value = [0u8; 16];
+            let size = native::getxattr(&document, name, &mut value[..]).unwrap();
+            assert_eq!(&value[..size], b"keep");
+            assert_eq!(fs::read(&document).unwrap(), b"replacement");
+        }
+
+        #[test]
+        fn atomic_document_write_reports_hard_links_as_incompatible() {
+            let sandbox = tempfile::tempdir().unwrap();
+            let document = sandbox.path().join("linked.md");
+            fs::write(&document, b"previous").unwrap();
+            fs::hard_link(&document, sandbox.path().join("alias.md")).unwrap();
+            let error = write(&document, b"replacement", "write", false, &[], || Ok(())).unwrap_err();
+            assert_eq!(error.code, crate::m013b::fs::MT_FS_INCOMPATIBLE_DESTINATION);
+            assert_eq!(fs::read(&document).unwrap(), b"previous");
+            assert_eq!(fs::read_dir(sandbox.path()).unwrap().count(), 2);
+        }
+
+        #[test]
+        fn atomic_document_write_reports_an_unreadable_folder_as_incompatible() {
+            use std::os::unix::fs::PermissionsExt;
+            if rustix::process::geteuid().is_root() {
+                return;
+            }
+            let sandbox = tempfile::tempdir().unwrap();
+            let folder = sandbox.path().join("drop-box");
+            fs::create_dir(&folder).unwrap();
+            let document = folder.join("document.md");
+            fs::write(&document, b"previous").unwrap();
+            fs::set_permissions(&folder, fs::Permissions::from_mode(0o300)).unwrap();
+            let result = write(&document, b"replacement", "write", false, &[], || Ok(()));
+            fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)).unwrap();
+            assert_eq!(result.unwrap_err().code, crate::m013b::fs::MT_FS_INCOMPATIBLE_DESTINATION);
+            assert_eq!(fs::read(&document).unwrap(), b"previous");
+            assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+        }
+
+        // Manual native check as an ordinary user on a writable file owned by
+        // another user: `MARK_TEST_FOREIGN_FILE=<path> cargo test -- --ignored foreign_owner`.
+        #[cfg(target_os = "linux")]
+        #[test]
+        #[ignore]
+        fn atomic_document_write_refuses_a_foreign_owner_before_replacement() {
+            let document = std::path::PathBuf::from(std::env::var_os("MARK_TEST_FOREIGN_FILE").unwrap());
+            let before = fs::read(&document).unwrap();
+            let error = write(&document, b"replacement", "write", false, &[], || Ok(())).unwrap_err();
+            assert_eq!(error.code, crate::m013b::fs::MT_FS_INCOMPATIBLE_DESTINATION);
+            assert_eq!(fs::read(&document).unwrap(), before);
+            let staging = fs::read_dir(document.parent().unwrap())
+                .unwrap()
+                .filter(|entry| entry.as_ref().unwrap().file_name().to_string_lossy().starts_with(".mark-write-"))
+                .count();
+            assert_eq!(staging, 0);
+        }
+
+        // Manual native check (needs hdiutil): `cargo test -- --ignored exfat`.
+        #[cfg(target_os = "macos")]
+        #[test]
+        #[ignore]
+        fn atomic_document_write_creates_and_replaces_files_on_exfat() {
+            use std::process::Command;
+            let sandbox = tempfile::tempdir().unwrap();
+            let image = sandbox.path().join("volume.dmg");
+            let mount = sandbox.path().join("volume");
+            fs::create_dir(&mount).unwrap();
+            let run = |args: &[&std::ffi::OsStr]| {
+                assert!(Command::new("hdiutil").args(args).status().unwrap().success(), "{args:?}");
+            };
+            run(&["create".as_ref(), "-size".as_ref(), "32m".as_ref(), "-fs".as_ref(), "ExFAT".as_ref(),
+                "-volname".as_ref(), "MarkExFAT".as_ref(), image.as_os_str()]);
+            run(&["attach".as_ref(), "-nobrowse".as_ref(), "-mountpoint".as_ref(), mount.as_os_str(), image.as_os_str()]);
+            let document = mount.join("new.md");
+            let created = write(&document, b"brand new", "write", true, &[], || Ok(()));
+            let replaced = created.as_ref().ok().map(|()| write(&document, b"second", "write", false, &[], || Ok(())));
+            let contents = fs::read(&document);
+            let staging = fs::read_dir(&mount).map(|entries| {
+                entries.filter(|entry| {
+                    entry.as_ref().unwrap().file_name().to_string_lossy().starts_with(".mark-write-")
+                }).count()
+            });
+            run(&["detach".as_ref(), mount.as_os_str()]);
+            created.unwrap();
+            replaced.unwrap().unwrap();
+            assert_eq!(contents.unwrap(), b"second");
+            assert_eq!(staging.unwrap(), 0);
+        }
     }
 }
 
@@ -412,7 +691,9 @@ mod windows {
     use windows_sys::Win32::Security::{self, Authorization, ACL, PSID};
     use windows_sys::Win32::Storage::FileSystem as native;
 
-    use super::super::{fs_caller_error, IpcError, MT_FS_DESTINATION_EXISTS};
+    use super::super::{
+        fs_caller_error, fs_incompatible_error, IpcError, MT_FS_DESTINATION_EXISTS,
+    };
 
     const SHARED: u32 = native::FILE_SHARE_READ | native::FILE_SHARE_WRITE;
     const SECURITY: u32 = Security::OWNER_SECURITY_INFORMATION
@@ -445,18 +726,40 @@ mod windows {
         Ok(directory)
     }
 
+    // START_CONTRACT: file_id
+    //   PURPOSE: Identify a held file or directory for same-object comparisons during a save.
+    //   OUTPUTS: volume serial and 128-bit file ID; on volumes without 128-bit IDs (FAT,
+    //     exFAT, some shares) the volume serial and 64-bit file index, which stay stable
+    //     for the unrenamed objects compared here.
+    // END_CONTRACT: file_id
     fn file_id(file: &File) -> io::Result<(u64, [u8; 16])> {
         let mut id = native::FILE_ID_INFO::default();
         // SAFETY: id is writable for exactly the buffer size passed below.
-        win32(unsafe {
+        let extended = win32(unsafe {
             native::GetFileInformationByHandleEx(
                 file.as_raw_handle(),
                 native::FileIdInfo,
                 ptr::from_mut(&mut id).cast(),
                 size_of::<native::FILE_ID_INFO>() as u32,
             )
-        })?;
-        Ok((id.VolumeSerialNumber, id.FileId.Identifier))
+        });
+        #[cfg(test)]
+        let extended = if super::REFUSE_FILE_ID_INFO.get() {
+            Err(io::Error::from_raw_os_error(ERROR_INVALID_PARAMETER as i32))
+        } else {
+            extended
+        };
+        let Err(unsupported) = extended else {
+            return Ok((id.VolumeSerialNumber, id.FileId.Identifier));
+        };
+        let mut info = native::BY_HANDLE_FILE_INFORMATION::default();
+        // SAFETY: info is an initialized and writable output structure.
+        win32(unsafe { native::GetFileInformationByHandle(file.as_raw_handle(), &mut info) })
+            .map_err(|_| unsupported)?;
+        let index = (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow);
+        let mut identifier = [0; 16];
+        identifier[..8].copy_from_slice(&index.to_le_bytes());
+        Ok((u64::from(info.dwVolumeSerialNumber), identifier))
     }
 
     fn link_count(file: &File) -> io::Result<u32> {
@@ -1045,5 +1348,41 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn atomic_document_write_identifies_files_without_128_bit_ids() {
+        let sandbox = tempfile::tempdir().unwrap();
+        let root = sandbox.path().canonicalize().unwrap();
+        let document = root.join("document.md");
+        super::REFUSE_FILE_ID_INFO.set(true);
+        let created = super::write(&document, b"brand new", "write", true, &[], || Ok(()));
+        let replaced = super::write(&document, b"second", "write", false, &[], || Ok(()));
+        super::REFUSE_FILE_ID_INFO.set(false);
+        created.unwrap();
+        replaced.unwrap();
+        assert_eq!(fs::read(&document).unwrap(), b"second");
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+    }
+
+    // Manual native check on a FAT or exFAT volume:
+    // `set MARK_TEST_FAT_DIR=X:\\mq && cargo test -- --ignored fat_volume`.
+    #[test]
+    #[ignore]
+    fn atomic_document_write_creates_and_replaces_files_on_a_fat_volume() {
+        let root = std::path::PathBuf::from(std::env::var_os("MARK_TEST_FAT_DIR").unwrap());
+        fs::create_dir_all(&root).unwrap();
+        let document = root.join("atomic-fat-check.md");
+        let _ = fs::remove_file(&document);
+        super::write(&document, b"brand new", "write", true, &[], || Ok(())).unwrap();
+        super::write(&document, b"second", "write", false, &[], || Ok(())).unwrap();
+        assert_eq!(fs::read(&document).unwrap(), b"second");
+        let staging = fs::read_dir(&root)
+            .unwrap()
+            .filter(|entry| entry.as_ref().unwrap().file_name().to_string_lossy().starts_with(".mark-write-"))
+            .count();
+        fs::remove_file(&document).unwrap();
+        assert_eq!(staging, 0);
     }
 }

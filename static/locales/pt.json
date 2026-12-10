@@ -1947,6 +1947,7 @@
     "unavailable": "O editor ainda está a mudar de documento. Tente novamente depois: {names}",
     "failed": "Não foi possível guardar ou fechar. Os documentos continuam abertos: {names}",
     "durability-uncertain": "O Mark gravou o novo conteúdo, mas não conseguiu confirmar que foi guardado de forma duradoura. O documento continua aberto.\n{names}",
+    "incompatible": "Este arquivo não pode ser substituído com segurança no local atual (links físicos, outro proprietário ou pasta sem permissão de leitura). O arquivo não foi alterado e o documento continua aberto. Use Salvar como para escolher outro local: {names}",
     "retryClose": "Guardar novamente e fechar",
     "retrySave": "Guardar novamente"
   },

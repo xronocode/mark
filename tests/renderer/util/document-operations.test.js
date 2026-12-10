@@ -157,6 +157,13 @@ it('canonical destination conflicts returned by Rust explain the owned-path refu
   expect(h.store.tabs[0].pathname).toBe('');expect(h.store.tabs[0].isSaved).toBe(false)
 })
 
+it('an incompatible destination refusal keeps the document dirty and explains the refusal',async()=>{
+  const h=make([{pathname:'/tmp/linked.md',isSaved:false}]);h.deps.writeSnapshot.mockRejectedValueOnce(Error('MT_DOCUMENT_DESTINATION_INCOMPATIBLE'))
+  const outcome=await h.ops.save(documentOwner(h.store.tabs[0]))
+  expect(outcome).toMatchObject({status:'failed',reason:'incompatible'})
+  expect(h.store.tabs[0].pathname).toBe('/tmp/linked.md');expect(h.store.tabs[0].isSaved).toBe(false)
+})
+
 it('reports uncertain Save As without changing the title path or save checkpoint', async () => {
   const h = make([{ pathname: '/tmp/origin.md' }])
   const tab = h.store.tabs[0]

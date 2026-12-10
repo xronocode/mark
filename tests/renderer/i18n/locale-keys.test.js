@@ -273,3 +273,12 @@ it.each(LOCALES)('explains uncertain save durability separately from generic fai
   expect(notice).toContain('{names}')
   expect(notice).not.toBe(readKey(table, 'documentOperations.failed'))
 })
+
+it.each(LOCALES)('explains an incompatible save destination separately from generic failure in %s', (locale) => {
+  const table = readTable(locale)
+  const notice = readKey(table, 'documentOperations.incompatible')
+  expect(notice).toBeTypeOf('string')
+  expect(notice.trim()).not.toBe('')
+  expect(notice).toContain('{names}')
+  expect(notice).not.toBe(readKey(table, 'documentOperations.failed'))
+})

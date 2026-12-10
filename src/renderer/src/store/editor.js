@@ -601,7 +601,7 @@ export const useEditorStore = defineStore('editor', {
       const owners = request?.owners || outcome.affectedOwners
       const names = owners.map(owner => this.tabs.find(t => t.id===owner.id && t.documentToken===owner.documentToken))
         .filter(Boolean).map(tab => tab.pathname || tab.filename).join(', ')
-      const reason = ['composing','busy','collision','changed','new-dirty','stale','unavailable','durability-uncertain'].includes(outcome.reason) ? outcome.reason : 'failed'
+      const reason = ['composing','busy','collision','changed','new-dirty','stale','unavailable','durability-uncertain','incompatible'].includes(outcome.reason) ? outcome.reason : 'failed'
       const t = (key, values) => i18n.global.t(`documentOperations.${key}`, values)
       const retry = async () => {
         if (!owners.every(owner => this.tabs.some(tab => tab.id===owner.id && tab.documentToken===owner.documentToken))) {
@@ -1736,7 +1736,7 @@ export const useEditorStore = defineStore('editor', {
       if (!toId) {
         const source = this.tabs.find(({ id }) => id === fromId)
         if (!source) return false
-        const lastInGroup = this.tabs.findLast((tab) => isPinned(tab.pathname) === isPinned(source.pathname))
+        const lastInGroup = [...this.tabs].reverse().find((tab) => isPinned(tab.pathname) === isPinned(source.pathname))
         toId = lastInGroup.id
         position = 'after'
       }
@@ -2081,7 +2081,7 @@ export const useEditorStore = defineStore('editor', {
         let restored = null
         if (pathname) {
           try {
-            const entry = nativeOpenTicket && Object.hasOwn(markdownDocument, 'startupFilePosition')
+            const entry = nativeOpenTicket && Object.prototype.hasOwnProperty.call(markdownDocument, 'startupFilePosition')
               ? markdownDocument.startupFilePosition
               : await loadFilePosition(pathname)
             restored = entry ? clampEntryToMarkdown(entry, markdown) : null
@@ -3120,6 +3120,7 @@ export const useEditorStore = defineStore('editor', {
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - FIX-292-WEBKIT-FLOOR: replace Safari 15.4 APIs (Object.hasOwn, findLast) for the macOS 12.0 floor.
 //   - C-FS-SAVE-DURABILITY-NOTICE: explain an uncertain write through the localized save notice.
 //   - C-EDITOR-MULTIWINDOW T-003: preserve edits as a draft if an open ticket expires.
 //   - C-EDITOR-MULTIWINDOW T-003: retarget open-file watchers after a successful path change.

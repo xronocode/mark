@@ -193,12 +193,12 @@ const setupIpcListenersImpl = async () => {
     listen('mt::user-preference', (event) => {
       const payload = event?.payload
       if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return
-      const snapshot = Object.hasOwn(payload, 'preferencesRevision')
+      const snapshot = Object.prototype.hasOwnProperty.call(payload, 'preferencesRevision')
         ? prefs.ACCEPT_NATIVE_PREFERENCE_SNAPSHOT(payload)
         : payload
       if (!snapshot) return
       prefs.SET_USER_PREFERENCE(snapshot)
-      if (Object.hasOwn(snapshot, 'tabBarVisibility')) {
+      if (Object.prototype.hasOwnProperty.call(snapshot, 'tabBarVisibility')) {
         void prefs.REFRESH_TAB_BAR_VISIBILITY?.()
       }
     }),
@@ -375,7 +375,7 @@ const setupIpcListenersImpl = async () => {
             editorStore.REJECT_UNCONFIRMED_OPEN(ticket)
             return
           }
-          if (markdownDocument.pathname && Object.hasOwn(markdownDocument, 'startupFilePosition')) {
+          if (markdownDocument.pathname && Object.prototype.hasOwnProperty.call(markdownDocument, 'startupFilePosition')) {
             // Preserve normal pruning without waiting for it or moving the
             // already restored cursor when a later preference read finishes.
             void loadFilePosition(markdownDocument.pathname).catch((error) => {

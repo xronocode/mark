@@ -7,8 +7,10 @@
 //          owned by another live document before sandboxed disk writes. Renderer
 //          coordination alone authorizes logical close; legacy batch close rejects.
 //          Deprecated one-shot saves remain save-only compatibility endpoints.
-//   DEPENDS: m001_lifecycle, m013b::fs, m013b::state::SecurityCtx,
-//            m010_security, m047_bookmarks and the native dialog plugin.
+//   DEPENDS: m001_lifecycle, m001_editor_windows, m001_editor_sessions,
+//            m005_prefs, m_v1_compat, m013b::fs, m013b::error,
+//            m013b::state::SecurityCtx, m014_encoding, m010_security,
+//            m047_bookmarks and the native dialog plugin.
 //   LINKS: .grace/graph/runtime.xml M-001; V-M-001;
 //          C-SAVE-CLOSE-DATA-SAFETY T-002/T-003;
 //          .grace/changes/active/C-SEC-SAVE-HANDLE.
@@ -47,6 +49,9 @@
 //   AppQuit::defer_window_launch - Retain an explicit CLI window batch while cancelling Quit.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-MULTIWINDOW-REBASED review round 3: AppKit termination answers NSTerminateLater and the settled Quit
+//     transaction replies, so restart, shut down and log out continue after the save prompt; refused document
+//     writes are logged and incompatible destinations keep their own code.
 //   - C-EDITOR-MULTIWINDOW T-003: save a newly chosen pathname only through an exclusive file open.
 //   - C-EDITOR-MULTIWINDOW T-005: show a native notice when startup prevents Close or Quit.
 //   - C-EDITOR-MULTIWINDOW T-004/T-005: carry only native-authorized paths into the final session.
@@ -468,8 +473,13 @@ fn write_document_snapshot_at(
     };
     crate::m013b::fs::write_document_bytes(write_path, &bytes, sandbox, create_new)
         .map_err(|error| {
+            safe_eprintln!(
+                "[m001][save_close][BLOCK_DOCUMENT_WRITE_REFUSED code={} reason={}]",
+                error.code, error.message
+            );
             match error.code.as_str() {
                 crate::m013b::fs::MT_FS_DESTINATION_EXISTS => "MT_DOCUMENT_DESTINATION_OWNED",
+                crate::m013b::fs::MT_FS_INCOMPATIBLE_DESTINATION => "MT_DOCUMENT_DESTINATION_INCOMPATIBLE",
                 crate::m013b::error::MT_FS_WRITE_DURABILITY_UNCERTAIN => {
                     "MT_DOCUMENT_WRITE_DURABILITY_UNCERTAIN"
                 }
@@ -721,8 +731,40 @@ impl AppQuit {
 #[cfg(target_os = "macos")]
 static MACOS_QUIT_HANDLE: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
 
+/// AppKit waits for a reply after `applicationShouldTerminate:` answered
+/// NSTerminateLater (restart, shut down, log out and the app menu Quit).
+#[cfg(target_os = "macos")]
+static MACOS_TERMINATE_LATER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+// START_CONTRACT: take_terminate_reply
+//   PURPOSE: Consume a pending AppKit termination and return the reply it expects.
+//   OUTPUTS: Some(approved) once per pending termination; None for in-app Quit.
+// END_CONTRACT: take_terminate_reply
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn take_terminate_reply(pending: &std::sync::atomic::AtomicBool, approved: bool) -> Option<bool> {
+    pending.swap(false, std::sync::atomic::Ordering::SeqCst).then_some(approved)
+}
+
+#[cfg(target_os = "macos")]
+fn reply_to_terminate(app: &AppHandle, approved: bool) {
+    safe_eprintln!("[m001][lifecycle][BLOCK_OS_QUIT_REPLIED approved={approved}]");
+    let replied = app.run_on_main_thread(move || {
+        use objc::runtime::{Object, NO, YES};
+        use objc::{class, msg_send, sel, sel_impl};
+        // SAFETY: AppKit is messaged on the main thread while it waits for this reply.
+        unsafe {
+            let application: *mut Object = msg_send![class!(NSApplication), sharedApplication];
+            let _: () = msg_send![application, replyToApplicationShouldTerminate: if approved { YES } else { NO }];
+        }
+    });
+    if replied.is_err() && approved {
+        app.exit(0);
+    }
+}
+
 /// Tao 0.37.2 only implements applicationWillTerminate:. AppKit system Quit
-/// must enter the transaction before the delegate lets AppKit tear down windows.
+/// must enter the transaction before the delegate lets AppKit tear down windows;
+/// the delegate defers its answer until the transaction settles.
 #[cfg(target_os = "macos")]
 pub(crate) fn install_macos_quit_handler(app: &AppHandle) -> Result<(), &'static str> {
     use objc::declare::MethodImplementation;
@@ -764,11 +806,16 @@ extern "C" fn macos_should_terminate(
 ) -> usize {
     const TERMINATE_CANCEL: usize = 0;
     const TERMINATE_NOW: usize = 1;
+    const TERMINATE_LATER: usize = 2;
 
     let Some(app) = MACOS_QUIT_HANDLE.get() else { return TERMINATE_CANCEL; };
     if app.state::<crate::PendingOpens>().quit_approved.load(std::sync::atomic::Ordering::SeqCst) {
         return TERMINATE_NOW;
     }
+    // The started (or already running) Quit transaction answers AppKit when it
+    // settles, so a system restart continues after the save prompt instead of
+    // being interrupted while Mark asks.
+    MACOS_TERMINATE_LATER.store(true, std::sync::atomic::Ordering::SeqCst);
     let quit = run_application_quit(app.clone());
     safe_eprintln!("[m001][lifecycle][BLOCK_OS_QUIT_INTERCEPTED]");
     tauri::async_runtime::spawn(async move {
@@ -776,7 +823,7 @@ extern "C" fn macos_should_terminate(
             safe_eprintln!("[m001][lifecycle][BLOCK_QUIT_FAILED reason={error}]");
         }
     });
-    TERMINATE_CANCEL
+    TERMINATE_LATER
 }
 
 pub(crate) fn run_application_quit(app: AppHandle) -> impl std::future::Future<Output = Result<bool, String>> {
@@ -857,10 +904,25 @@ async fn finish_application_quit(
         Err(error) if error == "MT_EDITOR_QUIT_CANCELLED" => Ok(false),
         result => result,
     };
-    if result.as_ref().is_ok_and(|approved| *approved) {
+    let approved = result.as_ref().is_ok_and(|approved| *approved);
+    #[cfg(target_os = "macos")]
+    let system_reply = take_terminate_reply(&MACOS_TERMINATE_LATER, approved);
+    #[cfg(not(target_os = "macos"))]
+    let system_reply: Option<bool> = None;
+    if approved {
         app.state::<crate::PendingOpens>().quit_approved.store(true, std::sync::atomic::Ordering::SeqCst);
+        #[cfg(target_os = "macos")]
+        if system_reply.is_some() {
+            reply_to_terminate(&app, true);
+            return result;
+        }
+        let _ = system_reply;
         app.exit(0);
     } else {
+        #[cfg(target_os = "macos")]
+        if system_reply.is_some() {
+            reply_to_terminate(&app, false);
+        }
         let deferred = quit.abort(&windows, &token, || {
             for editor in participants.iter().flatten() {
                 let _ = editor.emit_private(&app, "mt::cancel-app-quit", serde_json::json!({ "request": token }));
@@ -2172,5 +2234,22 @@ mod tests {
         assert_eq!(std::fs::read(&outside_target).unwrap(), b"original");
         assert!(std::fs::symlink_metadata(&target).unwrap().file_type().is_symlink());
         assert_eq!(std::fs::read(&target).unwrap(), b"original");
+    }
+}
+
+#[cfg(test)]
+mod terminate_reply_tests {
+    use super::take_terminate_reply;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn os_quit_reply_answers_a_pending_termination_once() {
+        let pending = AtomicBool::new(true);
+        assert_eq!(take_terminate_reply(&pending, true), Some(true));
+        assert!(!pending.load(Ordering::SeqCst));
+        assert_eq!(take_terminate_reply(&pending, true), None);
+        pending.store(true, Ordering::SeqCst);
+        assert_eq!(take_terminate_reply(&pending, false), Some(false));
+        assert_eq!(take_terminate_reply(&AtomicBool::new(false), false), None);
     }
 }

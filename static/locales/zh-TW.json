@@ -1946,6 +1946,7 @@
     "unavailable": "編輯器正在切換文件。完成後請重試：{names}",
     "failed": "儲存或關閉失敗。文件保持開啟：{names}",
     "durability-uncertain": "Mark 已寫入新內容，但無法確認內容已持久儲存至磁碟。文件仍維持開啟。\n{names}",
+    "incompatible": "無法在目前位置安全地取代此檔案（有硬連結、屬於其他使用者或資料夾無法讀取）。檔案未變更，文件仍保持開啟。請使用「另存新檔」選擇其他位置：{names}",
     "retryClose": "重新儲存並關閉",
     "retrySave": "重新儲存"
   },

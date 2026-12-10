@@ -1938,6 +1938,7 @@
     "unavailable": "编辑器正在切换文档。完成后请重试：{names}",
     "failed": "保存或关闭失败。文档保持打开：{names}",
     "durability-uncertain": "Mark 已写入新内容，但无法确认内容已持久保存到磁盘。文档仍处于打开状态。\n{names}",
+    "incompatible": "无法在当前位置安全地替换此文件（存在硬链接、属于其他用户或文件夹不可读）。文件未被更改，文档仍保持打开。请使用“另存为”选择其他位置：{names}",
     "retryClose": "重新保存并关闭",
     "retrySave": "重新保存"
   },

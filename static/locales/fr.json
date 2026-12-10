@@ -1947,6 +1947,7 @@
     "unavailable": "L’éditeur change encore de document. Réessayez ensuite : {names}",
     "failed": "L’enregistrement ou la fermeture a échoué. Les documents restent ouverts : {names}",
     "durability-uncertain": "Mark a écrit le nouveau contenu, mais n’a pas pu confirmer son enregistrement durable. Le document reste ouvert.\n{names}",
+    "incompatible": "Ce fichier ne peut pas être remplacé en toute sécurité à son emplacement actuel (liens physiques, autre propriétaire ou dossier illisible). Le fichier est inchangé et le document reste ouvert. Utilisez Enregistrer sous pour choisir un autre emplacement : {names}",
     "retryClose": "Enregistrer à nouveau et fermer",
     "retrySave": "Enregistrer à nouveau"
   },

@@ -46,6 +46,8 @@
         <Scenario>C-SAVE-CLOSE-DATA-SAFETY: Correlated mt_document_choose_save_target and mt_document_write_snapshot select a native target separately from writing; results echo request/lifetime/revision/source ownership. Sandbox validation and canonical live-owned-path collision checks precede writes. The legacy batch-close command explicitly rejects without write/close broadcasts. Evidence: document-snapshot.test.js, document-operations.test.js, document-save-surfaces.test.js, ipc/document-save.test.ts, the owned editor/bootstrap/workspace tests, Rust m001_save_close/m001_validate tests and perf/save-close-safety.spec.ts. Native IME and on-disk acceptance are recorded separately; no renderer double claims native verification.</Scenario>
         <scenario-local-link-directory-alias>C-STABILIZE-LINK-ALIASES: a real Unix directory-symlink fixture reproduces absolute sibling denial before repair, then accepts alias/canonical siblings while rejecting traversal, outward links and dangerous clicked names. Existing link_click_ tests retain HTTP, bare/prefixed executable, canonical-directory and outside-document cases.</scenario-local-link-directory-alias>
         <Scenario>scenario-1: App starts, main window is created, menu is registered.</Scenario>
+        <Scenario>Quit: m001_save_close test os_quit_reply_answers_a_pending_termination_once proves a pending OS quit is answered once; a refused document write emits BLOCK_DOCUMENT_WRITE_REFUSED.</Scenario>
+        <Scenario>Layout: m_v1_compat test persist_view_state_inner_rejects_pinned_files_and_unknown_keys refuses pinned-file and unknown view-state keys with BLOCK_KEY_REJECTED.</Scenario>
         <Scenario>scenario-2: Window close via Cmd+W hides window (macOS behavior).</Scenario>
         <Scenario>scenario-3: Second-instance launch is blocked and focuses existing window.</Scenario>
         <Scenario>C-STABILIZE-PROFILE-ISOLATION: main binds the exact generated Context identifier after help/version exits and before pre-boot rollback, reconciliation and profile consumers, then passes that same Context to Tauri build.</Scenario>
@@ -54,6 +56,9 @@
       <Markers>
         <Marker>[m001][lifecycle][BLOCK_EDITOR_READY_WAIT]</Marker>
         <Marker>[m001][lifecycle][BLOCK_OS_QUIT_INTERCEPTED]</Marker>
+        <Marker>[m001][lifecycle][BLOCK_OS_QUIT_REPLIED approved]</Marker>
+        <Marker>[m001][save_close][BLOCK_DOCUMENT_WRITE_REFUSED code reason]</Marker>
+        <Marker>[v1_compat][layout][BLOCK_KEY_REJECTED key]</Marker>
         <Marker>[v1_compat][link][BLOCK_LINK_DOCUMENT_TAB]</Marker>
         <Marker>[TauriShell][main][BLOCK_BUILD_APP]</Marker>
         <Marker>[TauriShell][onWindowCreated][BLOCK_REGISTER_MENU]</Marker>
@@ -505,6 +510,11 @@
       </Commands>
       <Scenarios>
         <Scenario>C-FS-ATOMIC-DOCUMENT-WRITE: stage creation, partial writes, stage sync and publication failures preserve exact existing bytes or leave a new destination absent. Directory sync failure retains complete new bytes and returns the uncertainty error. Each case checks that the owned stage is gone.</Scenario>
+        <Scenario>C-FS-ATOMIC-DOCUMENT-WRITE review round 3: atomic_document_write_reserves_the_name_when_exclusive_rename_is_unsupported and atomic_document_write_keeps_a_winner_when_exclusive_rename_is_unsupported. On a volume without exclusive rename (exFAT, owner decision 2026-12-10) a new name is reserved by an exclusive create; a winner published during staging keeps its bytes.</Scenario>
+        <Scenario>C-FS-ATOMIC-DOCUMENT-WRITE review round 3: atomic_document_write_keeps_extended_attributes keeps extended attributes on macOS and user.* attributes on Linux; atomic_document_write_refuses_a_foreign_owner_before_replacement (Linux, manual MARK_TEST_FOREIGN_FILE) refuses a writable file whose owner cannot be restored, before replacement, with MT_FS_INCOMPATIBLE_DESTINATION; volumes with synthetic ownership (vfat, exFAT, drvfs) save normally</Scenario>
+        <Scenario>C-FS-ATOMIC-DOCUMENT-WRITE review round 3: atomic_document_write_reports_hard_links_as_incompatible and atomic_document_write_reports_an_unreadable_folder_as_incompatible refuse the destination before replacement with MT_FS_INCOMPATIBLE_DESTINATION; the original bytes are untouched.</Scenario>
+        <Scenario>C-FS-ATOMIC-DOCUMENT-WRITE review round 3: atomic_document_write_identifies_files_without_128_bit_ids (Windows) uses the volume serial and file index when the volume has no 128-bit file IDs.</Scenario>
+        <Scenario>C-FS-ATOMIC-DOCUMENT-WRITE review round 3, manual ignored native checks: atomic_document_write_creates_and_replaces_files_on_exfat (macOS, disk image created with hdiutil) and atomic_document_write_creates_and_replaces_files_on_a_fat_volume (Windows, MARK_TEST_FAT_DIR). Run with --ignored; the installed-app exFAT and FAT32 checks are pending in the round-3 regression.</Scenario>
         <Scenario>C-FS-ATOMIC-DOCUMENT-WRITE: an exclusive writer loses to an exact or filesystem-equivalent destination published during staging. Both writes succeed for distinct case and Unicode spellings on volumes that distinguish them.</Scenario>
         <Scenario>C-EDITOR-MULTIWINDOW T-003: retain the absence of a Save As destination at native picker approval. File creation fails if the destination appears before writing. Test exact, case and Unicode-equivalent names after both paths have passed validation, and verify that distinct names remain writable and explicit replacement still works.</Scenario>
         <Scenario>C-EDITOR-MULTIWINDOW T-003: a shared grant does not authorize mutation of a document adopted by another editor. The native reservation refuses the competing write and preserves the original bytes. The owning editor can write the same path. Move rejects an alias to a foreign source and occupied destinations, retains the old claim after an I/O failure, and transfers the claim to the successful destination. The Trash check distinguishes a foreign file or parent from an authorized call on a build without native Trash.</Scenario>
@@ -523,6 +533,8 @@
         <Marker>[FsCmd][read][BLOCK_RESOLVE_SYMLINK] { hops, canonical_redacted }</Marker>
         <Marker>[FsCmd][write][BLOCK_ATOMIC_RENAME] { temp_redacted, fsync_parent }</Marker>
         <Marker>[FsCmd][validate][BLOCK_REJECT_RESERVED] { reason }</Marker>
+        <Marker>[FsCmd][write][BLOCK_EXCLUSIVE_RENAME_UNSUPPORTED reason]</Marker>
+        <Marker>[FsCmd][write][BLOCK_XATTR_COPY_SKIPPED reason]</Marker>
       </Markers>
       <TraceAssertions>
         <TraceAssertion>
@@ -3611,8 +3623,11 @@
         <Command>npx --no-install vitest run tests/renderer/store/search.test.ts tests/renderer/store/search-coverage.test.js tests/renderer/commands/quickOpen.test.js tests/renderer/commands/quickOpen-deep.test.js tests/renderer/store/project.test.ts tests/renderer/components/commandPalette.test.js tests/renderer/components/commandPalette-deep.test.js</Command>
         <Command>npx --no-install vitest run tests/renderer/prefComponents/settings-focus-inventory.test.js tests/renderer/components/quick-settings.test.js tests/renderer/util/theme.test.js</Command>
         <Command>npx --no-install playwright test --project=chromium tests/e2e/unsaved-dialog-theme.spec.ts</Command>
+        <Command>node node_modules/vitest/vitest.mjs run tests/renderer/webkit-floor.test.js</Command>
       </Commands>
       <Scenarios>
+        <Scenario>FIX-292-WEBKIT-FLOOR: tests/renderer/webkit-floor.test.js forbids Object.hasOwn, findLast and findLastIndex in renderer sources (macOS 12.0 WebKit floor).</Scenario>
+        <Scenario>C-FS-ATOMIC-DOCUMENT-WRITE review round 3: tests/renderer/util/document-operations.test.js case 'an incompatible destination refusal keeps the document dirty and explains the refusal' covers the MT_FS_INCOMPATIBLE_DESTINATION refusal and its localized notice; tests/renderer/i18n/locale-keys.test.js covers the new keys.</Scenario>
         <Scenario>C-QUICK-OPEN-DEBOUNCE-FIXTURE: unloading cancels and rejects the pending debounce. The test awaits rejection and verifies no later file walk starts.</Scenario>
         <Scenario>C-READING-POSITION-CAS: pause startup position cleanup and commit another editor position during the pause. Verify reattempt and preserved peer position, including when a stale missing path becomes readable. Use the persistent browser fixture to verify one committed position write for a navigation burst.</Scenario>
         <Scenario>C-COLD-OPEN-POSITION-SNAPSHOT: with the position IPC deliberately stalled, check selection and clamping from a snapshot and default state when the snapshot is explicitly null.</Scenario>

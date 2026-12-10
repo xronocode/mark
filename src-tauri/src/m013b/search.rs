@@ -3,7 +3,7 @@
 // START_MODULE_CONTRACT
 //   PURPOSE: Run cancellable content searches and stream bounded result batches to the renderer.
 //   SCOPE: Tauri search commands, rg JSON-process transport (exit-status honesty, bounded stderr capture, cancel watcher), embedded ignore/regex fallback, the files-mode session (mode "files": path-only walker leg without body reads, `rg --files` listing transport, shared inclusion/exclusion glob compilation, FILES_RESULT_CAP delivered-hits honesty), shared exclusion-mask compilation, search-session coordination (session-wide seq, exactly one terminal), cancellation, and search-event payloads (additive optional partial flag; additive optional honest matchStart/matchEnd hit bounds). C-SEARCH-ENGINE-PARITY: one documented engine-parity table (START_BLOCK_ENGINE_PARITY_TABLE) governs both engines across all four transport legs, resolve_engine_flags is the single flag source feeding both WalkBuilder chains and both rg command builders, the case mode is explicit-option-only (--smart-case removed), both rg transports pass --no-require-git (gitignore outside git honored identically to the walker), and the walker's snippet truncation is boundary-safe (floor_to_char_boundary floors the 1 MB byte cut to the last UTF-8 character boundary at or before the cap).
-//   DEPENDS: ignore, regex, serde_json, tauri, m010_security, m013b::error, m013b::state.
+//   DEPENDS: ignore, regex, serde_json, tauri, m001_editor_windows, m010_security, m013b::error, m013b::state.
 //   LINKS: M-004, V-M-004, Phase-B2 step-4, C-SEARCH-SESSION-COMPLETION, C-SEARCH-ERROR-VISIBILITY, C-SEARCH-RESULT-CONTRACT, C-QUICKOPEN-FILES-MODE, C-SEARCH-ENGINE-PARITY.
 //   ROLE: RUNTIME
 //   MAP_MODE: EXPORTS

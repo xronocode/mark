@@ -21,6 +21,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - FIX-292-WEBKIT-FLOOR: replace Safari 15.4 APIs (Object.hasOwn, findLast) for the macOS 12.0 floor.
 //   - C-EDITOR-MULTIWINDOW: apply public preference snapshots in native capture order.
 //   - C-EDITOR-TAB-STRIP-DEFAULT: reconcile a committed visibility write after a racing read.
 //   LAST_CHANGE: v2.3.0 - 2026-11-23 C-PREFS-WRITE-TRUTH: the
@@ -659,7 +660,7 @@ export const usePreferencesStore = defineStore('preferences', {
     ACCEPT_NATIVE_PREFERENCE_SNAPSHOT(payload, hydrating = false) {
       if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null
       const latest = nativePreferenceSnapshots.get(this)
-      if (!Object.hasOwn(payload, 'preferencesRevision')) {
+      if (!Object.prototype.hasOwnProperty.call(payload, 'preferencesRevision')) {
         return latest ? (hydrating ? latest.preferences : null) : payload
       }
       const { preferencesRevision, preferences } = payload

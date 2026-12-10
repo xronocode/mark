@@ -8,7 +8,8 @@
 //            recursion modes, releasing it after the final lease ends.
 //   DEPENDS: notify v7 (FS event source),
 //            notify-debouncer-full v0.5 (debouncing wrapper),
-//            m010_security::check_path (path validation),
+//            m001_editor_windows::{EditorTarget, EditorWindows} (editor
+//            addressing), m010_security::check_path (path validation),
 //            m013b::error::IpcError (typed error envelope),
 //            m013b::state::SecurityCtx (active sandbox).
 //   LINKS:   docs/development-plan.xml Phase-B2 step-3;

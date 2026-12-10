@@ -43,11 +43,7 @@
 //   OPEN_ADOPTION_TIMEOUT - Maximum wait for a delivered open claim.
 //   EditorWindows::await_document_adoption - Observe ownership or the disappearance of its exact claim.
 //   EditorWindows::open_delivery_expired - Track a direct delivery and report a timeout only if it retired the claim.
-//   EditorWindows::begin_adoption - Admit exactly one renderer handler for a ticket.
-//   EditorWindows::commit_adoption - Confirm ownership after the renderer adopts the tab.
 //   EditorWindows::cancel_delivery - Release an undelivered reservation.
-//   EditorWindows::decline_adoption - Release a renderer attempt that created no tab.
-//   EditorWindows::release_document - Release an adopted tab by its exact lifetime token.
 //   PathMutation - Reservation held from path conflict check through a native mutation.
 //   EditorWindows::reserve_mutation - Refuse other editors' files and overlapping mutations.
 //   EditorWindows::reserve_move - Hold the source and destination and refuse overwriting an owned target.
@@ -63,7 +59,6 @@
 //   EditorWindows::target_for_session - Resolve a stable saved identity to its current native lifetime.
 //   EditorWindows::await_ready - Wait for the exact editor to register its listeners.
 //   EditorWindows::adopted_owner - Resolve the current editor for a canonical open document.
-//   EditorWindows::begin_window_close - Issue one close request for a live editor lifetime.
 //   EditorWindows::take_window_close - Consume only the matching pending close request.
 //   EditorWindows::settle_window_close - Consume a matching undelivered close request.
 //   EditorWindows::freeze_window_close - Freeze the recipient after accepting its exact close token.
@@ -79,7 +74,6 @@
 //   EditorWindows::quit_participants - Capture all ready editors or report the reason Quit is blocked.
 //   EditorWindows::freeze_quit_editor - Stop new mutations after one editor approves Quit.
 //   EditorWindows::commit_quit - Validate all frozen editors through the final profile update.
-//   EditorWindows::unfreeze_quit - Release native mutation reservations on a cancelled Quit.
 //   EditorWindows::unfreeze_editor - Release one editor after a failed individual Close.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY

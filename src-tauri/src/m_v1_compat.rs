@@ -61,6 +61,7 @@
 // END_MODULE_MAP
 //
 // CHANGE_SUMMARY:
+//   - C-SIDEBAR-FILES-RECENTS: view-layout channel persists only allowlisted layout keys (protects pinnedFiles).
 //   - C-EDITOR-TAB-STRIP-DEFAULT: bootstrap uses the same stored visibility choice as the native View menu.
 //   - C-COLD-OPEN-POSITION-SNAPSHOT: attach one authorized position during primary startup.
 //   - C-EDITOR-MULTIWINDOW: send a numbered preference snapshot to legacy listeners.
@@ -1092,13 +1093,25 @@ pub(crate) fn extract_view_state(args: &Value) -> Option<serde_json::Map<String,
     }
 }
 
-/// Persist a view-state map into prefs. Returns the count of writes.
+/// View-layout keys the renderer sends on `mt::view-layout-changed`:
+/// layout.js (`showSideBar` via TOGGLE_LAYOUT_ENTRY and
+/// DISPATCH_LAYOUT_MENU_ITEMS) and preferences.js (`sourceCode`,
+/// `typewriter`, `focus` via LISTEN_TOGGLE_VIEW). Any other key, including
+/// protected ones such as `pinnedFiles`, is refused on this channel.
+const VIEW_STATE_KEYS: &[&str] = &["showSideBar", "sourceCode", "typewriter", "focus"];
+
+/// Persist the allowlisted keys of a view-state map into prefs. Returns the
+/// count of writes.
 pub(crate) fn persist_view_state_inner(
     prefs: &PrefsState,
     map: serde_json::Map<String, Value>,
 ) -> u32 {
     let mut written = 0u32;
     for (k, v) in map {
+        if !VIEW_STATE_KEYS.contains(&k.as_str()) {
+            safe_eprintln!("[v1_compat][layout][BLOCK_KEY_REJECTED key={k}]");
+            continue;
+        }
         if let Err(e) = prefs.set(k.clone(), v) {
             safe_eprintln!("[v1_compat][layout][BLOCK_WRITE_FAILED key={k} err={e}]");
             continue;
@@ -1787,12 +1800,27 @@ mod tests {
     fn persist_view_state_inner_writes_all_keys() {
         let (_dir, prefs) = fresh_prefs();
         let mut map = serde_json::Map::new();
-        map.insert("sidebarVisible".to_string(), json!(true));
-        map.insert("tabBarVisible".to_string(), json!(false));
+        map.insert("showSideBar".to_string(), json!(true));
+        map.insert("sourceCode".to_string(), json!(false));
         let written = persist_view_state_inner(&prefs, map);
         assert_eq!(written, 2);
-        assert_eq!(prefs.get("sidebarVisible").unwrap(), json!(true));
-        assert_eq!(prefs.get("tabBarVisible").unwrap(), json!(false));
+        assert_eq!(prefs.get("showSideBar").unwrap(), json!(true));
+        assert_eq!(prefs.get("sourceCode").unwrap(), json!(false));
+    }
+
+    #[test]
+    fn persist_view_state_inner_rejects_pinned_files_and_unknown_keys() {
+        let (_dir, prefs) = fresh_prefs();
+        prefs.set("pinnedFiles".into(), json!(["/keep.md"])).unwrap();
+        let mut map = serde_json::Map::new();
+        map.insert("pinnedFiles".to_string(), json!(["/evil.md"]));
+        map.insert("unknownKey".to_string(), json!(1));
+        map.insert("focus".to_string(), json!(true));
+        let written = persist_view_state_inner(&prefs, map);
+        assert_eq!(written, 1);
+        assert_eq!(prefs.get("pinnedFiles").unwrap(), json!(["/keep.md"]));
+        assert!(prefs.get("unknownKey").is_none());
+        assert_eq!(prefs.get("focus").unwrap(), json!(true));
     }
 
     #[test]

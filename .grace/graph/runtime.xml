@@ -757,8 +757,9 @@
       </Interface>
       <Sources>
         <Source>src-tauri/src/m013b/fs.rs</Source>
+        <Source>src-tauri/src/m013b/fs/atomic_write.rs</Source>
         <KnowledgeGraphPath>src-tauri/src/m013b/fs.rs</KnowledgeGraphPath>
-        <Tests>src-tauri/src/m013b/fs.rs (#[cfg(test)])</Tests>
+        <Tests>src-tauri/src/m013b/fs.rs (#[cfg(test)]) + src-tauri/src/m013b/fs/atomic_write.rs (#[cfg(test)])</Tests>
       </Sources>
       <Observability>
         <LogPrefix>[FsCmd]</LogPrefix>
@@ -3640,6 +3641,7 @@
         <Source>src/renderer/src/util/bookmarkPersistenceWarning.js</Source>
         <Source>tests/renderer/bookmark-persistence-warning.test.js</Source>
         <Source>src/renderer/</Source>
+        <Source>src/renderer/src/components/editorWithTabs/openDocuments.vue</Source>
         <KnowledgeGraphPath>src/renderer/, src/renderer/src/util/splitScrollSync.js, src/renderer/src/util/splitDualEdit.js, src/renderer/src/util/splitCommands.js</KnowledgeGraphPath>
         <Tests>test/unit/renderer/**.spec.js + test/e2e/renderer.spec.ts + tests/renderer/whatsNew/content.test.js + tests/renderer/whatsNew/gate.test.js</Tests>
         <Source>src/renderer/src/util/documentFormat.js</Source>

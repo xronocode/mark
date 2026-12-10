@@ -9,7 +9,8 @@
 //          Staging and publication retain an authorized directory handle and check the
 //          path again just before switching the destination to the completed file.
 //          race_window_hook is a test-only seam between parent creation and the second fence.
-//   DEPENDS: m010_security, m013b error/state, m014_encoding, bookmarks, std::fs.
+//   DEPENDS: m010_security, m013b error/state, m013b::fs::atomic_write,
+//            m014_encoding, bookmarks, std::fs, windows-sys (tests).
 //   LINKS: M-002, M-013-B; V-M-002; C-METADATA-SAVE-SAFETY T-001;
 //          .grace/changes/active/C-SEC-SAVE-HANDLE.
 //   ROLE: RUNTIME
@@ -23,6 +24,7 @@
 //   fail_next_directory_sync - Test-only failure for the next directory sync on this thread.
 //   fs_write_bytes_inner - sandboxed byte writer after caller prevalidation.
 //   MT_FS_DESTINATION_EXISTS - a destination appeared after explicit creation was authorized.
+//   MT_FS_INCOMPATIBLE_DESTINATION - an existing destination cannot be replaced with its metadata intact.
 //   write_document_bytes - preserve an exclusive-create request through the validated writer.
 //   mt_fs_write - native UTF-8 write command.
 //   set_race_window_hook - Test-only (cfg(test)) race-injection seam setter;
@@ -118,6 +120,13 @@ impl FileAccess {
             Self::Owned(access) => access.fence(),
             Self::Legacy { fence, .. } => fence,
         }
+    }
+}
+
+fn fs_incompatible_error(command: &str, message: &str) -> IpcError {
+    IpcError {
+        code: MT_FS_INCOMPATIBLE_DESTINATION.into(),
+        ..fs_caller_error(command, message)
     }
 }
 
@@ -251,6 +260,7 @@ pub(crate) fn fs_write_inner(path: &str, content: &str, sandbox: &Path) -> Resul
 
 /// Validated byte writer. Encoding errors must be resolved before this boundary.
 pub(crate) const MT_FS_DESTINATION_EXISTS: &str = "MT_FS_DESTINATION_EXISTS";
+pub(crate) const MT_FS_INCOMPATIBLE_DESTINATION: &str = "MT_FS_INCOMPATIBLE_DESTINATION";
 
 pub(crate) fn fs_write_bytes_inner(path: &str, bytes: &[u8], sandbox: &Path) -> Result<(), IpcError> {
     write_document_bytes(path, bytes, sandbox, false)

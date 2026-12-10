@@ -32,6 +32,9 @@
 //   mt_recent_clear - command: clear the list
 //   mt_recent_remove - command: remove a path, returns Some(old index)
 //   mt_recent_insert - command: insert a path at an index
+//   mt_recent_list_dated - command: snapshot the list with promotion dates
+//   mt_recent_remove_with_receipt - command: remove a path and return a receipt for Undo
+//   mt_recent_restore - command: restore a removed entry from its receipt
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY

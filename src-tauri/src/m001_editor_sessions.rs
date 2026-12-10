@@ -3,7 +3,8 @@
 //   PURPOSE: Persist owned editor session metadata in the atomic preference store.
 //   SCOPE: Stable session IDs, revision-checked writes, legacy projection and hydration.
 //          Store paths and format choices only. Live buffers and draft text stay in editors.
-//   DEPENDS: m001_editor_windows, m005_prefs, m013b, m014_encoding, serde, tauri.
+//   DEPENDS: m001_editor_windows, m005_prefs, m010_security, m013b,
+//            m014_encoding, m047_bookmarks, serde, serde_json, tauri.
 //   LINKS: M-001, M-005, V-M-001, V-M-005; C-EDITOR-MULTIWINDOW T-004.
 //   ROLE: RUNTIME
 //   MAP_MODE: EXPORTS

@@ -119,6 +119,7 @@ export const createDocumentOperations = deps => {
       const encodingCode = message.match(/MT_ENC_(?:UNKNOWN|UNSUPPORTED|INVALID_POLICY|UNREPRESENTABLE|MIXED_EOL)/)?.[0]
       if (encodingCode) return result('failed',[owner],encodingCode,request)
       if (message.includes('MT_DOCUMENT_DESTINATION_OWNED')) return result('blocked',[owner],'collision',request)
+      if (message.includes('MT_DOCUMENT_DESTINATION_INCOMPATIBLE')) return result('failed',[owner],'incompatible',request)
       if (message.includes('MT_DOCUMENT_WRITE_DURABILITY_UNCERTAIN')) {
         return result('failed', [owner], 'durability-uncertain', request)
       }
