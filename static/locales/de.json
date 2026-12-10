@@ -788,9 +788,9 @@
     "addToDictionary": "Zum Wörterbuch hinzufügen",
     "cut": "Ausschneiden",
     "tabs": {
-      "pinUnavailableUntitled": "Datei anheften (zuerst speichern)",
-      "pinUnavailableFormat": "Datei anheften (nur Markdown)",
-      "pinUnavailableMissing": "Datei anheften (Datei nicht gefunden)",
+      "pinUnavailableUntitled": "Zu „Angeheftet“ hinzufügen (zuerst speichern)",
+      "pinUnavailableFormat": "Zu „Angeheftet“ hinzufügen (nur Markdown)",
+      "pinUnavailableMissing": "Zu „Angeheftet“ hinzufügen (Datei nicht gefunden)",
       "showInFolder": "Im Ordner anzeigen",
       "close": "Schließen",
       "rename": "Umbenennen",

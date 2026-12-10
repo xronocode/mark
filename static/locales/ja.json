@@ -787,9 +787,9 @@
     "addToDictionary": "辞書に追加",
     "cut": "切り取り",
     "tabs": {
-      "pinUnavailableUntitled": "ファイルをピン留め（先に保存してください）",
-      "pinUnavailableFormat": "ファイルをピン留め（Markdown のみ）",
-      "pinUnavailableMissing": "ファイルをピン留め（ファイルが見つかりません）",
+      "pinUnavailableUntitled": "ピン留め済みに追加（先に保存してください）",
+      "pinUnavailableFormat": "ピン留め済みに追加（Markdown のみ）",
+      "pinUnavailableMissing": "ピン留め済みに追加（ファイルが見つかりません）",
       "showInFolder": "フォルダで表示",
       "close": "閉じる",
       "rename": "名前を変更",

@@ -141,6 +141,18 @@ describe('titleBar/index.vue — deep coverage', () => {
     TitleBar = (await import('@/components/titleBar/index.vue')).default
   })
 
+  it('releases a resize listener whose registration finished after unmount', async () => {
+    let finish
+    const unlisten = vi.fn()
+    windowStub.onResized.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    const wrapper = mountComponent()
+    wrapper.unmount()
+    finish(unlisten)
+    await nextTick()
+    await Promise.resolve()
+    expect(unlisten).toHaveBeenCalledTimes(1)
+  })
+
   const mountComponent = (propsOverride = {}) =>
     shallowMount(TitleBar, {
       props: {

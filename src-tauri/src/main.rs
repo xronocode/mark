@@ -462,7 +462,7 @@ async fn open_cli_window(app: tauri::AppHandle, files: Vec<LaunchOpen>) -> Resul
     }) {
         return Err("MT_DOCUMENT_PATH_DENIED".into());
     }
-    let Some(files) = quit.defer_window_launch(files) else { return Ok(()); };
+    let Some(files) = quit.defer_window_launch(files)? else { return Ok(()); };
     if files.is_empty() {
         return m_v1_compat::mt_cmd_new_editor_window(app.clone()).await;
     }

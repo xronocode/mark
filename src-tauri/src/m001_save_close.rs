@@ -46,9 +46,11 @@
 //   install_macos_quit_handler - Route system-level AppKit Quit through the existing transaction.
 //   run_application_quit - Reserve Quit immediately and return its asynchronous approval and commit work.
 //   mt_respond_editor_quit - Accept the private request from one current participant.
-//   AppQuit::defer_window_launch - Retain an explicit CLI window batch while cancelling Quit.
+//   AppQuit::defer_window_launch - Retain an explicit CLI window batch while cancelling Quit; refuse it after the commit.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-MULTIWINDOW-REBASED review round 3 (B5): a CLI window request after the irreversible Quit commit
+//     returns MT_APP_QUITTING instead of a success that opens nothing.
 //   - C-EDITOR-MULTIWINDOW-REBASED review round 3: AppKit termination answers NSTerminateLater and the settled Quit
 //     transaction replies, so restart, shut down and log out continue after the save prompt; refused document
 //     writes are logged and incompatible destinations keep their own code.
@@ -684,14 +686,19 @@ impl AppQuit {
         None
     }
 
-    pub(crate) fn defer_window_launch(&self, files: Vec<crate::LaunchOpen>) -> Option<Vec<crate::LaunchOpen>> {
+    pub(crate) fn defer_window_launch(
+        &self,
+        files: Vec<crate::LaunchOpen>,
+    ) -> Result<Option<Vec<crate::LaunchOpen>>, &'static str> {
         let mut active = self.lock();
-        let Some(attempt) = active.as_mut() else { return Some(files); };
-        if !attempt.sealed {
-            attempt.deferred.push(crate::DeferredLaunch::NewWindow(files));
-            attempt.cancelled.send_replace(true);
+        let Some(attempt) = active.as_mut() else { return Ok(Some(files)); };
+        // After the irreversible commit nothing can open; report it instead of a silent success.
+        if attempt.sealed {
+            return Err("MT_APP_QUITTING");
         }
-        None
+        attempt.deferred.push(crate::DeferredLaunch::NewWindow(files));
+        attempt.cancelled.send_replace(true);
+        Ok(None)
     }
 
     fn commit(&self, token: &str, persist: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
@@ -1287,14 +1294,14 @@ mod tests {
         };
         let files = vec![launch("first.md"), launch("second.md")];
         let ordinary = launch("ordinary.md");
-        assert_eq!(quit.defer_window_launch(files.clone()), Some(files.clone()));
+        assert_eq!(quit.defer_window_launch(files.clone()), Ok(Some(files.clone())));
         assert_eq!(quit.defer_external_open(ordinary.clone()), Some(ordinary.clone()));
 
         let (token, cancelled) = quit.begin().unwrap();
         assert!(quit.expect_editor("stale-token", primary.clone()).is_none());
         let _response = quit.expect_editor(&token, primary.clone()).unwrap();
         assert!(quit.expect_editor(&token, primary.clone()).is_none());
-        assert!(quit.defer_window_launch(files.clone()).is_none());
+        assert_eq!(quit.defer_window_launch(files.clone()), Ok(None));
         assert!(quit.defer_external_open(ordinary.clone()).is_none());
         assert!(*cancelled.borrow());
         assert!(!quit.respond(&windows, &primary, &token, Some(Default::default())));
@@ -1351,7 +1358,7 @@ mod tests {
         };
         quit.commit(&token, || Ok(())).unwrap();
         assert!(quit.defer_external_open(file.clone()).is_none());
-        assert!(quit.defer_window_launch(vec![file]).is_none());
+        assert_eq!(quit.defer_window_launch(vec![file]), Err("MT_APP_QUITTING"));
         quit.editor_destroyed();
         assert!(!*cancelled.borrow());
         assert!(quit.abort(&windows, &token, || panic!("sealed Quit cannot roll back")).is_empty());

@@ -788,9 +788,9 @@
     "addToDictionary": "Agregar al Diccionario",
     "cut": "Cortar",
     "tabs": {
-      "pinUnavailableUntitled": "Fijar archivo (guarda el documento primero)",
-      "pinUnavailableFormat": "Fijar archivo (solo Markdown)",
-      "pinUnavailableMissing": "Fijar archivo (archivo no encontrado)",
+      "pinUnavailableUntitled": "Añadir a Fijados (guarda el documento primero)",
+      "pinUnavailableFormat": "Añadir a Fijados (solo Markdown)",
+      "pinUnavailableMissing": "Añadir a Fijados (archivo no encontrado)",
       "showInFolder": "Mostrar en carpeta",
       "close": "Cerrar",
       "rename": "Renombrar",

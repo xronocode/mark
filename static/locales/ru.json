@@ -795,9 +795,9 @@
     "addToDictionary": "Добавить в словарь",
     "cut": "Вырезать",
     "tabs": {
-      "pinUnavailableUntitled": "Закрепить файл (сначала сохраните документ)",
-      "pinUnavailableFormat": "Закрепить файл (только Markdown)",
-      "pinUnavailableMissing": "Закрепить файл (файл не найден)",
+      "pinUnavailableUntitled": "Добавить в Закреплённые (сначала сохраните документ)",
+      "pinUnavailableFormat": "Добавить в Закреплённые (только Markdown)",
+      "pinUnavailableMissing": "Добавить в Закреплённые (файл не найден)",
       "showInFolder": "Показать в папке",
       "close": "Закрыть",
       "rename": "Переименовать",

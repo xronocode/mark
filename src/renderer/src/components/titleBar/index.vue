@@ -307,6 +307,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - FIX-292-RESIZE-LISTENER (review B10): release a resize listener whose registration completes after unmount.
 //   - C-EDITOR-TAB-STRIP-DEFAULT T-030: preserve document-info trigger focus across Escape release without intercepting a modal's Escape.
 //   - C-EDITOR-TAB-STRIP-DEFAULT T-030: ignore clipboard completions from an earlier document disclosure.
 //   - 2026-11-12 C-EXPORT-SETTINGS-SECTION-RECOVERY: PDF/HTML quick export captures remembered settings and opens Save directly.
@@ -950,11 +951,15 @@ const handleMinimizeClick = async () => {
 // is_fullscreen + is_maximized — single source of truth, no
 // event-bridge needed in Rust.
 let resizeUnlisten = null
+let titleBarUnmounted = false
 ;(async () => {
   try {
-    resizeUnlisten = await getCurrentWindow().onResized(() => {
+    const unlisten = await getCurrentWindow().onResized(() => {
       refreshWindowState()
     })
+    // Unmounting while registration was pending must not leave the listener behind.
+    if (titleBarUnmounted) unlisten()
+    else resizeUnlisten = unlisten
   } catch (e) {
     console.warn('[titleBar] onResized listener registration failed', e)
   }
@@ -976,6 +981,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('mousedown', onDocMouseDown, true)
   document.removeEventListener('keydown', onDocKeydown)
   clearDocumentInfoEscapeRelease()
+  titleBarUnmounted = true
   if (typeof resizeUnlisten === 'function') {
     resizeUnlisten()
     resizeUnlisten = null

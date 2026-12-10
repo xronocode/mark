@@ -249,6 +249,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - FIX-292-WATCH-RETRY (review B8): retry a failed file-event subscription every second until it succeeds or the pane unmounts.
 //   - FIX-292-VERBATIM-PATH-DISPLAY: show Windows paths without the \\?\ verbatim prefix.
 //   - C-EDITOR-MULTIWINDOW-REBASED: keep the restored pinned action trigger focused through Escape release.
 //   - C-SIDEBAR-FILES-RECENTS T-030: retry a failed history listener while Recent is visible and reconcile missed changes after reconnecting.
@@ -946,8 +947,15 @@ const ipcDisposers = []
 let historyListening = false
 let historyConnecting = false
 let historyRetryTimer
+let watchRetryTimer
 const historySubscription = connectHistory()
-void subscribe(WATCH_EVENT_CHANNEL, onFileChanged)
+void connectWatch()
+
+// A failed watch subscription is retried so file events resume without a remount.
+async function connectWatch() {
+  if (await subscribe(WATCH_EVENT_CHANNEL, onFileChanged) || disposed) return
+  watchRetryTimer = setTimeout(() => void connectWatch(), 1000)
+}
 
 function updateHistoryRetry() {
   clearTimeout(historyRetryTimer)
@@ -1006,6 +1014,7 @@ onUnmounted(() => {
   clearPinMenuEscapeRelease()
   disposed = true
   clearTimeout(historyRetryTimer)
+  clearTimeout(watchRetryTimer)
   clearTimeout(midnightTimer)
   resetStats()
   for (const args of windowListeners) window.removeEventListener(...args)

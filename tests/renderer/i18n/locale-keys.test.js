@@ -282,3 +282,13 @@ it.each(LOCALES)('explains an incompatible save destination separately from gene
   expect(notice).toContain('{names}')
   expect(notice).not.toBe(readKey(table, 'documentOperations.failed'))
 })
+
+it.each(LOCALES)('names the same Pin action when the tab Pin item is unavailable in %s', (locale) => {
+  const table = readTable(locale)
+  const action = readKey(table, 'contextMenu.tabs.pin')
+  for (const reason of ['pinUnavailableUntitled', 'pinUnavailableFormat', 'pinUnavailableMissing']) {
+    const label = readKey(table, `contextMenu.tabs.${reason}`)
+    expect(label.startsWith(action), `${reason}: ${label}`).toBe(true)
+    expect(label.length).toBeGreaterThan(action.length)
+  }
+})

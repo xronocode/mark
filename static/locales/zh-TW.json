@@ -787,9 +787,9 @@
     "addToDictionary": "加入字典",
     "cut": "剪下",
     "tabs": {
-      "pinUnavailableUntitled": "釘選檔案（請先儲存文件）",
-      "pinUnavailableFormat": "釘選檔案（僅限 Markdown）",
-      "pinUnavailableMissing": "釘選檔案（找不到檔案）",
+      "pinUnavailableUntitled": "加入「已釘選」（請先儲存文件）",
+      "pinUnavailableFormat": "加入「已釘選」（僅限 Markdown）",
+      "pinUnavailableMissing": "加入「已釘選」（找不到檔案）",
       "showInFolder": "在資料夾中顯示",
       "close": "關閉",
       "rename": "重新命名",

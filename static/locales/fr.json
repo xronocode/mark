@@ -789,9 +789,9 @@
     "addToDictionary": "Ajouter au dictionnaire",
     "cut": "Couper",
     "tabs": {
-      "pinUnavailableUntitled": "Épingler le fichier (enregistrez-le d’abord)",
-      "pinUnavailableFormat": "Épingler le fichier (Markdown uniquement)",
-      "pinUnavailableMissing": "Épingler le fichier (fichier introuvable)",
+      "pinUnavailableUntitled": "Ajouter aux Épinglés (enregistrez-le d’abord)",
+      "pinUnavailableFormat": "Ajouter aux Épinglés (Markdown uniquement)",
+      "pinUnavailableMissing": "Ajouter aux Épinglés (fichier introuvable)",
       "showInFolder": "Afficher dans le dossier",
       "close": "Fermer",
       "rename": "Renommer",

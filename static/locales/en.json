@@ -796,9 +796,9 @@
     "addToDictionary": "Add to Dictionary",
     "cut": "Cut",
     "tabs": {
-      "pinUnavailableUntitled": "Pin file (save the document first)",
-      "pinUnavailableFormat": "Pin file (Markdown files only)",
-      "pinUnavailableMissing": "Pin file (file not found)",
+      "pinUnavailableUntitled": "Add to Pinned (save the document first)",
+      "pinUnavailableFormat": "Add to Pinned (Markdown files only)",
+      "pinUnavailableMissing": "Add to Pinned (file not found)",
       "showInFolder": "Show in folder",
       "close": "Close",
       "rename": "Rename",

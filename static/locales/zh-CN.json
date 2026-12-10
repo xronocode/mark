@@ -787,9 +787,9 @@
     "addToDictionary": "添加到词典",
     "cut": "剪切",
     "tabs": {
-      "pinUnavailableUntitled": "固定文件（请先保存文档）",
-      "pinUnavailableFormat": "固定文件（仅限 Markdown）",
-      "pinUnavailableMissing": "固定文件（找不到文件）",
+      "pinUnavailableUntitled": "添加到“已固定”（请先保存文档）",
+      "pinUnavailableFormat": "添加到“已固定”（仅限 Markdown）",
+      "pinUnavailableMissing": "添加到“已固定”（找不到文件）",
       "showInFolder": "在文件夹中显示",
       "close": "关闭",
       "rename": "重命名",

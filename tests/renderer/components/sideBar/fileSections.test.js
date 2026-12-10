@@ -165,6 +165,28 @@ describe('components/sideBar/fileSections.vue', () => {
     await flushPromises()
   }
 
+  it('retries a failed file-event subscription so later file events still arrive', async () => {
+    const pathname = '/tmp/watched.md'
+    pinnedList = []
+    const register = window.addEventListener.bind(window)
+    let refused = 0
+    const spy = vi.spyOn(window, 'addEventListener').mockImplementation((name, ...rest) => {
+      if (name === 'mark:native:mt::watch::event' && refused++ === 0) throw new Error('listener unavailable')
+      return register(name, ...rest)
+    })
+    await mountSections('files')
+    expect(refused).toBe(1)
+    await new Promise((resolve) => setTimeout(resolve, 1100))
+    await flushPromises()
+    expect(refused).toBe(2)
+    const editor = useEditorStore()
+    editor.tabs = [{ id: 'watched', pathname }]
+    editor.currentFile = editor.tabs[0]
+    emitNative('mt::watch::event', { subscriptionId: 'folder', kind: 'remove', paths: [pathname] })
+    expect(usePinnedStore().isKnownMissing(pathname)).toBe(true)
+    spy.mockRestore()
+  })
+
   it('late modify on still-missing file must issue no pin IPC', async () => {
     const pathname = '/tmp/first.md'
     pinnedList = []

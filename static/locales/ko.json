@@ -787,9 +787,9 @@
     "addToDictionary": "사전에 추가",
     "cut": "잘라내기",
     "tabs": {
-      "pinUnavailableUntitled": "파일 고정 (먼저 문서를 저장하세요)",
-      "pinUnavailableFormat": "파일 고정 (Markdown 파일만 가능)",
-      "pinUnavailableMissing": "파일 고정 (파일을 찾을 수 없음)",
+      "pinUnavailableUntitled": "고정됨에 추가 (먼저 문서를 저장하세요)",
+      "pinUnavailableFormat": "고정됨에 추가 (Markdown 파일만 가능)",
+      "pinUnavailableMissing": "고정됨에 추가 (파일을 찾을 수 없음)",
       "showInFolder": "폴더에서 보기",
       "close": "닫기",
       "rename": "이름 바꾸기",
