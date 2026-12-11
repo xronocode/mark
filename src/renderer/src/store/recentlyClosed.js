@@ -1,5 +1,5 @@
 // FILE: src/renderer/src/store/recentlyClosed.js
-// VERSION: 1.1.0
+// VERSION: 1.2.0
 // START_MODULE_CONTRACT
 //   PURPOSE: Pinia store for the FIX-009 current-run "Recently closed"
 //            tab history — a bounded, session-scoped (memory-only) list
@@ -34,6 +34,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - 2026-12-11 2.9.2 review: CONSUME takes the open arrival time and keeps a close of the same file recorded while that open was still arriving.
 //   - 2026-12-05 C-EDITOR-MULTIWINDOW: consume history entries only for native reopen successes and select the document reported by the batch receipt.
 //   - 2026-11-21 C-DOCS-SYNC: C-FIX-009-RECENTLY-CLOSED link repointed to .grace/changes/archive/ (the change archived); no behavior change.
 //   - 2026-11-23 C-SESSION-DURABILITY: the stat verdict in REOPEN_ONE /
@@ -150,10 +151,14 @@ export const useRecentlyClosedStore = defineStore('recentlyClosed', {
     // Any open path (popover, ⇧⌘T, Reopen all, Recent files, dialog,
     // drag-drop, clipboard) lands in mt::open-new-tab; consuming there
     // makes the entry vanish from every surface reactively.
-    CONSUME(pathname, requestedEntry) {
+    // arrivedAt (optional): when the open arrival began. A close recorded
+    // at or after that moment happened while the tab was still arriving,
+    // so it is a newer close of that tab and stays in the history.
+    CONSUME(pathname, requestedEntry, arrivedAt) {
       if (!pathname) return
       this.entries = this.entries.filter((entry) =>
-        entry.pathname !== pathname || (requestedEntry && entry !== requestedEntry)
+        entry.pathname !== pathname || (requestedEntry && entry !== requestedEntry) ||
+        (Number.isFinite(arrivedAt) && entry.closedAt >= arrivedAt)
       )
     },
 

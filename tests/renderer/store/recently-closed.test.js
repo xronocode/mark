@@ -134,6 +134,15 @@ describe('store/recentlyClosed.js (C-FIX-009-RECENTLY-CLOSED)', () => {
     expect(store.count).toBe(1)
   })
 
+  it('CONSUME keeps a close recorded while the same file was still arriving', () => {
+    record('/tmp/a.md', { closedAt: 100 })
+    store.CONSUME('/tmp/a.md', undefined, 200)
+    expect(store.count).toBe(0)
+    record('/tmp/b.md', { closedAt: 250 })
+    store.CONSUME('/tmp/b.md', undefined, 200)
+    expect(store.entries.map((e) => e.pathname)).toEqual(['/tmp/b.md'])
+  })
+
   it('CLEAR empties the history', () => {
     record('/tmp/a.md')
     store.CLEAR()

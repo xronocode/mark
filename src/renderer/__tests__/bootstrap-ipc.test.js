@@ -73,6 +73,14 @@ vi.mock('./store/editor', () => ({
   useEditorStore: vi.fn(() => __editorStub)
 }))
 
+const { consumeClosedMock } = vi.hoisted(() => ({ consumeClosedMock: vi.fn() }))
+vi.mock('@/store/recentlyClosed', () => ({
+  useRecentlyClosedStore: vi.fn(() => ({ CONSUME: consumeClosedMock }))
+}))
+vi.mock('./store/recentlyClosed', () => ({
+  useRecentlyClosedStore: vi.fn(() => ({ CONSUME: consumeClosedMock }))
+}))
+
 // ─── helpers ──────────────────────────────────────────────────────
 
 async function freshBootstrap({
@@ -350,6 +358,28 @@ describe('bootstrap-ipc / setupIpcListeners (M-025 reorder)', () => {
     expect(order).toEqual(prunes ? ['begin', 'adopt', 'commit', 'prune'] : ['begin', 'adopt', 'commit'])
     if (commit) expect(__editorStub.REJECT_UNCONFIRMED_OPEN).not.toHaveBeenCalled()
     else expect(__editorStub.REJECT_UNCONFIRMED_OPEN).toHaveBeenCalledWith(ticket)
+  })
+
+  it('consumes closed-tab history only up to the moment the open arrived', async () => {
+    const { setupIpcListeners, handlers, invoke } = await freshBootstrap()
+    await setupIpcListeners()
+    invoke.mockResolvedValue(true)
+    consumeClosedMock.mockReset()
+    let clock = 1000
+    const now = vi.spyOn(Date, 'now').mockImplementation(() => clock)
+    __editorStub.NEW_TAB_WITH_CONTENT.mockImplementation(async () => {
+      // The tab exists now; a close recorded from here on is newer than the arrival.
+      clock = 2000
+      return { id: 'report' }
+    })
+    try {
+      await handlers.get('mt::open-new-tab')({
+        payload: { markdown: '# file', pathname: '/report.md', openTicket: 'ticket-1' }
+      })
+      expect(consumeClosedMock).toHaveBeenCalledWith('/report.md', undefined, 1000)
+    } finally {
+      now.mockRestore()
+    }
   })
 
   it('keeps the adopted startup tab when deferred position cleanup rejects', async () => {

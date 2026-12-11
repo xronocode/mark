@@ -22,6 +22,7 @@
 //            retained as migration provenance.
 //
 // CHANGE_SUMMARY:
+//   - 2.9.2 review: mt::open-new-tab passes its arrival time to the closed-tab consume, so closing the tab before the arrival finishes keeps its history entry.
 //   - C-EDITOR-MULTIWINDOW: sync the New Window menu label when the active translation changes.
 //   - C-COLD-OPEN-POSITION-SNAPSHOT: prune positions after successful startup adoption.
 //   - C-EDITOR-MULTIWINDOW: drop stale native preference broadcasts before any view refresh.
@@ -301,6 +302,9 @@ const setupIpcListenersImpl = async () => {
         if (tab) editorStore.UPDATE_CURRENT_FILE(tab)
       }),
       listenEditorEvent('mt::open-new-tab', async (event) => {
+        // Taken before the tab exists: a close of this tab during the awaits
+        // below must survive the history consume at the end of the arrival.
+        const arrivedAt = Date.now()
         // V-M-025 trace: every tab arrival (drain OR direct-emit) emits
         // this marker so invariant (3)/(6) — "every queued path appears
         // in exactly one NEW_TAB_RECEIVED" — is grep-checkable.
@@ -392,7 +396,7 @@ const setupIpcListenersImpl = async () => {
         if (p.pathname) {
           try {
             const { useRecentlyClosedStore } = await import('./store/recentlyClosed')
-            useRecentlyClosedStore().CONSUME(p.pathname)
+            useRecentlyClosedStore().CONSUME(p.pathname, undefined, arrivedAt)
           } catch { /* no active pinia — nothing to consume */ }
         }
         const tabs = Array.isArray(editorStore.tabs) ? editorStore.tabs : []
