@@ -347,6 +347,49 @@ describe('tabs.vue — coverage', () => {
     wrapper.unmount()
   })
 
+  it('does not log a reorder error for a gu-mirror sibling (valid last-position boundary)', async () => {
+    const wrapper = await mountTabs()
+    const drop = dragulaInstance.on.mock.calls.find(([name]) => name === 'drop')[1]
+    const [element] = wrapper.findAll('li').map((tab) => tab.element)
+    const group = element.parentElement
+    const mirror = document.createElement('li')
+    mirror.classList.add('gu-mirror')
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    drop(element, group, group, mirror)
+    expect(consoleSpy).not.toHaveBeenCalled()
+    expect(editorStore.EXCHANGE_TABS_BY_ID).not.toHaveBeenCalled()
+    consoleSpy.mockRestore()
+    wrapper.unmount()
+  })
+
+  it('logs a reorder error when dropped element has no data-id', async () => {
+    const wrapper = await mountTabs()
+    const drop = dragulaInstance.on.mock.calls.find(([name]) => name === 'drop')[1]
+    const group = wrapper.find('li').element.parentElement
+    const element = document.createElement('li')
+    const sibling = wrapper.findAll('li')[1].element
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    drop(element, group, group, sibling)
+    expect(editorStore.EXCHANGE_TABS_BY_ID).not.toHaveBeenCalled()
+    expect(consoleSpy).toHaveBeenCalledWith('Tab reorder error: invalid tab IDs')
+    consoleSpy.mockRestore()
+    wrapper.unmount()
+  })
+
+  it('logs a reorder error when sibling has no data-id', async () => {
+    const wrapper = await mountTabs()
+    const drop = dragulaInstance.on.mock.calls.find(([name]) => name === 'drop')[1]
+    const [element] = wrapper.findAll('li').map((tab) => tab.element)
+    const group = element.parentElement
+    const sibling = document.createElement('li')
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    drop(element, group, group, sibling)
+    expect(editorStore.EXCHANGE_TABS_BY_ID).not.toHaveBeenCalled()
+    expect(consoleSpy).toHaveBeenCalledWith('Tab reorder error: invalid tab IDs')
+    consoleSpy.mockRestore()
+    wrapper.unmount()
+  })
+
   it('rejects a reorder gap in the other pin group', async () => {
     const { usePinnedStore } = await import('@/store/pinned')
     usePinnedStore().pinnedFiles = ['/tmp/hello.md']

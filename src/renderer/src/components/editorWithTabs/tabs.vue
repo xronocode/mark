@@ -705,6 +705,14 @@ onMounted(() => {
     }
   }).on('drop', (el, _target, source, sibling) => {
     pinDrag.end()
+    // A dropped tab without an id, or a real (non-mirror) sibling without an id,
+    // is a DOM shape the reorder cannot map back to a tab. Log it; the DOM is
+    // still restored below and no move is applied. The drag mirror as sibling
+    // is a valid boundary (see reorderDestination).
+    const siblingInvalid = !!sibling && !sibling.classList.contains('gu-mirror') && !sibling.getAttribute('data-id')
+    if (!el.getAttribute('data-id') || siblingInvalid) {
+      console.error('Tab reorder error: invalid tab IDs')
+    }
     const original = dragSource
     if (!original) return
     const destination = reorderDestination(el, source, sibling)

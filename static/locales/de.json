@@ -189,7 +189,8 @@
       "viewGroup": "Dokumentansicht",
       "writingGroup": "Schreibmodi",
       "narrowNote": "Das Fenster ist zu schmal für zwei Bereiche — vergrößern Sie es, um beide zu sehen."
-    }
+    },
+    "share": "Teilen"
   },
   "guide": {
     "agentPrompt": {
@@ -229,7 +230,8 @@
       "openFromClipboard": "Aus der Zwischenablage öffnen",
       "reopenClosedTab": "Geschlossenen Tab wieder öffnen",
       "newWindow": "Neues Fenster",
-      "exportFileDocx": "Als Word exportieren"
+      "exportFileDocx": "Als Word exportieren",
+      "saveAll": "Alle speichern"
     },
     "paragraph": {
       "table": "Tabelle",
@@ -324,7 +326,9 @@
       "findPrevious": "Rückwärts suchen",
       "selectAll": "Alles auswählen",
       "duplicate": "Duplizieren",
-      "mathBlock": "Mathe-Block"
+      "mathBlock": "Mathe-Block",
+      "formatDocument": "Aktives Dokument formatieren (Leerzeichen, Leerzeilen, Überschriften)",
+      "goToHeading": "Zu Überschrift in diesem Dokument springen"
     },
     "mt": {
       "hideOthers": "Andere ausblenden",
@@ -365,7 +369,10 @@
       "pageWidthStandard": "Seitenbreite auf Standard 80 ch setzen",
       "pageWidthWide": "Seitenbreite auf Breit 110 ch setzen",
       "pageWidthFull": "Seitenbreite auf Gesamtes Fenster setzen",
-      "pageWidthCustom": "Page-Reiter der Schnelleinstellungen öffnen"
+      "pageWidthCustom": "Page-Reiter der Schnelleinstellungen öffnen",
+      "diffMode": "Diff-Modus",
+      "problems": "Markdown-Probleme-Panel anzeigen",
+      "toggleMarkdownLint": "Markdown-Validierung umschalten"
     },
     "utils": {
       "noUpdateResourceFile": "Keine Update-Ressourcendatei",
@@ -1072,20 +1079,23 @@
       "toggleTableOfContents": "Inhaltsverzeichnis umschalten",
       "statusBar": "Statusleiste",
       "toggleTabbar": "Tab-Leiste umschalten",
-      "reloadImages": "Bilder neu laden"
+      "reloadImages": "Bilder neu laden",
+      "diffMode": "Diff-Modus"
     }
   },
   "commandPalette": {
     "placeholders": {
       "searchFileToOpen": "Datei zum Öffnen suchen",
       "selectOption": "Option auswählen",
-      "selectLanguage": "Sprache auswählen"
+      "selectLanguage": "Sprache auswählen",
+      "searchHeading": "Überschriftennamen eingeben"
     },
     "placeholder": "Befehl zum Ausführen eingeben"
   },
   "common": {
     "cancel": "Abbrechen",
-    "ok": "OK"
+    "ok": "OK",
+    "close": "Schließen"
   },
   "whatsNew": {
     "title": "Was ist neu",
@@ -1724,10 +1734,12 @@
   "statusBar": {
     "title": "Dokumentstatistik",
     "selectedCharacters": {
-      "other": "{count} Zeichen ausgewählt"
+      "other": "{count} Zeichen ausgewählt",
+      "one": "{count} Zeichen ausgewählt"
     },
     "characters": {
-      "other": "{count} Zeichen"
+      "other": "{count} Zeichen",
+      "one": "{count} Zeichen"
     },
     "words": {
       "one": "{count} Wort",
@@ -1817,7 +1829,8 @@
       "newFile": "Neue Datei",
       "emptyProject": "Leeres Projekt",
       "pinned": "Angeheftet",
-      "closeFolder": "Ordner schließen"
+      "closeFolder": "Ordner schließen",
+      "recentFolders": "Letzte Ordner"
     },
     "search": {
       "searchInFolder": "Im Ordner suchen...",
@@ -1967,5 +1980,10 @@
       "gb2312": "Striktes GB2312 ist für die Ausgabe nicht verfügbar. GBK wird separat unterstützt.",
       "big5hkscs": "Big5-HKSCS ist für die Ausgabe nicht verfügbar. Big5 wird separat unterstützt."
     }
+  },
+  "problems": {
+    "title": "Probleme",
+    "jumpToIssue": "Zur nächsten Überschrift springen",
+    "noIssues": "Keine Probleme gefunden"
   }
 }

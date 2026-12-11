@@ -22,7 +22,10 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: native.invoke }))
 vi.mock('@tauri-apps/api/webview', () => ({
   getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} })
 }))
-vi.mock('@/ipc/contract/listener', () => ({ listenEditorEvent: native.listenEditorEvent }))
+vi.mock('@/ipc/contract/listener', () => ({
+  listenEditorEvent: native.listenEditorEvent,
+  PRIVATE_EDITOR_CHANNELS: new Set(['mt::search-event', 'mt::watch::event', 'mt::ask-for-close'])
+}))
 vi.mock('@/ipc/runtime', () => ({ ipc: {} }))
 
 it('forwards session writes and addressed editor events through the installed shim', async () => {
@@ -57,8 +60,9 @@ it('forwards session writes and addressed editor events through the installed sh
     const onSearch = vi.fn()
     const stopClose = window.electron.ipcRenderer.on('mt::ask-for-close', onClose)
     const stopSearch = window.electron.ipcRenderer.on('mt::search-event', onSearch)
+    const stopWatch = window.electron.ipcRenderer.on('mt::watch::event', vi.fn())
     expect(native.listenEditorEvent.mock.calls.map(([name]) => name))
-      .toEqual(['mt::ask-for-close', 'mt::search-event'])
+      .toEqual(['mt::ask-for-close', 'mt::search-event', 'mt::watch::event'])
     const close = { payload: { requestId: 'close-1' } }
     const search = { payload: { kind: 'complete', searchId: 'search-1', seq: 1, partial: false } }
     native.listenEditorEvent.mock.calls[0][1](close)
@@ -69,8 +73,9 @@ it('forwards session writes and addressed editor events through the installed sh
     })
     stopClose()
     stopSearch()
+    stopWatch()
     await Promise.resolve()
-    expect(unsubscribe).toHaveBeenCalledTimes(2)
+    expect(unsubscribe).toHaveBeenCalledTimes(3)
   } finally {
     for (const [name, descriptor] of previous) {
       if (descriptor) Object.defineProperty(window, name, descriptor)

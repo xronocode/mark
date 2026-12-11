@@ -292,3 +292,33 @@ it.each(LOCALES)('names the same Pin action when the tab Pin item is unavailable
     expect(label.length).toBeGreaterThan(action.length)
   }
 })
+
+describe('locale key parity with en.json (B13)', () => {
+  // CLDR plural categories are language-specific: ru carries few/many forms
+  // that en does not, and en carries one/other forms. Parity compares the
+  // base key paths, with a trailing plural category collapsed onto its base.
+  const PLURAL_CATEGORIES = new Set(['zero', 'one', 'two', 'few', 'many', 'other'])
+  const flattenKeys = (node, prefix = '', out = new Set()) => {
+    for (const [key, value] of Object.entries(node)) {
+      const path = prefix ? `${prefix}.${key}` : key
+      if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+        flattenKeys(value, path, out)
+      } else {
+        const parts = path.split('.')
+        if (parts.length > 1 && PLURAL_CATEGORIES.has(parts[parts.length - 1])) parts.pop()
+        out.add(parts.join('.'))
+      }
+    }
+    return out
+  }
+  const keySet = (locale) => flattenKeys(readTable(locale))
+  const PARITY_LOCALES = ['de', 'ru']
+
+  it.each(PARITY_LOCALES)('%s has exactly the key set of en.json', (locale) => {
+    const expected = [...keySet('en')].sort()
+    const actual = [...keySet(locale)].sort()
+    const missing = expected.filter((key) => !actual.includes(key))
+    const extra = actual.filter((key) => !expected.includes(key))
+    expect({ missing, extra }, locale).toEqual({ missing: [], extra: [] })
+  })
+})

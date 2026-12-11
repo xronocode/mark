@@ -69,7 +69,6 @@
     "flowchart-start": "начало flowchart",
     "words": {},
     "math-delimiter": "разделитель формулы",
-    "mermeid-start": "начало mermaid",
     "load-image-failed": "Не удалось загрузить изображение",
     "left": "слева",
     "plantuml-start": "начало plantuml",
@@ -191,7 +190,8 @@
       "viewGroup": "Вид документа",
       "writingGroup": "Режимы письма",
       "narrowNote": "Окно слишком узкое для двух панелей — расширьте его, чтобы увидеть обе."
-    }
+    },
+    "share": "Поделиться"
   },
   "guide": {
     "agentPrompt": {
@@ -327,7 +327,9 @@
       "findPrevious": "Найти ранее",
       "selectAll": "Выделить всё",
       "duplicate": "Дублировать",
-      "mathBlock": "Математический блок"
+      "mathBlock": "Математический блок",
+      "formatDocument": "Форматировать активный документ (пробелы, пустые строки, заголовки)",
+      "goToHeading": "Перейти к заголовку в этом документе"
     },
     "mt": {
       "hideOthers": "Скрыть остальные",
@@ -368,7 +370,10 @@
       "pageWidthStandard": "Ширина страницы — стандартная, 80 ch",
       "pageWidthWide": "Ширина страницы — широкая, 110 ch",
       "pageWidthFull": "Ширина страницы — во всё окно",
-      "pageWidthCustom": "Открыть вкладку «Страница» быстрых настроек"
+      "pageWidthCustom": "Открыть вкладку «Страница» быстрых настроек",
+      "diffMode": "Режим сравнения",
+      "problems": "Показать панель проблем Markdown",
+      "toggleMarkdownLint": "Переключить проверку Markdown"
     },
     "utils": {
       "noUpdateResourceFile": "Файл обновления отсутствует",
@@ -1079,20 +1084,23 @@
       "toggleTableOfContents": "Оглавление",
       "statusBar": "Панель состояния",
       "toggleTabbar": "Панель вкладок",
-      "reloadImages": "Обновить изображения"
+      "reloadImages": "Обновить изображения",
+      "diffMode": "Режим сравнения"
     }
   },
   "commandPalette": {
     "placeholders": {
       "searchFileToOpen": "Найдите файл для открытия",
       "selectOption": "Выберите вариант",
-      "selectLanguage": "Выберите язык для переключения"
+      "selectLanguage": "Выберите язык для переключения",
+      "searchHeading": "Введите название заголовка"
     },
     "placeholder": "Введите команду для выполнения"
   },
   "common": {
     "cancel": "Отмена",
-    "ok": "OK"
+    "ok": "OK",
+    "close": "Закрыть"
   },
   "whatsNew": {
     "title": "Что нового",
@@ -1989,5 +1997,10 @@
       "gb2312": "Строгая запись GB2312 недоступна. GBK поддерживается как отдельная кодировка.",
       "big5hkscs": "Запись Big5-HKSCS недоступна. Big5 поддерживается как отдельная кодировка."
     }
+  },
+  "problems": {
+    "title": "Проблемы",
+    "jumpToIssue": "Перейти к ближайшему заголовку",
+    "noIssues": "Проблем не найдено"
   }
 }

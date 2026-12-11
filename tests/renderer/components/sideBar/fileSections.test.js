@@ -1639,6 +1639,14 @@ describe('components/sideBar/fileSections.vue', () => {
     removeListener.mockRestore()
   })
 
+  it('orders same-day Recent rows by absolute time even when history order disagrees with the wall clock', async () => {
+    // A clock change (DST fall-back) can make list order and wall-clock order differ.
+    const hour = 3600 * 1000
+    recentList = [dated('/tmp/older.md', TODAY - hour), dated('/tmp/newer.md', TODAY), dated('/tmp/oldest.md', TODAY - 2 * hour)]
+    await mountSections()
+    expect(names('recent')).toEqual(['newer.md', 'older.md', 'oldest.md'])
+  })
+
   it('restores a failed history subscription and catches up without changing focus or pane', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
     vi.setSystemTime(TODAY)

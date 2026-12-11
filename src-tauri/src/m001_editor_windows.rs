@@ -1366,6 +1366,17 @@ pub(crate) fn destroy_editor_window(window: &WebviewWindow) -> tauri::Result<()>
     window.destroy()
 }
 
+// Maps the main-thread build result onto the caller-facing error. A dropped
+// completion sender means the build never reported back.
+fn editor_build_outcome<T, E: ToString>(
+    received: Result<Result<T, E>, tokio::sync::oneshot::error::RecvError>,
+) -> Result<(), String> {
+    match received {
+        Ok(built) => built.map(|_| ()).map_err(|error| error.to_string()),
+        Err(_) => Err("editor creation was interrupted".to_string()),
+    }
+}
+
 // Keep the caller asynchronous. Windows cannot synchronously create a
 // WebView2 window inside a native menu, callback, or IPC handler.
 pub(crate) async fn create_editor_window(
@@ -1419,12 +1430,7 @@ pub(crate) async fn create_editor_window(
     });
 
     let outcome = match scheduled {
-        Ok(()) => result
-            .await
-            .map_err(|_| "editor creation was interrupted".to_string())
-            .and_then(|built: tauri::Result<WebviewWindow>| {
-                built.map(|_| ()).map_err(|error| error.to_string())
-            }),
+        Ok(()) => editor_build_outcome(result.await),
         Err(error) => Err(error.to_string()),
     };
     if let Err(error) = outcome {
@@ -1440,6 +1446,21 @@ mod close_open_handoff {
     use std::future::{poll_fn, Future};
     use std::pin::{pin, Pin};
     use std::task::Poll;
+
+    #[tokio::test]
+    async fn editor_build_outcome_reports_build_failure_and_interruption() {
+        assert_eq!(editor_build_outcome::<(), String>(Ok(Ok(()))), Ok(()));
+        assert_eq!(
+            editor_build_outcome::<(), String>(Ok(Err("webview build failed".to_string()))),
+            Err("webview build failed".to_string())
+        );
+        let (sender, receiver) = tokio::sync::oneshot::channel::<Result<(), String>>();
+        drop(sender);
+        assert_eq!(
+            editor_build_outcome(receiver.await),
+            Err("editor creation was interrupted".to_string())
+        );
+    }
 
     fn editor() -> (EditorWindows, EditorTarget) {
         let windows = EditorWindows::default();

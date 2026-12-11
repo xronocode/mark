@@ -96,7 +96,7 @@ import { listen as _tauriListen, once as _tauriOnce, emit as _tauriEmit } from '
 // import-time window.electron readers; pinned by
 // tests/renderer/_shims/install-window-globals.test.js).
 import { translateSearchEvent } from './search-event-translation'
-import { listenEditorEvent } from '@/ipc/contract/listener'
+import { listenEditorEvent, PRIVATE_EDITOR_CHANNELS } from '@/ipc/contract/listener'
 
 // ─── URL args parity with v1.2.3 main process ─────────────────────────
 // In Electron, the main process appended `?udp=<path>&wid=0&type=editor`
@@ -427,7 +427,7 @@ const electron = {
           // jsdom there.
           for (const d of translateSearchEvent(m)) handler(event, d)
         })
-      } else if (channel === 'mt::ask-for-close') {
+      } else if (PRIVATE_EDITOR_CHANNELS.has(channel)) {
         // Tauri delivers addressed events to Any listeners too.
         wrappedListener = listenEditorEvent(channel, (event) => handler(event, event.payload))
       } else {

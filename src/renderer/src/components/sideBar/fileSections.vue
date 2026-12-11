@@ -462,6 +462,10 @@ function groupRecent(entries) {
       fullDate: date ? timestamp.format(date) : ''
     })
   }
+  // Within a day, order by absolute instant (newest first): list order and wall-clock order can diverge across a DST change.
+  for (const group of groups.values()) {
+    group.rows.sort((a, b) => (Date.parse(b.dateTime) || 0) - (Date.parse(a.dateTime) || 0))
+  }
   const dayOrder = (day) => day === 'unknown' ? Number.MIN_SAFE_INTEGER : day
   return [...groups.values()].sort((a, b) => dayOrder(b.day) - dayOrder(a.day))
 }

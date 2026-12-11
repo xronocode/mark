@@ -14,7 +14,7 @@ vi.mock('vue', () => ({
 }))
 
 // Must import AFTER mocks are set up
-import { useIpcListener, _refcountSnapshot } from '@/ipc/contract/listener'
+import { useIpcListener, _refcountSnapshot, PRIVATE_EDITOR_CHANNELS } from '@/ipc/contract/listener'
 import { IpcError, IpcErrorCode } from '@/ipc/contract/types'
 
 describe('useIpcListener', () => {
@@ -37,7 +37,12 @@ describe('useIpcListener', () => {
     expect(listen).toHaveBeenCalledWith('test-ch-listen', expect.any(Function))
   })
 
-  it.each(['mt::search-event', 'mt::watch::event'])('receives and disposes the local %s stream', async (channel) => {
+  it('lists every backend-private editor stream once for both subscription paths', () => {
+    expect([...PRIVATE_EDITOR_CHANNELS].sort())
+      .toEqual(['mt::ask-for-close', 'mt::search-event', 'mt::watch::event'])
+  })
+
+  it.each(['mt::search-event', 'mt::watch::event', 'mt::ask-for-close'])('receives and disposes the local %s stream', async (channel) => {
     const handler = vi.fn()
     const dispose = await useIpcListener(channel, handler, { manual: true })
     const detail = { searchId: 'same-search' }
