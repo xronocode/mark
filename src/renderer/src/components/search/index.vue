@@ -105,6 +105,7 @@
 
 <script setup>
 // START_CHANGE_SUMMARY
+//   - C-FIND-ESCAPE-FOCUS: release Escape to the editor only while Find is open.
 //   - 2026-11-10 C-FIND-SELECTION-CLIPBOARD: Find/Replace visibility is
 //     shared with the editor store and cleared on teardown so editor
 //     selection cannot feed a new query into an open Find session.
@@ -225,7 +226,7 @@ const listenFindPrev = () => {
 }
 
 const docKeyup = (event) => {
-  if (event.key === 'Escape') {
+  if (showSearch.value && event.key === 'Escape') {
     emptySearch(true)
   }
 }

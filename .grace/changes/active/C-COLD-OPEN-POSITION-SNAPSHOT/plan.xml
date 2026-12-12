@@ -1,0 +1,54 @@
+<GraceChangePlan graceVersion="4.0" status="approved">
+  <C-COLD-OPEN-POSITION-SNAPSHOT>
+    <IntentSummary>Prepare a single authoritatively committed reading-position entry during the primary launch drain. Build the tab from it before the renderer commits the normal adoption ticket. Run existing store cleanup after commit.</IntentSummary>
+    <BaselineAssertions>
+      <MustExist><Value>M-005</Value></MustExist>
+      <MustExist><Value>M-011</Value></MustExist>
+      <MustExist><Value>M-025</Value></MustExist>
+      <MustExist><Value>M-033</Value></MustExist>
+    </BaselineAssertions>
+    <TargetAssertions>
+      <MustVerify><Module>M-005</Module></MustVerify>
+      <MustVerify><Module>M-011</Module></MustVerify>
+      <MustVerify><Module>M-025</Module></MustVerify>
+      <MustVerify><Module>M-033</Module></MustVerify>
+      <MustPassCommand><Command budgetSeconds="120">node node_modules/vitest/vitest.mjs run src/renderer/__tests__/bootstrap-ipc.test.js tests/renderer/store/editor-position-memory.test.js tests/renderer/util/file-position-store.test.js</Command></MustPassCommand>
+    </TargetAssertions>
+    <DurableScope>
+      <GraphAnchors><M-005/><M-011/><M-025/><M-033/></GraphAnchors>
+      <VerificationAnchors><V-M-005/><V-M-011/><V-M-025/></VerificationAnchors>
+    </DurableScope>
+    <ObservedWriteScope>
+      <File>.grace/graph/runtime.xml</File>
+      <File>.grace/graph/performance.xml</File>
+      <File>.grace/graph/features.xml</File>
+      <File>.grace/verification/runtime.xml</File>
+      <File>.grace/verification/performance.xml</File>
+      <File>src-tauri/src/main.rs</File>
+      <File>src-tauri/src/m005_prefs.rs</File>
+      <File>src-tauri/src/m_v1_compat.rs</File>
+      <File>src/renderer/src/bootstrap-ipc.js</File>
+      <File>src/renderer/src/store/editor.js</File>
+      <File>src/renderer/__tests__/bootstrap-ipc.test.js</File>
+      <File>tests/renderer/store/editor-position-memory.test.js</File>
+    </ObservedWriteScope>
+    <ImplementationPlan>
+      <T-001>
+        <Title>Deliver the authorized initial reading position</Title><DependsOn></DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>Read an exact-path position entry from the committed preferences without disk I/O, writing, or a migration. Limit the existing payload extension to the primary launch drain.</Criterion>
+          <Criterion>Verify the exact saved and absent entries without exposing other profile records. Ordinary native open calls retain the existing format.</Criterion>
+        </AcceptanceCriteria>
+        <Verification><Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark cold_open_position</Command></Verification>
+      </T-001>
+      <T-002>
+        <Title>Apply the position and acknowledge before running cleanup</Title><DependsOn>T-001</DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>Define and verify a reducer path that applies the snapshot before the selected tab exists, while the normal preference read is held pending. Existing manual reopen still waits for its serialized restore.</Criterion>
+          <Criterion>Verify the bootstrap listener orders the native begin, tab commit, native commit and position pruning, including refusal and legacy delivery.</Criterion>
+        </AcceptanceCriteria>
+        <Verification><Command budgetSeconds="120">node node_modules/vitest/vitest.mjs run src/renderer/__tests__/bootstrap-ipc.test.js tests/renderer/store/editor-position-memory.test.js tests/renderer/util/file-position-store.test.js</Command></Verification>
+      </T-002>
+    </ImplementationPlan>
+  </C-COLD-OPEN-POSITION-SNAPSHOT>
+</GraceChangePlan>

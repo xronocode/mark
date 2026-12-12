@@ -1,0 +1,22 @@
+<GraceChangeSpec graceVersion="4.0" status="approved">
+  <C-FS-SAVE-DURABILITY-NOTICE>
+    <Name>Document save durability notice</Name>
+    <Created>2026-12-07</Created>
+    <Summary>Show the editor outcome required by C-FS-ATOMIC-DOCUMENT-WRITE when the complete write is visible and directory sync fails.</Summary>
+    <Problem>The renderer sees the native uncertainty code as a generic write failure. The user cannot tell whether a complete new file reached the destination.</Problem>
+    <Goals>
+      <R-NOTICE>Distinguish durability uncertainty from rejection before publication in the existing save failure notice across all shipped locales.</R-NOTICE>
+      <R-RETRY>Retain the open document and its dirty buffer, and let the existing Save, Close or Quit retry run against a fresh snapshot.</R-RETRY>
+    </Goals>
+    <Constraints>
+      <Constraint>Use the existing native result and existing notice and retry action. Treat an uncertain result as a failed acknowledgement with no saved checkpoint or path adoption.</Constraint>
+    </Constraints>
+    <NonGoals><NonGoal>Change native publication, automatic retry, or the ownership model.</NonGoal></NonGoals>
+    <AcceptanceCriteria>
+      <AC-01>The renderer exposes the uncertainty reason without marking the document saved. Save As leaves the tab path unchanged. Close and Quit remain blocked until a subsequent successful acknowledgement.</AC-01>
+      <AC-02>The notice explains that the new file was written and its durability is uncertain. Each shipped locale distinguishes this message from a generic pre-publication failure.</AC-02>
+    </AcceptanceCriteria>
+    <AffectedAreas><Area>M-011 renderer snapshot coordinator and save notice</Area></AffectedAreas>
+    <VerificationIntent><Check>Exercise user save and close coordinator routes and validate the localized message inventory.</Check></VerificationIntent>
+  </C-FS-SAVE-DURABILITY-NOTICE>
+</GraceChangeSpec>

@@ -12,24 +12,33 @@
         :markdown="markdown"
         :platform="platform"
         :is-saved="isSaved"
+        :open-documents="openDocuments"
+        @document-info-opened="openDocuments = false"
       ></title-bar>
 
       <div v-if="!init" class="editor-placeholder"></div>
       <live-viewer v-if="init"></live-viewer>
-      <recent v-if="!hasCurrentFile && init"></recent>
-      <editor-with-tabs
-        v-if="hasCurrentFile && init"
-        :markdown="markdown"
-        :cursor="cursor"
-        :muyaIndexCursor="muyaIndexCursor"
-        :source-code="sourceCode"
-        :diff-mode="diffMode"
-        :split-view="splitView"
-        :pathname="pathname"
-        :show-tab-bar="showTabBar"
-        :text-direction="textDirection"
-        :platform="platform"
-      ></editor-with-tabs>
+      <div v-if="init" class="editor-stage">
+        <recent v-if="!hasCurrentFile && init"></recent>
+        <editor-with-tabs
+          v-if="hasCurrentFile && init"
+          :markdown="markdown"
+          :cursor="cursor"
+          :muyaIndexCursor="muyaIndexCursor"
+          :source-code="sourceCode"
+          :diff-mode="diffMode"
+          :split-view="splitView"
+          :pathname="pathname"
+          :show-tab-bar="tabStripVisible"
+          :open-documents="openDocuments"
+          :text-direction="textDirection"
+          :platform="platform"
+        ></editor-with-tabs>
+        <open-documents
+          v-model:open="openDocuments"
+          :strip-visible="tabStripVisible"
+        />
+      </div>
       <command-palette></command-palette>
       <project-search></project-search>
       <problems-panel></problems-panel>
@@ -53,7 +62,7 @@
 //   PURPOSE: Mount the main renderer shell, hydrate preferences, and apply
 //            document-wide theme/common styles for the editor window.
 //   SCOPE:   App-level startup wiring only. Owns initial style injection,
-//            store listener registration, drag-drop bootstrap, the unified
+//            store listener registration, committed pin hydration, drag-drop bootstrap, the unified
 //            fontSize zoom key/wheel handlers (C-49), the --mark-zoom
 //            document property for diagram scaling, and shell component
 //            composition; FIX-010's macOS root Command Palette key route.
@@ -65,6 +74,9 @@
 //            is injected once while common styles still initialize on boot.
 //
 // CHANGE_SUMMARY:
+//   - 2026-12-03 C-SIDEBAR-FILES-RECENTS T-020: hydrate committed pins after subscribing to invalidations.
+//   - 2026-12-03 C-SIDEBAR-FILES-RECENTS T-040: anchor Open documents at
+//     the editor stage so the popup survives the transition to Welcome.
 //   - 2026-11-12 C-EXPORT-SETTINGS-SECTION: export settings live in Preferences; remove the pre-export dialog mount.
 //   - 2026-11-01 C-WINDOWS-MENU-ACCELERATORS: boot installs the
 //     window-level menu-accelerator dispatcher beside the zoom/palette
@@ -144,16 +156,19 @@
 //     by separating common-style bootstrap from theme-style bootstrap.
 
 import { computed, watch, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { listen } from '@tauri-apps/api/event'
 import { useMainStore } from '@/store'
 import { storeToRefs } from 'pinia'
 import { addCommonStyle, addThemeStyle, addCustomStyle } from '@/util/theme'
 import { resolveAutoTheme, watchSystemColorScheme } from '@/util/autoTheme'
 import { installMicaWindowEffect, syncMicaTheme } from '@/util/micaWindow'
 import { watchViewMenuChecks } from '@/util/menuChecks'
+import { showEditorTabStrip } from '@/util/editorTabVisibility'
 import { isOsx } from '@/util'
 import { installWindowMenuAccelerators } from '@/services/windowMenuAccelerators'
 import Recent from '@/components/recent'
 import EditorWithTabs from '@/components/editorWithTabs'
+import OpenDocuments from '@/components/editorWithTabs/openDocuments.vue'
 import TitleBar from '@/components/titleBar'
 import SideBar from '@/components/sideBar'
 import AboutDialog from '@/components/about'
@@ -182,6 +197,7 @@ import { usePreferencesStore } from '@/store/preferences'
 import { useEditorStore } from '@/store/editor'
 import { useCommandCenterStore } from '@/store/commandCenter'
 import { useProjectStore } from '@/store/project'
+import { usePinnedStore } from '@/store/pinned'
 import { useAutoUpdatesStore } from '@/store/autoUpdates'
 
 const mainStore = useMainStore()
@@ -195,6 +211,7 @@ const commandCenterStore = useCommandCenterStore()
 const autoUpdatesStore = useAutoUpdatesStore()
 
 const timer = ref(null)
+const openDocuments = ref(false)
 let cleanupPinchZoom = null
 let cleanupDragDrop = null
 let cleanupNativeZoom = null
@@ -204,9 +221,12 @@ let cleanupWindowAccelerators = null
 // States from Pini
 const { windowActive, platform, init } = storeToRefs(mainStore)
 const { showTabBar } = storeToRefs(layoutStore)
+watch(() => preferencesStore.tabBarVisibility, (committed) => {
+  layoutStore.SET_LAYOUT({ showTabBar: committed })
+}, { flush: 'sync' })
 const { sourceCode, theme, customCss, textDirection, zoom } = storeToRefs(preferencesStore)
 const { projectTree } = storeToRefs(projectStore)
-const { currentFile } = storeToRefs(editorStore)
+const { currentFile, tabs } = storeToRefs(editorStore)
 
 const pathname = computed(() => currentFile.value?.pathname)
 const filename = computed(() => currentFile.value?.filename)
@@ -217,6 +237,12 @@ const wordCount = computed(() => currentFile.value?.wordCount)
 const muyaIndexCursor = computed(() => currentFile.value?.muyaIndexCursor)
 const diffMode = computed(() => !!currentFile.value?.diffMode)
 const splitView = computed(() => !!currentFile.value?.splitView)
+
+const tabStripVisible = computed(() => showEditorTabStrip({
+  ready: init.value,
+  documents: tabs.value.length,
+  preference: showTabBar.value
+}))
 
 const hasCurrentFile = computed(() => {
   return markdown.value !== undefined
@@ -422,6 +448,25 @@ watch(
 // END_BLOCK_MARK_ZOOM
 
 let isUnmounted = false
+let unlistenPins
+
+onMounted(() => {
+  const pinnedStore = usePinnedStore()
+  const refreshPins = () => {
+    if (!isUnmounted) void pinnedStore.LOAD_PINNED_FILES()
+  }
+  void listen('mt::pins::changed', refreshPins).then((dispose) => {
+    if (isUnmounted) {
+      dispose()
+      return
+    }
+    unlistenPins = dispose
+    refreshPins()
+  }, () => {
+    console.warn('[app][pins][BLOCK_LISTENER_SETUP_FAILED]')
+    refreshPins()
+  })
+})
 
 // C-MULTI-SOURCE-WORKSPACE: a dropped folder (shim drop bridge) routes
 // through the OPEN_FOLDER ask dispatcher — with roots open the shared
@@ -481,7 +526,6 @@ onMounted(async () => {
   // C-45 T-001: follow the OS preferred languages while the language
   // preference is 'system' (re-resolves on languagechange / focus).
   preferencesStore.LISTEN_SYSTEM_LANGUAGE()
-  editorStore.LISTEN_FOR_CLOSE()
   editorStore.LISTEN_FOR_SAVE_AS()
   editorStore.LISTEN_FOR_MOVE_TO()
   editorStore.LISTEN_FOR_SAVE()
@@ -568,6 +612,7 @@ onMounted(async () => {
 onUnmounted(() => {
   bus.off('mt::open-folder-as-workspace', onOpenFolderAsWorkspace)
   isUnmounted = true
+  unlistenPins?.()
   if (cleanupDragDrop) cleanupDragDrop()
   if (cleanupPinchZoom) cleanupPinchZoom()
   if (cleanupNativeZoom) cleanupNativeZoom()
@@ -606,9 +651,18 @@ onUnmounted(() => {
   flex-direction: column;
   flex: 1;
   min-height: 100vh;
+  min-width: 0;
   position: relative;
   & > .editor {
     flex: 1;
   }
+}
+.editor-stage {
+  --editor-tab-strip-height: 35px;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
 }
 </style>

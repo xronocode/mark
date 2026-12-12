@@ -3,8 +3,10 @@
     <V-M-001>
       <Priority>critical</Priority>
       <Commands>
+        <Command>cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m001_validate</Command>
         <Command>cargo test --manifest-path src-tauri/Cargo.toml --locked --offline --bin mark m_v1_compat::tests</Command>
         <Command>cargo test --manifest-path src-tauri/Cargo.toml --bin mark m001_save_close::tests</Command>
+        <Command>cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m001_editor_</Command>
         <Command>npx vitest run tests/renderer/whatsNew/content.test.js tests/renderer/whatsNew/gate.test.js tests/renderer/components/whatsNew.test.js</Command>
         <Command>
           cd src-tauri &amp;&amp; cargo test --manifest-path
@@ -18,6 +20,25 @@
       <Command>cargo test --manifest-path src-tauri/Cargo.toml --bin mark link_click_</Command>
       </Commands>
       <Scenarios>
+        <Scenario>C-EDITOR-CLOSE-OPEN-HANDOFF: exercise pending attachment and expiry, close rollback, native retirement, stale tokens and Quit isolation in the close_open_handoff native suite. Repeat the physical Close on installed Windows with the actual pending editor recipient and a single successful peer retry.</Scenario>
+        <Scenario>Compare browser and native session fixtures for per-editor writes, duplicate revision refusal and the primary-only legacy projection.</Scenario>
+        <Scenario>C-EDITOR-MULTIWINDOW T-005: queue Close before editor readiness, preserve its priority over Quit at the handshake and continue through the original prompt. Prove readiness timeout, one native notice, retry, and stale-lifetime isolation. In the installed application check the native Close and Quit notice while a renderer is stalled.</Scenario>
+        <Scenario>C-EDITOR-MULTIWINDOW T-003: exercise expiry before and after the begin acknowledgement, then successfully reserve the path for Save As or retry opening it. Reject old acknowledgements, preserve the adopted retry and retain an edited expired tab as a draft.</Scenario>
+        <Scenario>C-EDITOR-MULTIWINDOW T-003: a title-bar rename, folder-picker move and sidebar move rebind the open tab watcher after native success. Old callbacks are ignored and edits at the destination reach the existing tab.</Scenario>
+        <Scenario>C-EDITOR-MULTIWINDOW T-007: the browser Welcome scenario uses the product index URL, a secondary editor label, and the native bootstrap payload. The installed companion scenario selects native New Window, verifies two native window IDs and observes readiness before the secondary receives its document.</Scenario>
+        <Scenario>C-EDITOR-MULTIWINDOW: the embedded IPC fixture matches the typed registrations used by the Tauri dispatcher, and deleting a required multiwindow registration fails validation.</Scenario>
+        <Scenario>C-EDITOR-MULTIWINDOW T-004: reload the persisted profile from disk after ordinary save and after Quit, and verify that its own workspace and adopted document survive, while the other editor’s paths and associated active and format metadata are absent.</Scenario>
+        <Scenario>C-EDITOR-MULTIWINDOW T-004: m001_editor_sessions.rs verifies owned session revisions, the primary legacy projection, independent restore, removal on Close, and persistence for all approved Quit participants.</Scenario>
+        <Scenario>C-EDITOR-MULTIWINDOW T-001 to T-005: the m001_editor_ test command selects the registry, workspace leases, open ownership, Close and Quit, and owned session persistence suites.</Scenario>
+        <Scenario>C-EDITOR-MULTIWINDOW T-001: assert the default and emulated readiness budgets, missing acknowledgement, immediate ready delivery, and replacement of a pending lifetime. On installed Windows verify the observed limit, real second-window session restoration and bytes on ARM64 with x64 Mark, plus the existing Windows x64 bootstrap timeout and teardown.</Scenario>
+        <Scenario>C-EDITOR-MULTIWINDOW T-001: drop the native editor creation receiver before the window callback resumes. Exercise both a successfully built orphan window and a native build refusal. Exercise a build failure returned to the requester as well. Verify each branch retires routing, pending requests, window state, permissions and subscriptions for the failed lifetime and leaves the original editor usable.</Scenario>
+        <Scenario>C-EDITOR-MULTIWINDOW T-005: installed macOS verifies the system AppKit Quit path with two dirty editors. With an active Close, Quit from the keyboard, native menu or Dock raises that editor and creates no additional prompt. Duplicate system requests share one prompt, Cancel keeps both drafts, and a subsequent Save and Discard writes only the selected document before exit.</Scenario>
+        <Scenario>C-EDITOR-MULTIWINDOW T-005: on a cold installed macOS launch, send native Quit followed immediately by a valid file-open event before editor readiness. Verify that the same process survives, replays the file after cancelling Quit, and preserves the fixture bytes. The identical sequence on the previous revision queued the input as an ordinary startup open.</Scenario>
+        <Scenario>C-EDITOR-MULTIWINDOW AC-MW-08: the native registry test round-trips a private event payload through the JSON data argument. Renderer tests exercise local search and watch delivery and disposal. Installed tests require that concurrent searches and watchers in separate native editors receive their own results.</Scenario>
+        <Scenario>C-EDITOR-MULTIWINDOW T-005: native tests exercise duplicate Quit, mismatched and stale replies, cancellation after an earlier approval, deferred external input, frozen ownership and a single durable two-editor profile. A failed profile update retains the previous generation, and closing an editor retires its saved record and rejects a late autosave.</Scenario>
+        <Scenario>C-EDITOR-MULTIWINDOW T-003: the native adoption watcher requires the addressed claim, resolves only after acknowledgement, and fails on refusal. The Chromium Recently Closed fixture covers deterministic batch order, final selection and retention of refused entries.</Scenario>
+        <Scenario>C-EDITOR-MULTIWINDOW T-003: the Recently Closed stat check reads a structured native filesystem rejection preserved as the typed IPC error cause. The real-adapter regression distinguishes confirmed missing from an unverified denial without treating the denial message as an absence signal.</Scenario>
+        <Scenario>C-EDITOR-MULTIWINDOW T-003: native save tests exercise stale and cancelled picker requests, mismatched owners and destinations, successful single-use selection, and refusal to overwrite an already-adopted document even if the renderer reports no other owner. A successful Save As keeps the source claim until the requester confirms adoption. A declined replacement leaves the source owned. The legacy save-route test exercises direct and picker-style ownership conflicts on a shared grant, then verifies the owner can write the same file. Native dialog focus and window acceptance remain separate.</Scenario>
         <scenario-settings-window-restore>C-SETTINGS-WINDOW-RESTORE: isolated real-native minimized General reopens visibly at General; fresh Word-export notice restores the same minimized Settings at Export. Hidden, visible and fresh-window controls preserve identity, fixed shell, section routing and close/reopen. Export document.xml marker and unchanged source bytes are verified separately from renderer navigation tests. Native results, source/artifact hashes and normal Quit/deletion evidence accompany acceptance; renderer doubles alone do not establish restoration.</scenario-settings-window-restore>        <scenario-bookmark-durability-v-m-001>C-BOOKMARK-PERSISTENCE-DURABILITY: main-only warning consumption rejects Settings and other labels without consuming pending state. Existing compatibility and validator coverage retains folder grants and pending-open delivery.</scenario-bookmark-durability-v-m-001>
         <scenario-security-stream-state>C-SEC-STREAM-AUTH: the full backend test binary compiles the managed live-server state and generic disable command; mock-runtime fixtures prove disable reaches exactly the owner session.</scenario-security-stream-state>
         <scenario-metadata-t001-vm001>T-001: required format deserialization, UTF-16 BOM/CRLF exact bytes and echoed format; invalid/unsupported/mixed/BOM/unrepresentable policies preserve an existing byte sentinel and create no missing parent. Owned-path and sandbox regressions remain unchanged.</scenario-metadata-t001-vm001>
@@ -25,12 +46,19 @@
         <Scenario>C-SAVE-CLOSE-DATA-SAFETY: Correlated mt_document_choose_save_target and mt_document_write_snapshot select a native target separately from writing; results echo request/lifetime/revision/source ownership. Sandbox validation and canonical live-owned-path collision checks precede writes. The legacy batch-close command explicitly rejects without write/close broadcasts. Evidence: document-snapshot.test.js, document-operations.test.js, document-save-surfaces.test.js, ipc/document-save.test.ts, the owned editor/bootstrap/workspace tests, Rust m001_save_close/m001_validate tests and perf/save-close-safety.spec.ts. Native IME and on-disk acceptance are recorded separately; no renderer double claims native verification.</Scenario>
         <scenario-local-link-directory-alias>C-STABILIZE-LINK-ALIASES: a real Unix directory-symlink fixture reproduces absolute sibling denial before repair, then accepts alias/canonical siblings while rejecting traversal, outward links and dangerous clicked names. Existing link_click_ tests retain HTTP, bare/prefixed executable, canonical-directory and outside-document cases.</scenario-local-link-directory-alias>
         <Scenario>scenario-1: App starts, main window is created, menu is registered.</Scenario>
+        <Scenario>Quit: m001_save_close test os_quit_reply_answers_a_pending_termination_once proves a pending OS quit is answered once; a refused document write emits BLOCK_DOCUMENT_WRITE_REFUSED.</Scenario>
+        <Scenario>Layout: m_v1_compat test persist_view_state_inner_rejects_pinned_files_and_unknown_keys refuses pinned-file and unknown view-state keys with BLOCK_KEY_REJECTED.</Scenario>
         <Scenario>scenario-2: Window close via Cmd+W hides window (macOS behavior).</Scenario>
         <Scenario>scenario-3: Second-instance launch is blocked and focuses existing window.</Scenario>
         <Scenario>C-STABILIZE-PROFILE-ISOLATION: main binds the exact generated Context identifier after help/version exits and before pre-boot rollback, reconciliation and profile consumers, then passes that same Context to Tauri build.</Scenario>
       <scenario-security-stabilization-001>C-SEC-AUDIT-FIXES: The registered compatibility link command is fenced before opener access; link_click_refuses_bare_command, link_click_refuses_prefixed_command, link_click_opens_document_sibling, link_click_refuses_escape_from_document_dir and link_click_http_unchanged exercise the real validation seam in m_v1_compat.rs.</scenario-security-stabilization-001>
       </Scenarios>
       <Markers>
+        <Marker>[m001][lifecycle][BLOCK_EDITOR_READY_WAIT]</Marker>
+        <Marker>[m001][lifecycle][BLOCK_OS_QUIT_INTERCEPTED]</Marker>
+        <Marker>[m001][lifecycle][BLOCK_OS_QUIT_REPLIED approved]</Marker>
+        <Marker>[m001][save_close][BLOCK_DOCUMENT_WRITE_REFUSED code reason]</Marker>
+        <Marker>[v1_compat][layout][BLOCK_KEY_REJECTED key]</Marker>
         <Marker>[v1_compat][link][BLOCK_LINK_DOCUMENT_TAB]</Marker>
         <Marker>[TauriShell][main][BLOCK_BUILD_APP]</Marker>
         <Marker>[TauriShell][onWindowCreated][BLOCK_REGISTER_MENU]</Marker>
@@ -472,6 +500,7 @@
     <V-M-002>
       <Priority>critical</Priority>
       <Commands>
+        <Command>cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark atomic_document_write</Command>
         <Command>cargo test --manifest-path src-tauri/Cargo.toml --bin mark m013b::fs::tests</Command>
         <Command>
           cd src-tauri &amp;&amp; cargo test --manifest-path
@@ -480,7 +509,16 @@
       <Command>cargo test --manifest-path src-tauri/Cargo.toml --bin mark m013b</Command>
       </Commands>
       <Scenarios>
-        <scenario-metadata-t001-vm002>T-001: common byte writer retains sandbox/symlink/size and text/binary facade behavior. In-place writer is not atomic; encoding rejection occurs before this function is called.</scenario-metadata-t001-vm002>
+        <Scenario>C-FS-ATOMIC-DOCUMENT-WRITE: stage creation, partial writes, stage sync and publication failures preserve exact existing bytes or leave a new destination absent. Directory sync failure retains complete new bytes and returns the uncertainty error. Each case checks that the owned stage is gone.</Scenario>
+        <Scenario>C-FS-ATOMIC-DOCUMENT-WRITE review round 3: atomic_document_write_reserves_the_name_when_exclusive_rename_is_unsupported and atomic_document_write_keeps_a_winner_when_exclusive_rename_is_unsupported. On a volume without exclusive rename (exFAT, owner decision 2026-12-10) a new name is reserved by an exclusive create; a winner published during staging keeps its bytes.</Scenario>
+        <Scenario>C-FS-ATOMIC-DOCUMENT-WRITE review round 3: atomic_document_write_keeps_extended_attributes keeps extended attributes on macOS and user.* attributes on Linux; atomic_document_write_refuses_a_foreign_owner_before_replacement (Linux, manual MARK_TEST_FOREIGN_FILE) refuses a writable file whose owner cannot be restored, before replacement, with MT_FS_INCOMPATIBLE_DESTINATION; volumes with synthetic ownership (vfat, exFAT, drvfs) save normally</Scenario>
+        <Scenario>C-FS-ATOMIC-DOCUMENT-WRITE review round 3: atomic_document_write_reports_hard_links_as_incompatible and atomic_document_write_reports_an_unreadable_folder_as_incompatible refuse the destination before replacement with MT_FS_INCOMPATIBLE_DESTINATION; the original bytes are untouched.</Scenario>
+        <Scenario>C-FS-ATOMIC-DOCUMENT-WRITE review round 3: atomic_document_write_identifies_files_without_128_bit_ids (Windows) uses the volume serial and file index when the volume has no 128-bit file IDs.</Scenario>
+        <Scenario>C-FS-ATOMIC-DOCUMENT-WRITE review round 3, manual ignored native checks: atomic_document_write_creates_and_replaces_files_on_exfat (macOS, disk image created with hdiutil) and atomic_document_write_creates_and_replaces_files_on_a_fat_volume (Windows, MARK_TEST_FAT_DIR). Run with --ignored; the installed-app exFAT and FAT32 checks are pending in the round-3 regression.</Scenario>
+        <Scenario>C-FS-ATOMIC-DOCUMENT-WRITE: an exclusive writer loses to an exact or filesystem-equivalent destination published during staging. Both writes succeed for distinct case and Unicode spellings on volumes that distinguish them.</Scenario>
+        <Scenario>C-EDITOR-MULTIWINDOW T-003: retain the absence of a Save As destination at native picker approval. File creation fails if the destination appears before writing. Test exact, case and Unicode-equivalent names after both paths have passed validation, and verify that distinct names remain writable and explicit replacement still works.</Scenario>
+        <Scenario>C-EDITOR-MULTIWINDOW T-003: a shared grant does not authorize mutation of a document adopted by another editor. The native reservation refuses the competing write and preserves the original bytes. The owning editor can write the same path. Move rejects an alias to a foreign source and occupied destinations, retains the old claim after an I/O failure, and transfers the claim to the successful destination. The Trash check distinguishes a foreign file or parent from an authorized call on a build without native Trash.</Scenario>
+        <scenario-metadata-t001-vm002>T-001: common byte writer retains sandbox/symlink/size and text/binary facade behavior. Encoding rejection occurs before this function is called.</scenario-metadata-t001-vm002>
         <Scenario>scenario-1: read/write UTF-8 roundtrip preserves bytes.</Scenario>
         <Scenario>scenario-2: 10 MB file reads within memory budget (no OOM).</Scenario>
         <Scenario>scenario-3: Symlinks resolved but honor sandbox rules from M-010.</Scenario>
@@ -495,6 +533,8 @@
         <Marker>[FsCmd][read][BLOCK_RESOLVE_SYMLINK] { hops, canonical_redacted }</Marker>
         <Marker>[FsCmd][write][BLOCK_ATOMIC_RENAME] { temp_redacted, fsync_parent }</Marker>
         <Marker>[FsCmd][validate][BLOCK_REJECT_RESERVED] { reason }</Marker>
+        <Marker>[FsCmd][write][BLOCK_EXCLUSIVE_RENAME_UNSUPPORTED reason]</Marker>
+        <Marker>[FsCmd][write][BLOCK_XATTR_COPY_SKIPPED reason]</Marker>
       </Markers>
       <TraceAssertions>
         <TraceAssertion>
@@ -814,6 +854,7 @@
         </Command>
       </Commands>
       <Scenarios>
+        <Scenario>C-SIDEBAR-FILES-RECENTS: Inject a watcher failure in a shared group, verify one path-free event for each owner, replace the backend and verify live events continue with the surviving and renewed native leases.</Scenario>
         <Scenario>scenario-1: create/modify/delete/rename all fire within 500ms on tempdir.</Scenario>
         <Scenario>scenario-2: Rapid 100 writes debounce to fewer events (burst handling).</Scenario>
         <Scenario>scenario-3: Invalid path returns error without leaking a background task.</Scenario>
@@ -1552,6 +1593,15 @@
         <Command>cargo test --manifest-path src-tauri/Cargo.toml m005_prefs</Command>
       </Commands>
       <Scenarios>
+        <Scenario>C-READING-POSITION-CAS: verify absent, matching and stale comparisons and disk-failure rollback under the native preference lock.</Scenario>
+        <Scenario>C-EDITOR-TAB-STRIP-DEFAULT: startup_tab_bar_visibility_uses_only_the_canonical_boolean_without_writing covers committed true and false, invalid or missing canonical values, and unchanged profile bytes.</Scenario>
+        <Scenario>C-COLD-OPEN-POSITION-SNAPSHOT: the native cold_open_position test checks an exact record, absence and read-only profile bytes and revision.</Scenario>
+        <Scenario>The same test fixture drives native pin intent checks and the browser shim. Cover adopted ownership, canonical spelling, file type, committed reordering and no-op results.</Scenario>
+        <Scenario>C-EDITOR-MULTIWINDOW: verify native public snapshot generation order and exclusion of private session data. Deliver preferences in reverse order across the renderer broadcast and initial hydration and verify that the older snapshot does not overwrite the new value or refresh the tab strip.</Scenario>
+        <Scenario>C-EDITOR-MULTIWINDOW T-004: native editor-session tests read the legacy projection without rewriting the profile, merge two editor records without clobbering the peer, reject a stale revision or retired window, and keep both memory and disk unchanged on failed promotion. Legacy reads do not rewrite an unreadable envelope. Ordinary commit, individual Close and global Quit can atomically store a repaired envelope with its private backup. A failed promotion preserves the original and a retry succeeds. Only the primary editor can consume the one-shot notice from the frozen boot state, and the renderer displays it without delaying the pending-open drain. The frozen offer keeps its boot ordering despite later saves, and folder acknowledgements must match the exact destination and request. The installed mixed-record scenario checks that a shared saved-active file stays in its existing editor while the restored editor displays its own local file. An undecodable record leaves no empty editor, and later valid records still restore. The renderer tests exercise the owned snapshot invoke and the bounded close wait using the installed Tauri shim.</Scenario>
+        <Scenario>C-EDITOR-MULTIWINDOW AC-10: pin_intent_ tests verify exact durable membership, adoption, and foreign owner refusal. The installed two-editor case covers explicit reopening after the original tab closes and rejects arbitrary pin writes and ordinary file access from the other editor.</Scenario>
+        <Scenario>C-SIDEBAR-FILES-RECENTS T-020: a stale pin destination is a no-op, concurrent additions survive, and an injected save failure cannot change committed order or influence the next writer.</Scenario>
+        <Scenario>C-SIDEBAR-FILES-RECENTS T-020: pin_intent_preserves_legacy_bytes_on_no_op_and_canonicalizes_on_move verifies that invalid, stale, and no-op pin intents preserve the preference file byte for byte. A valid move keeps all valid unique paths in the requested order after restart.</Scenario>
         <Scenario>C-PREFS-TRUTH (2026-11-21): the hydration repair matrix — a stored "autoSave": "false" string repairs to the schema default (true, C-AUTOSAVE-DEFAULT-ON parity) with exactly one [PREFERENCES][BLOCK_PREFERENCES_REPAIR] marker naming key/raw/reason, autoSaveDelay 0/10001 and a non-number each repair to 5000 with one marker (reason min/max/type), a fully valid profile loads with zero repairs and zero markers, the legacy codeFontSize '14px' string (the C-49 consumer contract) passes through unvalidated and unmarked, unknown keys and the session-only experimental keys keep the pass-through, and the corrected store values are what the autosave gate (store/editor.js autoSave/autoSaveDelay) and the General-tab seconds presentation read. Repair is in-memory only — the preferences file is never rewritten and the Rust store keeps its loose-typed load_from. Evidence: tests/renderer/store/preferences-load-repair.test.js and the schema/factory consistency pin in tests/renderer/store/preference-defaults.test.js (schema autoSave/autoSaveDelay defaults equal preferenceDefaults()). Focused command: node node_modules/vitest/vitest.mjs run tests/renderer/store/preferences-load-repair.test.js tests/renderer/store/preference-defaults.test.js --maxWorkers=2. No cargo filter: validation is the renderer's job.</Scenario>
         <Scenario>T-003: session-restore and editor-session-coldstart units prove named-path format records, text exclusion, frozen offers and legacy/invalid records. Internal format records are not user-reset settings.</Scenario>
         <Scenario>scenario-5 (C-PUBLIC-REPOSITORY-HYGIENE): the complete retained legacy fixture corpus has six valid JSON examples, synthetic home paths and an exact SHA-256/size manifest; captured profiles and browser runtime files are absent. Exact obsolete QA, handoff and generated showcase paths stay absent and ignored, while authored work and release screenshot evidence stay present. Checkout attributes pin the seven hashed example/manifest files to LF, and verification uses portable path separators and manifest line delimiters on Windows.</Scenario>
@@ -2386,13 +2436,20 @@
     <V-M-009>
       <Priority>high</Priority>
       <Commands>
+        <Command>npx playwright test --project webkit-session tests/e2e/editor-multiwindow.spec.ts</Command>
         <Command>npx vitest run tests/renderer/commands/fileEncoding.test.js tests/renderer/commands/lineEnding.test.js tests/renderer/commands/trailingNewline.test.js</Command>
         <Command>cargo test --manifest-path src-tauri/Cargo.toml menu</Command>
+        <Command>cargo test --manifest-path src-tauri/Cargo.toml popup_view_selections_stay_with_their_own_invocations</Command>
         <Command>npx vitest run tests/renderer/commands/shortcut-routing-audit.test.js tests/renderer/commands/menu-consistency.test.js</Command>
         <Command>npx vitest run tests/renderer/commands/index.test.js tests/renderer/commands/paragraph-shortcuts.test.js tests/renderer/pages/app-deep.test.js</Command>
       <Command>npx --no-install vitest run tests/renderer/util/split-commands.test.js tests/renderer/commands/index.test.js</Command>
       </Commands>
       <Scenarios>
+        <Scenario>C-EDITOR-MULTIWINDOW T-006: the browser exercises the addressed menu listener, the WebView-local Toggle Tab Bar event, the New Window native invoke, Welcome in an independent renderer and the committed visibility readback across renderers without changing their current documents. Installed acceptance proves native menu focus and real window identities separately.</Scenario>
+        <Scenario>C-EDITOR-TAB-STRIP-DEFAULT AC-04: the first native View popup after a cold restart shows the committed hidden tab-bar choice before renderer menu updates.</Scenario>
+        <Scenario>C-EDITOR-MULTIWINDOW T-006: the localized New Window and Open documents labels share validation. Blank and control-bearing labels are refused, and a Unicode label is accepted through 80 characters without treating bytes as characters.</Scenario>
+        <Scenario>C-SIDEBAR-FILES-RECENTS T-050: sidebar and document-tab menus resolve built-in glyphs from opt-in public IDs and finite pin or lock state. Roles, separators and legacy text-only callers use their existing native paths.</Scenario>
+        <Scenario>C-SIDEBAR-FILES-RECENTS T-050: an opted-in native glyph keeps its dimensions and alpha mask in light and dark mode, and switches foreground contrast with the theme.</Scenario>
         <scenario-metadata-t002-vm009>T-002: palette and native/bus format paths retain canonical text and dirty state; Unicode BOM variants are explicit, unavailable choices explain refusal, mixed source has no implied LF selection, and composition blocks before delay/palette/dispatch.</scenario-metadata-t002-vm009>
         <Scenario>
           scenario-1: All 128 menu items have explicit command-id and dispatch
@@ -3348,6 +3405,11 @@
     <V-M-011>
       <Priority>critical</Priority>
       <Commands>
+        <Command>node node_modules/vitest/vitest.mjs run tests/renderer/store/preferences-write-truth.test.js tests/renderer/components/titleBar-popover.test.js tests/renderer/contextMenu/pin-menus.test.js</Command>
+        <Command>node node_modules/@playwright/test/cli.js test tests/e2e/compact-windows-fit.spec.ts tests/e2e/recently-closed.spec.ts --project=chromium --project=webkit-tab-strip</Command>
+        <Command>node node_modules/vitest/vitest.mjs run tests/renderer/util/editor-tab-visibility.test.js tests/renderer/util/editor-tab-order.test.js --coverage.enabled --coverage.include=src/renderer/src/util/editorTabVisibility.js --coverage.include=src/renderer/src/util/editorTabOrder.js --coverage.thresholds.perFile --coverage.thresholds.statements=100 --coverage.thresholds.lines=100 --coverage.thresholds.functions=100 --coverage.thresholds.branches=100</Command>
+        <Command>node node_modules/vitest/vitest.mjs run tests/renderer/components/sideBar tests/renderer/i18n/locale-keys.test.js</Command>
+        <Command>npx playwright test tests/e2e/sidebar-tree-redesign.spec.ts --project=chromium --project=webkit-tree</Command>
         <Command>npx --no-install vitest run tests/renderer/components/editor-export-images.test.js tests/renderer/store/export-docx-dispatch.test.js tests/renderer/store/export-defaults-dispatch.test.js tests/renderer/i18n/locale-keys.test.js</Command>
         <Command>npx --no-install playwright test --project=chromium tests/e2e/export-document-pin.spec.ts tests/e2e/export-html-images.spec.ts tests/e2e/export-office.spec.ts</Command>
         <Command>node node_modules/vitest/vitest.mjs run tests/renderer/prefComponents/tabsBar.test.js tests/renderer/pages/common/sheet.test.js</Command>
@@ -3561,8 +3623,41 @@
         <Command>npx --no-install vitest run tests/renderer/store/search.test.ts tests/renderer/store/search-coverage.test.js tests/renderer/commands/quickOpen.test.js tests/renderer/commands/quickOpen-deep.test.js tests/renderer/store/project.test.ts tests/renderer/components/commandPalette.test.js tests/renderer/components/commandPalette-deep.test.js</Command>
         <Command>npx --no-install vitest run tests/renderer/prefComponents/settings-focus-inventory.test.js tests/renderer/components/quick-settings.test.js tests/renderer/util/theme.test.js</Command>
         <Command>npx --no-install playwright test --project=chromium tests/e2e/unsaved-dialog-theme.spec.ts</Command>
+        <Command>node node_modules/vitest/vitest.mjs run tests/renderer/webkit-floor.test.js</Command>
       </Commands>
       <Scenarios>
+        <Scenario>FIX-292-WEBKIT-FLOOR: tests/renderer/webkit-floor.test.js forbids Object.hasOwn, findLast and findLastIndex in renderer sources (macOS 12.0 WebKit floor).</Scenario>
+        <Scenario>C-FS-ATOMIC-DOCUMENT-WRITE review round 3: tests/renderer/util/document-operations.test.js case 'an incompatible destination refusal keeps the document dirty and explains the refusal' covers the MT_FS_INCOMPATIBLE_DESTINATION refusal and its localized notice; tests/renderer/i18n/locale-keys.test.js covers the new keys.</Scenario>
+        <Scenario>C-QUICK-OPEN-DEBOUNCE-FIXTURE: unloading cancels and rejects the pending debounce. The test awaits rejection and verifies no later file walk starts.</Scenario>
+        <Scenario>C-READING-POSITION-CAS: pause startup position cleanup and commit another editor position during the pause. Verify reattempt and preserved peer position, including when a stale missing path becomes readable. Use the persistent browser fixture to verify one committed position write for a navigation burst.</Scenario>
+        <Scenario>C-COLD-OPEN-POSITION-SNAPSHOT: with the position IPC deliberately stalled, check selection and clamping from a snapshot and default state when the snapshot is explicitly null.</Scenario>
+        <Scenario>C-FS-SAVE-DURABILITY-NOTICE: Save As, Close and Quit keep the prior path and save checkpoint after an uncertain write. Close and Quit commit only on a fresh successful acknowledgement. The store selects a dedicated notice and each shipped locale carries distinct text.</Scenario>
+        <Scenario>C-EDITOR-MULTIWINDOW: editor-store.pending-opens.test.js opens a native-owned tab in a ready editor with selection deferred, selects it, and verifies that its first rich edit changes the stored Markdown and marks the tab dirty.</Scenario>
+        <Scenario>C-EDITOR-MULTIWINDOW: editor-multiwindow.spec.ts sends a matching native Quit cancellation while confirmation is open. The prompt closes and preserves the draft. An unrelated cancellation leaves the prompt open. A later Quit can present a fresh confirmation.</Scenario>
+        <Scenario>C-EDITOR-MULTIWINDOW: app-deep.test.js verifies the editor applies the authoritative tab visibility and performs one pin hydration when the native pin listener fails. A listener failure after unmount cannot refresh a retired editor.</Scenario>
+        <Scenario>C-EDITOR-MULTIWINDOW T-003: editor-multiwindow.test.js keeps the original tab path and ticket while save adoption awaits native confirmation. A missing tab declines its pending save ticket and a rejected acknowledgement leaves the original tab unchanged.</Scenario>
+        <Scenario>C-SIDEBAR-FILES-RECENTS T-030 through T-050: browser coverage exercises stable dated history targets, pane visibility and focus, open documents at overflow and hidden strip, and exclusive pin drops without hover IPC.</Scenario>
+        <Scenario>C-SIDEBAR-FILES-RECENTS: a late modify or stale stat cannot make a deleted open document pinnable. A fresh stat can restore availability. A failed pin intent cannot retry after the captured path changes away and back.</Scenario>
+        <Scenario>C-SIDEBAR-FILES-RECENTS T-030: on mount, a visible preloaded Pinned pane checks its paths through the bounded queue. A directory at a pinned path blocks activation until a valid watcher event and a fresh file stat. Losing the pin target moves focus to the heading or first committed pin. Cancelled row drags ignore delayed drops.</Scenario>
+        <Scenario>C-EDITOR-TAB-STRIP-DEFAULT AC-04: a committed visibility write reconciles the authoritative value when a prior read raced the acknowledgement and the native event was missed.</Scenario>
+        <Scenario>tests/renderer/prefComponents/tabs-appearance.test.js: clicking the Appearance switches for editor tabs and the Recent pane routes each to its own persisted preference.</Scenario>
+        <Scenario>C-EDITOR-TAB-STRIP-DEFAULT AC-10: editor-tab-strip.spec.ts pins and unpins a focused active or background tab across a keyed move, preserves the active document, and keeps focus on the document-info control during an external pin change.</Scenario>
+        <Scenario>C-EDITOR-TAB-STRIP-DEFAULT AC-11: compact-windows-fit.spec.ts drives edge autoscroll in both tab groups at the editor minimum and verifies that a cross-group drop restores the strip. tabs-scroll.test.js distinguishes descendant blur during a tab move from window deactivation.</Scenario>
+        <Scenario>C-EDITOR-TAB-STRIP-DEFAULT AC-12: Chromium and WebKit exercise both pointer and keyboard popup handoff directions at 600 by 400 CSS pixels in compact-windows-fit.spec.ts. The opened surface closes its peer, the last action is reachable, and a complete Escape press and release or a repeated trigger restores the matching trigger. An outside editor click keeps focus in the editor.</Scenario>
+        <Scenario>C-EDITOR-TAB-STRIP-DEFAULT T-030: delayed clipboard completion cannot dismiss a later document disclosure after a tab switch or reopen. A failed stat from an earlier disclosure leaves the current metadata intact. An unavailable file starts with disabled pinning until a fresh disclosure. Escape belongs to the active modal and cannot restore a stale title trigger over a reopened disclosure.</Scenario>
+        <Scenario>C-SIDEBAR-FILES-RECENTS T-030: Recent keeps committed rows during an obsolete read error, blocks competing activation during removal, and reconciles a no-op or late removal without taking focus from Pinned. Non-primary pointer presses cannot open history entries. Pinned retains watcher removal evidence while hidden, and its menu opens above a lower-edge trigger and restores focus on toggle.</Scenario>
+        <Scenario>C-SIDEBAR-FILES-RECENTS T-030: an unfinished file stat loses ownership when the window blurs or a Recent group folds. A late result cannot mark a returned path as missing or present. The replacement obeys the same shared four-call cap, and a settled result stays cached through fold and unfold.</Scenario>
+        <Scenario>C-SIDEBAR-FILES-RECENTS T-030: a repeated Space keydown cannot rearm an interrupted pin gesture after a tab switch or window blur. A watcher removal blocks a visible Recent row immediately, even while its replacement stat is pending.</Scenario>
+        <Scenario>C-SIDEBAR-FILES-RECENTS T-020 and T-030: Welcome and the sidebar share stat rejection classification. An inaccessible path whose name contains missing-file wording remains in history and eligible for an open attempt. A structured filesystem code takes precedence over diagnostic text. Legacy string and Error rejections still identify missing files.</Scenario>
+        <Scenario>C-SIDEBAR-FILES-RECENTS: project watch treats a raw remove as provisional until the native stat settles. Atomic replacement preserves the tree row and reload eligibility. A newer event for the path or a retired subscription cancels an older stat result.</Scenario>
+        <Scenario>C-SIDEBAR-FILES-RECENTS: the standalone file watcher checks a raw Windows removal against disk. An atomic replacement stays eligible for reload, a concurrent create supersedes the pending check, and a confirmed missing file retains the deletion warning.</Scenario>
+        <Scenario>C-SIDEBAR-FILES-RECENTS: when a committed history change arrives before a Welcome removal response, Welcome reconciles the latest native list without resurrecting the removed row or losing a concurrent promotion.</Scenario>
+        <Scenario>C-SIDEBAR-FILES-RECENTS T-030: failed Recent event registration recovers without a focus or pane change, reconciles missed changes, and receives subsequent events. Hidden and blurred panes pause retries, and unmount releases the single successful listener.</Scenario>
+        <Scenario>C-SIDEBAR-FILES-RECENTS T-030: Pinned row actions are scoped to the opening that captured the source and adjacent destinations. Removing a captured path closes the menu and restores the triggering control or its successor. A delayed click from a former menu cannot affect the new row. Inserting a row preserves a still-live captured destination.</Scenario>
+        <Scenario>C-SIDEBAR-FILES-RECENTS T-040: if context-menu dispatch removes the focused Open documents row before the menu settles, restore focus to the next surviving row, the preceding row or the empty list heading. A modal or an outside control that already owns focus keeps it.</Scenario>
+        <Scenario>C-SIDEBAR-FILES-RECENTS T-040: completion of Save all or a native context menu leaves a closed Open documents list closed and preserves outside focus. Reopening during dismissal keeps focus in the list. A document activation preserves focus already set by the editor. A language change updates the native View label without moving focus from a document row.</Scenario>
+        <Scenario>C-SIDEBAR-FILES-RECENTS T-010: the Files sidebar can widen over a populated file tree using a sequence of pointer moves. When the divider passes over a draggable row, resizing continues to the final width without starting any file drag.</Scenario>
+        <Scenario>C-SIDEBAR-FILES-RECENTS T-010: Files is initially selected. The fixed tablist fits at compact width, supports roving focus with wrap, Home and End, and keeps empty panels reachable. Mounted panes preserve tree state through selection changes. Hidden data panes do no history reads or missing-path checks and ignore legacy collapse preferences.</Scenario>
         <Scenario>
           C-COMPACT-WINDOWS-FIT: at the fixed 640x620 Settings window the
           overflow walker covers .pref-toolbar and .pref-toolbar * beside
@@ -3583,7 +3678,7 @@
           compact-windows-fit sheet groups.
         </Scenario>
         <Scenario>C-PREFS-TRUTH (2026-11-21): the custom-CSS empty-save/reset clear and re-apply pair — theme.test.js pins the truthy→falsy watch delivery emptying the existing style#custom-styles element under a light and a dark active theme (never force-creating a fresh empty one) with a later non-empty save applying again through the same element, and custom-css-sheet.test.js pins the sheet's empty-draft save producing the clearing customCss write and a non-empty draft producing the apply; the width story for this module rides V-M-061; the schema/factory autosave consistency pin lands in preference-defaults.test.js; the dev-smoke typo probe (bash tools/dev-smoke.sh --chekc prints usage, exits non-zero before touching the server, any process or any build — a running sentinel survives) and the --check negative probes (non-zero on a dead server, non-zero on a missing process, 0 only on server HTTP 200 + process alive) with bash -n tools/dev-smoke.sh; the MAS single-recipe/version-source coherence (tools/release/mas-pkg.sh names tauri.mas.conf.json via tools/build-mas.sh, the stale mas.conf.json loses its divergent 2.5.0/2.5.1 metadata, node tools/release-preflight.mjs stays green); the Windows title-bar pin (tests/renderer/prefComponents/appearance-title-bar.test.js — System rendered disabled with the titleBarStyleWindowsHelp why-line on Windows, Linux custom/native both enabled, macOS row hidden; tests/renderer/i18n/locale-keys.test.js green across all ten locales); and the pinned-theme shell-scope e2e under owner-confirmed expectations (tests/e2e/page-width-panel.spec.ts C-PREFS-TRUTH scenario — the document surface carries the pin while sidebar/title-bar/quick-settings carry the global mode, unpin and tab switch restore; tests/renderer/components/editor-page-width-host.test.js pins the scoped apply/restore seam deterministically). Focused commands: node node_modules/vitest/vitest.mjs run tests/renderer/prefComponents/custom-css-sheet.test.js tests/renderer/prefComponents/appearance-title-bar.test.js --maxWorkers=2; node node_modules/vitest/vitest.mjs run tests/renderer/i18n/locale-keys.test.js --maxWorkers=2; node node_modules/vitest/vitest.mjs run tests/renderer/components/editor-page-width-host.test.js tests/renderer/store/editor-page-width.test.js --maxWorkers=2; npm run build &amp;&amp; npx playwright test tests/e2e/page-width-panel.spec.ts --project=chromium.</Scenario>
-        <scenario-bookmark-durability-v-m-011>C-BOOKMARK-PERSISTENCE-DURABILITY: boot and live wakeups drain in serialized order; secondary windows cannot consume global warnings. Tests cover cold recovery, no pending state, invoke rejection, overlapping wakeups and actual sticky notification-store deduplication.</scenario-bookmark-durability-v-m-011>
+        <scenario-bookmark-durability-v-m-011>C-BOOKMARK-PERSISTENCE-DURABILITY: boot and live wakeups drain in serialized order in registered editors. Settings cannot consume global warnings. Tests cover cold recovery, no pending state, invoke rejection, overlapping wakeups and actual sticky notification-store deduplication.</scenario-bookmark-durability-v-m-011>
         <scenario-settings-keyboard-focus>C-SETTINGS-KEYBOARD-FOCUS: real Tab or explicitly recorded WebKit Option-Tab reaches the shared switch, native select and segment controls in Paper and Ink; a two-pixel preference-accent outline with one-pixel offset identifies focus separately from on/selected/nearest-preset state and disappears on Tab away. The existing Chromium and webkit-settings settings-shell command covers actual Settings and Quick Settings consumers, textbox and pointer-first controls, unchanged values/geometry/aria-checked and zero additional preference writes after observed fixture bootstrap persistence. Runtime templates/scripts and all other component styles remain unchanged. Native application observations and owner/platform verdicts remain separate from renderer-shim evidence.</scenario-settings-keyboard-focus>
         <scenario-editor-a11y-css>C-EDITOR-A11Y-CSS: the settings-focus-inventory source-walk guard (tests/renderer/prefComponents/settings-focus-inventory.test.js) is red on the pre-change eight all:unset controls and green after the per-control canon rules land, with the field-canon allowlist asserted non-empty and each entry justified by the :focus rule its file really carries; seven real-Tab checkKeyboardFocus pins inside the Settings window in Paper and Ink (row action button, numeric stepper button, Appearance family tile, image-folder button, Reset dialog button, Custom CSS sheet button, keybindings sheet button) prove the computed 2px var(--prefAccent) outline at 1px offset, the pointer-first no-outline fresh context, Tab-away clearing and value/geometry/selection/write invariance; the dictionary remove button keeps the same canon rule but its e2e leg is stopped and recorded — the surface is non-macOS-only (showDictionary gates on the build-host isOsx define), so the control is guarded by the inventory source-walk on this bundle; the two computed chrome font pins resolve the -apple-system stack — the unsaved-close confirmation through the real CLOSE_UNSAVED_TAB funnel in the light boot and the ink/dark flow, and the workspace mode dialog through the real chooser flow to the app-level mount; the sheet-overlay viewport-coverage insurance check is green-today; and the recorded current-state pins (quick-settings Space/Enter, the compact trap trio, the theme.js clear path) stay green as delivered. Focused commands: npx --no-install vitest run tests/renderer/prefComponents/settings-focus-inventory.test.js tests/renderer/components/quick-settings.test.js tests/renderer/util/theme.test.js; npx --no-install playwright test --project=chromium tests/e2e/settings-shell.spec.ts tests/e2e/unsaved-dialog-theme.spec.ts tests/e2e/compact-windows-fit.spec.ts.</scenario-editor-a11y-css>
         <scenario-project-search-chrome-accent>Project-search active option text and borders follow the existing scenario-56 chrome accent contract, matching document-search active controls. Built-renderer comparison in Paper/Ink covers all three options, inactive/active/hover states and a narrow desktop viewport while preserving search behavior and document theme colors. Browser evidence does not replace native owner/platform acceptance.</scenario-project-search-chrome-accent>
@@ -3601,6 +3696,7 @@
         <scenario-md-link-v-m-011>Mounted editor host validates the instance epoch, rendered lifetime and owning pathname, rejects committed close and stale path/lifetime events, and preserves Preview for links while ordinary text exits it.</scenario-md-link-v-m-011>
         <Scenario>C-SAVE-CLOSE-DATA-SAFETY: util/documentSnapshot.js owns mounted rich/source identity and IME-first complete-model capture; util/documentOperations.js owns tracked save admission and the final whole-target close barrier. editor.js routes Save, Save As, autosave, Save All, tab/group/window close and Quit; notices expose fresh explicit retry. No bare saved/path/close-by-id event authorizes a mutation. Evidence: document-snapshot.test.js, document-operations.test.js, document-save-surfaces.test.js, ipc/document-save.test.ts, the owned editor/bootstrap/workspace tests, Rust m001_save_close/m001_validate tests and perf/save-close-safety.spec.ts. Native IME and on-disk acceptance are recorded separately; no renderer double claims native verification.</Scenario>
         <Scenario>C-FIND-SELECTION-CLIPBOARD: Find/Replace visibility is shared with the editor store and cleared on close/unmount. While open, nonempty selection preserves the exact active query/matches and native menu updates; while closed, selected-text prefill remains. Real Chromium/WebKit keyboard copy/paste after the150ms debounce boundary inserts the selected text exactly once with matching, missing or closed Find queries; close/reopen prefill and unchanged Markdown on selection are checked. Before the fix the new unit store identity and lifecycle assertions failed, and WebKit lost COPYWORD selection before the keyboard copy.</Scenario>
+        <Scenario>C-FIND-ESCAPE-FOCUS: releasing Escape with Find hidden preserves the saved tab focus in Chromium and WebKit and emits no selection-changing search. Escape with Find visible clears the query and restores editor focus. Verify native context-menu dismissal and the remaining keyboard routes on the corrected installed Windows artifact.</Scenario>
         <Scenario>C-HOSTED-VALIDATION-RECOVERY: a collapsed editor selection preserves the active Find query/matches and exact Markdown/saved state while still dispatching native menu state. Nonempty selected-text prefill remains covered. The unchanged progressive-mount navigation case in WebKit must retain its mounted caret and complete tail.</Scenario>
         <Scenario>scenario-75 (FIX-009 current-run recovery, C-FIX-009-RECENTLY-CLOSED, plus the cold-start half C-FIX-009-SESSION-COLD-START): closing a saved-file tab records it in the session-scoped recently-closed history (dedup by pathname to the newest close, bound 25, memory-only so a cold launch starts empty); untitled drafts never enter. The tab strip renders a count-badged reopen button left of the + whose teleported popover reopens one entry or Reopen all N in ascending recorded strip order with the entry that was active at its close time re-selected; missing files drop with localized notices and Reopen all continues. Every open path funnels through the mt::open-new-tab arrival, which consumes the matching entry. When the last tab closes, the welcome screen shows the same recovery (primary reopen-newest with the chord hint, older rows, Reopen all). File › Reopen Closed Tab (Shift+Cmd/Ctrl+T, id file.reopen-closed-tab, quiet no-op on empty history) reopens newest-to-oldest. The welcome "Last session" row reflects only the editor store's boot-time cold-start snapshot (offered when restoreSessionOnLaunch skipped auto-restore with a non-empty snapshot) — never the live autosaved preference — and an explicit restore that opens nothing raises a visible notice. Pinned by tests/renderer/store/recently-closed.test.js, tests/renderer/store/editor-session-coldstart.test.js, tests/renderer/components/tabs-recently-closed.test.js, the FIX-009 recovery block in tests/renderer/components/recent.test.js, and tests/e2e/recently-closed.spec.ts.</Scenario>
         <Scenario>scenario-fix-010-command-palette-shell (FIX-010 Command Palette shortcut): on macOS the app shell captures physical Shift+Command+KeyP after command-center registration, prevents the browser default, dispatches view.command-palette once, and cleans the capture listener on unmount. Composition, repeats, missing Shift and extra Ctrl/Alt are ignored. The real focused-editor chord opens a populated palette and Escape closes it. Windows/Linux are intentionally excluded.</Scenario>
@@ -3725,6 +3821,11 @@
           tests/renderer/components/tabs-scroll.test.js); a fully visible tab
           never causes a scroll jump, and a transient active id with no
           matching tab is a silent no-op.
+          C-EDITOR-TAB-STRIP-DEFAULT T-040 also verifies same-group drops,
+          cancellation when a destination changes group, and focus after
+          a completed or cancelled drag, including removal of the dragged tab.
+          A drag event that arrives after the stored tab closes cannot start
+          a reorder from its still-rendered DOM node.
         </Scenario>
         <Scenario>
           scenario-25: a tab-strip container resize re-reveals the active tab
@@ -3732,6 +3833,12 @@
           the same scroll for width changes (zero-width display:none entries
           are ignored; observer disconnects on unmount) — pinned in
           tests/renderer/components/tabs-scroll.test.js resize cases.
+          C-EDITOR-TAB-STRIP-DEFAULT AC-12 covers coalesced measurement at
+          exact fit, focus handoff after removing a focused overflow button,
+          preserved focus outside the strip, and cancellation on unmount.
+          Chromium and WebKit also hide the strip through View with focus
+          on overflow and return it to the same document. Hiding the strip
+          with focus on Document info leaves that control focused.
         </Scenario>
         <Scenario>
           scenario-26: the title-bar breadcrumb never collides with the nav
@@ -4576,6 +4683,14 @@
           Structured text (Markdown exact over tab.markdown incl.
           background tabs; the rendered flavors activate the tab and
           reuse the live editor pipeline after a 150 ms settle).
+          C-EDITOR-TAB-STRIP-DEFAULT: rendered copy cancels if activation
+          is refused or the captured document changes, closes or unmounts
+          before dispatch. Window close blocks activation and queued copy
+          dispatch. A fresh request works when a failed native close returns
+          control to the editor. A menu result for an already-closed tab
+          leaves a valid queued copy intact.
+          The editor checks the rendered document lifetime before reading
+          its content and before the execCommand fallback.
           Unit-pinned in tests/renderer/util/doc-stats.test.js (lines,
           reading minutes, selection counts, per-OS default),
           tests/renderer/components/status-bar.test.js (counts/plurals/
@@ -8894,6 +9009,12 @@
         </Command>
       </Commands>
       <Scenarios>
+        <Scenario>C-SIDEBAR-FILES-RECENTS T-020: typed pin intents and dated history receipt operations round-trip through the native invoke names and preserve existing path-list calls.</Scenario>
+        <Scenario>FIX-292-IPC-BACKEND-CODE: a backend command that rejects with its own stable MT_* code maps to MT_IPC_BACKEND and BLOCK_INVOKE_RESOLVED logs err=MT_IPC_BACKEND reason=&lt;code&gt;; other unknown errors keep MT_IPC_UNKNOWN_COMMAND. Evidence: tests/renderer/ipc/contract-invoke.test.ts, tests/renderer/ipc/contract-types.test.ts.</Scenario>
+        <Scenario>Review round 3 B-items: B5 a CLI window request after the irreversible Quit commit returns MT_APP_QUITTING (BLOCK_NEW_WINDOW_OPEN_FAILED) — m001_save_close quit tests; B8 a failed file-event subscription is retried — fileSections.test.js "retries a failed file-event subscription"; B10 a late resize registration is released after unmount — titleBar-deep.test.js; B14 the unavailable tab Pin item names the same action as the enabled item in all ten catalogs — i18n/locale-keys.test.js.</Scenario>
+        <Scenario>Review round 3 B-items (second set): B6 a failed or interrupted editor-window build is reported to the caller — m001_editor_windows editor_build_outcome_reports_build_failure_and_interruption; B7 same-day Recent rows are ordered by absolute time — fileSections.test.js "orders same-day Recent rows by absolute time even when history order disagrees with the wall clock"; B9 one PRIVATE_EDITOR_CHANNELS set routes mt::search-event, mt::watch::event and mt::ask-for-close through listenEditorEvent in both the contract listener and the ipcRenderer shim — contract-listener.test.ts, install-window-globals-transport.test.js; B11 an unmappable tab drop logs "Tab reorder error: invalid tab IDs" and applies no move — tabs-coverage.test.js; B13 de and ru carry exactly the en key set and the misspelled ru key editor.mermeid-start is gone — i18n/locale-keys.test.js.</Scenario>
+        <Scenario>Closing a tab while its open arrival is still finishing keeps the closed-tab history entry: mt::open-new-tab consumes only entries closed before the arrival began — recently-closed.test.js "CONSUME keeps a close recorded while the same file was still arriving", bootstrap-ipc.test.js "consumes closed-tab history only up to the moment the open arrived"; WebKit e2e recently-closed.spec.ts "the welcome block recovers when the last tab closes mid-run".</Scenario>
+        <Scenario>FIX-292-VERBATIM-PATH-DISPLAY: Windows canonical paths are shown without the \\?\ prefix in Welcome and sidebar Recent rows, Open Documents tooltips and document-operation notices (util/pathDisplay displayPath). Evidence: tests/renderer/util/path-display.test.js.</Scenario>
         <scenario-metadata-t002-vm013a>T-002: DocumentFormat is exported, complete and readonly; both correlated write DTOs require it and negative type cases enforce unsupported final-newline policy/missing field rejection.</scenario-metadata-t002-vm013a>
         <Scenario>C-SAVE-CLOSE-DATA-SAFETY: types.ts includes SaveTargetRequest/Reply and DocumentWriteRequest/Reply plus the two document command mappings; generated fixture and M-001 registration stay synchronized. Evidence: document-snapshot.test.js, document-operations.test.js, document-save-surfaces.test.js, ipc/document-save.test.ts, the owned editor/bootstrap/workspace tests, Rust m001_save_close/m001_validate tests and perf/save-close-safety.spec.ts. Native IME and on-disk acceptance are recorded separately; no renderer double claims native verification.</Scenario>
         <Scenario>
@@ -9164,6 +9285,10 @@
         </Command>
       </Commands>
       <Scenarios>
+        <Scenario>C-EDITOR-MULTIWINDOW T-002: a macOS bookmark scope starts only on success, survives while any owner or in-flight operation holds it, and stops on the last release. Picked file and project grants survive independently and never transfer to a replacement lifetime.</Scenario>
+        <Scenario>C-EDITOR-MULTIWINDOW T-002: a file grant admits a non-recursive watch of its parent while filtering sibling paths and denying directory searches. Workspace walks and search results stay with their caller, and closing a root retires the matching walk without cancelling a peer or a replacement walk.</Scenario>
+        <Scenario>C-EDITOR-MULTIWINDOW T-002: equivalent watch requests share one native watcher. Closing either owner leaves the other's subscription active, stale lifetimes cannot retire replacements, and the final lease stops the native watcher. The renderer listens on its own WebviewWindow target.</Scenario>
+        <Scenario>C-EDITOR-MULTIWINDOW T-002: equal search IDs stay independent across editor lifetimes. Cancellation, owner teardown and late cleanup cannot cancel a different editor's search. Search listeners register for the current WebviewWindow target.</Scenario>
         <scenario-security-link-dispatch>C-SEC-LINK-OPEN: production-shaped validation/dispatch uses fake sinks only; denial produces zero dispatch and read errors never fall back to an external opener.</scenario-security-link-dispatch>
         <scenario-metadata-t002-vm013b>T-002: actual command args contain a defensive complete format and owned-path copy. Invalid or unavailable policy fails before invoke; coordinator validates the echoed policy before any path/checkpoint change. Browser transport doubles are not encoding-byte proof.</scenario-metadata-t002-vm013b>
         <Scenario>C-SAVE-CLOSE-DATA-SAFETY: ipc/runtime/documentSave.ts exports chooseTarget/writeSnapshot over M-013-A with actual-settlement lifetime. Its runtime barrel exports ipcDocumentSave. Evidence: document-snapshot.test.js, document-operations.test.js, document-save-surfaces.test.js, ipc/document-save.test.ts, the owned editor/bootstrap/workspace tests, Rust m001_save_close/m001_validate tests and perf/save-close-safety.spec.ts. Native IME and on-disk acceptance are recorded separately; no renderer double claims native verification.</Scenario>
@@ -10654,6 +10779,9 @@
         <Command>cargo test --manifest-path src-tauri/Cargo.toml recent</Command>
       </Commands>
       <Scenarios>
+        <Scenario>Compare native Recent receipt eligibility and browser fixture results for original order, promotion, cleared epochs and duplicate paths.</Scenario>
+        <Scenario>C-SIDEBAR-FILES-RECENTS T-020: unchanged head skips a save, dated reads survive restart, removal receipts preserve promotion time, and Clear invalidates outstanding Undo.</Scenario>
+        <Scenario>C-SIDEBAR-FILES-RECENTS T-020: the legacy history tests verify unique valid paths, inclusive promotion date bounds, and preservation of committed bytes for invalid paths. Promotion and Undo keep the row even when its date is outside the supported range.</Scenario>
         <scenario-bookmark-durability-v-m-017>C-BOOKMARK-PERSISTENCE-DURABILITY: recent-add retains its existing behavior when bookmark persistence fails and emits the queued guidance instead of suppressing the failure.</scenario-bookmark-durability-v-m-017>
         <Scenario>scenario-1: Add 20 paths; list returns last 12 deduplicated.</Scenario>
         <Scenario>scenario-2: macOS: NSDocumentController.noteNewRecentDocumentURL invoked.</Scenario>
@@ -11615,6 +11743,7 @@
         <Command>cargo test --manifest-path src-tauri/Cargo.toml cli</Command>
       </Commands>
       <Scenarios>
+        <Scenario>C-EDITOR-MULTIWINDOW T-006: forwarded argv consumes the executable as argv zero, preserves the file order and rejects combining an explicit new window with a folder destination.</Scenario>
         <Scenario>
           scenario-1: All 6 flags parsed: --safe, --user-data-dir, --debug,
           --new-window, --disable-gpu, --disable-spellcheck.
@@ -12978,8 +13107,9 @@
         </Scenario>
         <Scenario>
           scenario-3 (macOS, real CF): remember(tmp file) persists a
-          bookmark blob; ensure_access resolves it back to the same file
-          path and starts the security scope exactly once per process.
+          bookmark blob and CF resolves it to the same file. The scope
+          lease tests verify failed acquisition, shared ownership and
+          one stop after the last successful lease.
         </Scenario>
         <Scenario>
           scenario-4: no bookmark stored → ensure_access returns the input
@@ -13236,11 +13366,13 @@
       <Commands>
         <Command>npx vitest run tests/renderer/components/chrome-icons.test.js tests/renderer/components/chrome-icon-swap.test.js tests/renderer/chrome/chrome-icons-static.test.js</Command>
         <Command>npx playwright test tests/e2e/chrome-native-theme.spec.ts --project=chromium --project=webkit</Command>
+        <Command>npx playwright test tests/e2e/sidebar-tree-redesign.spec.ts --project=chromium --project=webkit-tree -g "sidebar tabs activate"</Command>
       </Commands>
       <Scenarios>
         <Scenario>scenario-1 (C-40 T-002): the drawn chrome icon set (16 px grid, 1.4 stroke, round caps) — every descriptor renders an svg with currentColor and unknown names render nothing; the title bar draws its icons from this module.</Scenario>
         <Scenario>scenario-2 (C-38 T-006 N4 d): the set covers the whole chrome on the single 0 0 16 16 grid — the full glyph inventory, the 1.4 stroke with round caps on every stroked path, no colour literals (currentColor only), the svg.chrome-icon class, the fill/cap rendering overrides and the chromeIconMarkup string twin for the notification service; the swapped components (tree, treeFolder, treeOpenedTab, tabs, find bar, notifications) render the right glyph with aria/click targets preserved; the static scan keeps every sprite / assets-icons / #icon- reference out of components, prefComponents and pages; e2e asserts every svg in the chrome containers is a chrome-icon at stroke 1.4.</Scenario>
               <Scenario>scenario-mode-glyphs (C-TITLEBAR-MODE-CHIPS): the six mode-* descriptors (standard, split, source, diff, typewriter, focus) exist on the 0 0 16 16 grid with the shared 1.4 stroke and round caps, keep distinct path data, and render only the focus centre dot as fill.</Scenario>
+        <Scenario>C-SIDEBAR-FILES-RECENTS T-010: the Recent and Pinned tabs render the approved history path and filled pin body with its original rotation.</Scenario>
 </Scenarios>
       <Markers/>
     </V-M-057>
@@ -13254,6 +13386,7 @@
       </Commands>
       <Scenarios>
         <Scenario>scenario-1 (C-38 T-007 gate + mapping): mica_supported is false at build 21999, true at 22000 and 26100; mica_effect_for_theme maps dark→MicaDark and light→MicaLight; the default managed state reports mica:false (what mt_window_effects_state answers on every non-Windows OS and any Windows failure path); off Windows mt_window_set_mica_theme is a no-op returning mica:false (cfg-gated macOS/Linux lanes); the Windows lane resolves the running build through the same gate.</Scenario>
+        <Scenario>C-EDITOR-MULTIWINDOW T-001: Mica outcome records belong to the native caller window. Removing one editor cannot clear another editor's confirmed material, and Settings never inherits either editor's state.</Scenario>
         <Scenario>scenario-2 (renderer bridge): installMicaWindowEffect adds the mica-active root class only on a confirmed { mica:true } — false, rejecting and malformed answers leave it off and a re-run strips a stale class; syncMicaTheme invokes mt_window_set_mica_theme only while active, retires the class on a mica:false answer and keeps it through a transient rejection; pages/app.vue boots through the module and re-tints inside the theme watcher.</Scenario>
         <Scenario>scenario-3 (CSS): every transparency rule in assets/styles/index.css is scoped under :root.mica-active (root, body, .editor-container, .editor-placeholder, .side-bar, .title-bar-editor-bg); the below-strip paint keeps --editorBgColor / --sideBarBgColor via the two bottom-anchored gradients sized calc(100% - var(--titleBarHeight)).</Scenario>
         <Scenario>scenario-4 (e2e, chromium + webkit-mica): with the effect reported active the root has mica-active, the title-bar strip computes a fully transparent background while the editor area keeps the opaque editor colour (gradient paint), and a theme flip re-tints with dark:true; with the shim default { mica:false } and with the command throwing there is no class and the strip / container compute exactly today's opaque colours.</Scenario>
@@ -13294,6 +13427,8 @@
         <Command>Windows polygon: cua hotkey delivery_mode=foreground — Ctrl+Alt+S engages source mode with the mode chip rendered; Ctrl+S writes a dirty scratch doc (mtime moves); Ctrl+N opens a tab</Command>
       </Commands>
       <Scenarios>
+        <Scenario>C-EDITOR-MULTIWINDOW T-006: the native menu and hidden-menu shortcut table agree on Ctrl+Shift+N. The renderer keyboard regressions exercise that chord and the Cmd+Shift+N WebView fallback on macOS. Each sends one New Window request while preserving the focused document's Markdown, revision, saved state and local tab count.</Scenario>
+        <Scenario>C-EDITOR-MULTIWINDOW AC-MW-01 and AC-MW-08: focused Settings dispatches the platform New Window shortcut without dispatching editor keys, including New Tab, Save, and Close Tab. Repeat, composition, and removed Settings listeners cannot start an editor. Installed Windows checks the real HWND, and the renderer test checks registry dispatch.</Scenario>
         <Scenario>scenario-1 (parity): the table equals the win-relevant m009_menu.rs accelerators minus the documented exclusions (zoom trio alive in app.vue; fullscreen collapses into Ctrl+F), every commandId resolves through the registry, and drift in either direction fails the m009 cross-check.</Scenario>
         <Scenario>scenario-2 (guards): physical-code matching works on non-Latin layouts, mac meta chords/IME composition/auto-repeat never match, Ctrl+A carves out non-editor input surfaces while serving the editor, and unmatched chords pass through.</Scenario>
         <Scenario>scenario-3 (e2e): real key presses on the forced dispatcher — Ctrl+Alt+S turns sourceCode on and renders the mode chip, Ctrl+S dispatches file.save, Ctrl+W closes the focused tab; without the seam a darwin-built app stays silent.</Scenario>

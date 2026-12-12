@@ -1,0 +1,52 @@
+<GraceChangePlan graceVersion="4.0" status="applied">
+  <C-EDITOR-CLOSE-OPEN-HANDOFF>
+    <IntentSummary>Resolve individual Close and external ownership handoff under the native editor registry lock.</IntentSummary>
+    <ApprovalBasis>Preservation of approved multiwindow R-ADMISSION and R-CLOSE with a reproduced installed failure.</ApprovalBasis>
+    <BaselineAssertions>
+      <MustExist><Value>M-001</Value><Value>src-tauri/src/m001_editor_windows.rs</Value><Value>src-tauri/src/m001_save_close.rs</Value></MustExist>
+      <MustContain><File>src-tauri/src/m001_save_close.rs</File><Text>if !editors.freeze_quit_editor(&amp;target)</Text></MustContain>
+      <MustContain><File>src-tauri/src/m001_editor_windows.rs</File><Text>external.extend(claim.external_open.take())</Text></MustContain>
+    </BaselineAssertions>
+    <TargetAssertions>
+      <MustVerify><Module>M-001</Module></MustVerify>
+      <MustContain><File>src-tauri/src/m001_save_close.rs</File><Text>freeze_window_close</Text></MustContain>
+      <MustContain><File>src-tauri/src/m001_editor_windows.rs</File><Text>mod close_open_handoff</Text></MustContain>
+      <MustPassCommand><Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m001_editor_windows::close_open_handoff</Command></MustPassCommand>
+      <MustPassCommand><Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m001_editor_windows::open_ownership</Command></MustPassCommand>
+      <MustPassCommand><Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m001_editor_windows::close_quit</Command></MustPassCommand>
+    </TargetAssertions>
+    <DurableScope><GraphAnchors><M-001/></GraphAnchors><VerificationAnchors><V-M-001/></VerificationAnchors></DurableScope>
+    <ObservedWriteScope>
+      <File>src-tauri/src/m001_editor_windows.rs</File>
+      <File>src-tauri/src/m001_save_close.rs</File>
+      <File>.grace/graph/runtime.xml</File>
+      <File>.grace/verification/runtime.xml</File>
+      <Glob>.grace/changes/active/C-EDITOR-CLOSE-OPEN-HANDOFF/**</Glob>
+    </ObservedWriteScope>
+    <ImplementationPlan>
+      <T-001>
+        <Title>Correlate and freeze individual Close alongside native open transitions</Title>
+        <DependsOn/>
+        <AcceptanceCriteria>
+          <Criterion>First reproduce the installed counters and add deterministic native cases for Begin, Commit, refusal, retry and expiry. Use a per-lifetime close completion signal and keep every check and registry mutation in one lock transaction.</Criterion>
+          <Criterion>Consume the matched Close token and freeze in one lock acquisition. Preserve refusal for active mutations and unadopted nonexternal claims. Block new admissions through the existing freeze and leave app Quit admission unchanged.</Criterion>
+          <Criterion>Pause competing transition or expiry for the same unadopted external claim while Close is frozen. Await completion outside the registry lock. A failed Close resumes the original claim and its ordinary adoption deadline. Retirement transfers the still-pending input through the existing retry with the original target excluded. Late transitions verify the exact original ticket and cannot attach to its replacement.</Criterion>
+          <Criterion>Run the native tests for rollback, successful retirement, timeout, stale tokens and Quit isolation. Update the module map, runtime contract and verification route along with the implementation.</Criterion>
+        </AcceptanceCriteria>
+        <Verification>
+          <Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m001_editor_windows::close_open_handoff</Command>
+        </Verification>
+      </T-001>
+      <T-002>
+        <Title>Reproduce the physical Close on the exact installed successor</Title>
+        <DependsOn>T-001</DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>Use the same verified native window ownership and physical close input from the failed benchmark. Assert pending Begin before close, retired original native lifetime, one successful retry to the peer, exact bytes, and verified cleanup. Bind the independent receipts and rerun release acceptance on the same commit.</Criterion>
+        </AcceptanceCriteria>
+        <Verification>
+          <Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m001_editor_windows::open_ownership</Command>
+        </Verification>
+      </T-002>
+    </ImplementationPlan>
+  </C-EDITOR-CLOSE-OPEN-HANDOFF>
+</GraceChangePlan>

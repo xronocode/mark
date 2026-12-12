@@ -1,0 +1,47 @@
+<GraceChangePlan graceVersion="4.0" status="approved">
+  <C-READING-POSITION-CAS>
+    <IntentSummary>Use the existing rollback-capable preference transaction as a compare-and-set for the reading position key. Rebase each renderer mutation on the committed value after a conflict.</IntentSummary>
+    <BaselineAssertions>
+      <MustExist><Value>M-005</Value></MustExist>
+      <MustExist><Value>M-011</Value></MustExist>
+    </BaselineAssertions>
+    <TargetAssertions>
+      <MustVerify><Module>M-005</Module></MustVerify>
+      <MustVerify><Module>M-011</Module></MustVerify>
+      <MustPassCommand><Command budgetSeconds="90">node node_modules/vitest/vitest.mjs run tests/renderer/util/file-position-store.test.js tests/renderer/store/editor-position-memory.test.js src/renderer/__tests__/bootstrap-ipc.test.js</Command></MustPassCommand>
+      <MustPassCommand><Command budgetSeconds="90">npm run typecheck:ipc</Command></MustPassCommand>
+    </TargetAssertions>
+    <DurableScope>
+      <GraphAnchors><M-005/><M-011/></GraphAnchors>
+      <VerificationAnchors><V-M-005/><V-M-011/></VerificationAnchors>
+    </DurableScope>
+    <ObservedWriteScope>
+      <File>.grace/graph/runtime.xml</File>
+      <File>.grace/verification/runtime.xml</File>
+      <File>src-tauri/src/m005_prefs.rs</File>
+      <File>src/renderer/src/ipc/contract/types.ts</File>
+      <File>src/renderer/src/ipc/runtime/prefs.ts</File>
+      <File>src/renderer/src/util/filePositionStore.js</File>
+      <File>tests/e2e/fixtures/tauri-shim.ts</File>
+      <File>tests/e2e/position-memory.spec.ts</File>
+      <File>tests/renderer/util/file-position-store.test.js</File>
+    </ObservedWriteScope>
+    <ImplementationPlan>
+      <T-001>
+        <Title>Compare the position key within the existing native transaction</Title><DependsOn></DependsOn>
+        <AcceptanceCriteria><Criterion>Reject stale values without a write or broadcast, preserve absent-value semantics, and keep the committed value after a failed save.</Criterion></AcceptanceCriteria>
+        <Verification><Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark reading_position_compare</Command></Verification>
+      </T-001>
+      <T-002>
+        <Title>Retry only the conflicting reading-position edit</Title><DependsOn>T-001</DependsOn>
+        <AcceptanceCriteria><Criterion>Reproduce the two-editor race with a paused cleanup, then prove it cannot overwrite the other editor's position. Preserve the default entry and normal save/rename behavior when no conflict occurs.</Criterion></AcceptanceCriteria>
+        <Verification><Command budgetSeconds="90">node node_modules/vitest/vitest.mjs run tests/renderer/util/file-position-store.test.js tests/renderer/store/editor-position-memory.test.js src/renderer/__tests__/bootstrap-ipc.test.js</Command></Verification>
+      </T-002>
+      <T-003>
+        <Title>Verify navigation through the conditional browser fixture</Title><DependsOn>T-002</DependsOn>
+        <AcceptanceCriteria><Criterion>The persistent browser fixture returns a successful comparison only after writing the expected position snapshot. C-9 verifies both the absence of per-event writes and one committed position after the burst.</Criterion></AcceptanceCriteria>
+        <Verification><Command budgetSeconds="180">npm run build &amp;&amp; npx --no-install playwright test --project=chromium tests/e2e/position-memory.spec.ts</Command></Verification>
+      </T-003>
+    </ImplementationPlan>
+  </C-READING-POSITION-CAS>
+</GraceChangePlan>

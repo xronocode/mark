@@ -11,8 +11,7 @@
  *   - REQUEST_INITIAL_WINDOW_RESIZE: invokes requestWindowResize via Tauri
  *     Window API
  *   - LISTEN_FOR_LAYOUT: bus subscription + ipcRenderer.send on toggle
- *   - DISPATCH_LAYOUT_MENU_ITEMS: ipcRenderer.send with current showTabBar
- *     + showSideBar
+ *   - DISPATCH_LAYOUT_MENU_ITEMS: ipcRenderer.send with current showSideBar
  *   - CHANGE_SIDE_BAR_WIDTH: delegates to SET_SIDE_BAR_WIDTH
  *   - requestWindowResize: tolerates Tauri Window API failures (warns,
  *     does not throw).
@@ -60,7 +59,10 @@ vi.mock('../bus', () => ({
 describe('store/layout', () => {
   beforeEach(() => {
     setupTestPinia()
-    __preferencesStub.SET_SINGLE_PREFERENCE = vi.fn()
+    __preferencesStub.tabBarVisibility = false
+    __preferencesStub.SET_SINGLE_PREFERENCE = vi.fn(({ type, value }) => {
+      if (type === 'tabBarVisibility') __preferencesStub.tabBarVisibility = value
+    })
     busOnMock.mockReset()
     busEmitMock.mockReset()
     busOffMock.mockReset()
@@ -132,13 +134,35 @@ describe('store/layout', () => {
   })
 
   describe('TOGGLE_LAYOUT_ENTRY', () => {
-    it('flips a non-sidebar entry without prefs side-effect', async () => {
+    it('shows the new tab strip choice only after the canonical write succeeds', async () => {
       const { useLayoutStore } = await import('@/store/layout')
       const layout = useLayoutStore()
+      let finish!: () => void
+      __preferencesStub.SET_SINGLE_PREFERENCE.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve }))
+      const change = layout.TOGGLE_LAYOUT_ENTRY('showTabBar')
+      await vi.waitFor(() => expect(__preferencesStub.SET_SINGLE_PREFERENCE).toHaveBeenCalledWith({
+        type: 'tabBarVisibility',
+        value: true
+      }))
       expect(layout.showTabBar).toBe(false)
-      layout.TOGGLE_LAYOUT_ENTRY('showTabBar')
+      __preferencesStub.tabBarVisibility = true
+      finish()
+      await change
       expect(layout.showTabBar).toBe(true)
-      expect(__preferencesStub.SET_SINGLE_PREFERENCE).not.toHaveBeenCalled()
+    })
+
+    it('keeps a refused change and computes queued toggles from the committed state', async () => {
+      const { useLayoutStore } = await import('@/store/layout')
+      const layout = useLayoutStore()
+      __preferencesStub.SET_SINGLE_PREFERENCE.mockResolvedValueOnce(false)
+      const first = layout.TOGGLE_LAYOUT_ENTRY('showTabBar')
+      const second = layout.TOGGLE_LAYOUT_ENTRY('showTabBar')
+      const third = layout.TOGGLE_LAYOUT_ENTRY('showTabBar')
+      expect(await first).toBe(false)
+      await Promise.all([second, third])
+      expect(__preferencesStub.SET_SINGLE_PREFERENCE.mock.calls.map(([pref]) => pref.value))
+        .toEqual([true, true, false])
+      expect(layout.showTabBar).toBe(false)
     })
 
     it('persists prefs + calls requestWindowResize when toggling showSideBar', async () => {
@@ -212,23 +236,64 @@ describe('store/layout', () => {
       )
     })
 
-    it('toggles entry + sends mt::view-layout-changed when bus fires', async () => {
+    it('routes the tab visibility bus command to the preference without legacy layout writes', async () => {
       const { useLayoutStore } = await import('@/store/layout')
       const layout = useLayoutStore()
       layout.LISTEN_FOR_LAYOUT()
-      const handler = busOnMock.mock.calls[0][1] as (n: string) => void
-      handler('showTabBar')
+      const handler = busOnMock.mock.calls[0][1] as (n: string) => Promise<void>
+      await handler('showTabBar')
       expect(layout.showTabBar).toBe(true)
-      expect(window.electron.ipcRenderer.send).toHaveBeenCalledWith(
-        'mt::view-layout-changed',
-        1,
-        { showTabBar: true }
+      expect(__preferencesStub.SET_SINGLE_PREFERENCE).toHaveBeenCalledWith({ type: 'tabBarVisibility', value: true })
+      expect(window.electron.ipcRenderer.send).not.toHaveBeenCalled()
+    })
+
+    it('continues to send other layout changes through the legacy layout channel', async () => {
+      const { useLayoutStore } = await import('@/store/layout')
+      const layout = useLayoutStore()
+      layout.LISTEN_FOR_LAYOUT()
+      const handler = busOnMock.mock.calls[0][1] as (name: string) => void
+      handler('showSideBar')
+      expect(window.electron.ipcRenderer.send).toHaveBeenCalledExactlyOnceWith(
+        'mt::view-layout-changed', 1, { showSideBar: true }
       )
+      expect(__preferencesStub.SET_SINGLE_PREFERENCE).toHaveBeenCalledExactlyOnceWith({
+        type: 'sideBarVisibility', value: true
+      })
+    })
+
+    it('receives the private native View toggle and retains the bus route if listening fails', async () => {
+      vi.stubGlobal('__TAURI_INTERNALS__', {})
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const addListener = vi.spyOn(window, 'addEventListener')
+      const eventName = 'mark:native:mt::toggle-tabbar-menu-invoked'
+      try {
+        const { useLayoutStore } = await import('@/store/layout')
+        const layout = useLayoutStore()
+        layout.LISTEN_FOR_LAYOUT()
+        window.dispatchEvent(new CustomEvent(eventName, { detail: 'view.toggle-tabbar' }))
+        await vi.waitFor(() => expect(layout.showTabBar).toBe(true))
+
+        const refusal = new Error('native subscription refused')
+        addListener.mockImplementationOnce(() => { throw refusal })
+        layout.LISTEN_FOR_LAYOUT()
+        await vi.waitFor(() => expect(warn).toHaveBeenCalledWith('[layout] tab visibility menu listener failed', refusal))
+        const handler = busOnMock.mock.calls.at(-1)?.[1] as (name: string) => Promise<void>
+        await handler('showTabBar')
+        expect(layout.showTabBar).toBe(false)
+        expect(window.electron.ipcRenderer.send).not.toHaveBeenCalled()
+      } finally {
+        for (const [name, callback] of addListener.mock.calls) {
+          if (name === eventName) window.removeEventListener(name, callback)
+        }
+        addListener.mockRestore()
+        warn.mockRestore()
+        vi.unstubAllGlobals()
+      }
     })
   })
 
   describe('DISPATCH_LAYOUT_MENU_ITEMS', () => {
-    it('sends current showTabBar+showSideBar via ipcRenderer', async () => {
+    it('sends current showSideBar via ipcRenderer', async () => {
       const { useLayoutStore } = await import('@/store/layout')
       const layout = useLayoutStore()
       layout.showSideBar = true
@@ -237,7 +302,7 @@ describe('store/layout', () => {
       expect(window.electron.ipcRenderer.send).toHaveBeenCalledWith(
         'mt::view-layout-changed',
         1,
-        { showTabBar: false, showSideBar: true }
+        { showSideBar: true }
       )
     })
   })

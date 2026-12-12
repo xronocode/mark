@@ -1,7 +1,7 @@
 /**
  * Function coverage tests for sideBar/tree.vue
- * Covers: toggleOpenedFiles, toggleRootDirectories, isRootExpanded,
- * handleCloseRoot, openFolder, saveAll, createFileInRoot, handleInputEnter,
+ * Covers: toggleRootDirectories, isRootExpanded,
+ * handleCloseRoot, openFolder, createFileInRoot, handleInputEnter,
  * handleInputFocus, event listeners (click, contextmenu, keydown)
  */
 import { shallowMount } from '@vue/test-utils'
@@ -15,7 +15,6 @@ vi.mock('@/bus', () => ({
 const i18n = createI18n({ legacy: false, locale: 'en', messages: { en: {
   sideBar: {
     tree: {
-      openedFiles: 'Open Files', saveAll: 'Save All', closeAll: 'Close All',
       openFolder: 'Open Folder', closeFolder: 'Close Folder', createFile: 'Create',
       newFile: 'New File'
     }
@@ -23,15 +22,13 @@ const i18n = createI18n({ legacy: false, locale: 'en', messages: { en: {
 } } })
 
 describe('sideBar/tree.vue — fn coverage', () => {
-  let pinia, Tree, bus, projectStore, editorStore
+  let pinia, Tree, bus, projectStore
 
   beforeEach(async () => {
     pinia = setupTestPinia()
     bus = (await import('@/bus')).default
     const { useProjectStore } = await import('@/store/project')
-    const { useEditorStore } = await import('@/store/editor')
     projectStore = useProjectStore()
-    editorStore = useEditorStore()
     projectStore.projectTrees = []
     projectStore.createCache = {}
     projectStore.renameCache = null
@@ -39,21 +36,11 @@ describe('sideBar/tree.vue — fn coverage', () => {
     Tree = (await import('@/components/sideBar/tree.vue')).default
   })
 
-  const mount = (props = {}) => shallowMount(Tree, {
-    props: { openedFiles: [], tabs: [], ...props },
+  const mount = () => shallowMount(Tree, {
     global: {
       plugins: [pinia, i18n],
-      stubs: { Folder: true, File: true, OpenedFile: true, TransitionGroup: true }
+      stubs: { Folder: true, File: true }
     }
-  })
-
-  it('toggleOpenedFiles toggles showOpenedFiles ref', () => {
-    const w = mount({ tabs: [{ id: '1', filename: 'a.md' }] })
-    expect(w.vm.showOpenedFiles).toBe(true)
-    w.vm.toggleOpenedFiles()
-    expect(w.vm.showOpenedFiles).toBe(false)
-    w.vm.toggleOpenedFiles()
-    expect(w.vm.showOpenedFiles).toBe(true)
   })
 
   it('toggleRootDirectories calls without error', () => {
@@ -83,15 +70,6 @@ describe('sideBar/tree.vue — fn coverage', () => {
     const w = mount()
     w.vm.openFolder()
     expect(spy).toHaveBeenCalled()
-  })
-
-  it('saveAll calls ASK_FOR_SAVE_ALL', () => {
-    const spy = vi.spyOn(editorStore, 'ASK_FOR_SAVE_ALL').mockImplementation(() => {})
-    const w = mount({ tabs: [{ id: '1', filename: 'a.md' }] })
-    w.vm.saveAll(false)
-    expect(spy).toHaveBeenCalledWith(false)
-    w.vm.saveAll(true)
-    expect(spy).toHaveBeenCalledWith(true)
   })
 
   it('createFileInRoot dispatches CHANGE_ACTIVE_ITEM and emits bus event', () => {

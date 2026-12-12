@@ -1,0 +1,14 @@
+<GraceChangeSpec graceVersion="4.0" status="approved">
+  <C-QUICK-OPEN-DEBOUNCE-FIXTURE>
+    <Name>Settle the Quick Open debounce cancellation fixture</Name>
+    <Created>2026-12-08</Created>
+    <Summary>Make the unload test await the cancellation behavior of its debounce double.</Summary>
+    <Problem>The double's cancel spy leaves a real timer running. The abandoned search starts after the test, and the full coverage run records an unhandled rejection.</Problem>
+    <Goals><R-CANCEL>Assert that unloading rejects the pending search and never starts the file walk.</R-CANCEL></Goals>
+    <Constraints><Constraint>Use a deterministic cancellation double and retain the previous unload assertions.</Constraint></Constraints>
+    <NonGoals><NonGoal>Change the runtime search.</NonGoal></NonGoals>
+    <AcceptanceCriteria><AC-01>The test observes the cancelled promise, including clearing the cancel callback and subcommands and avoiding file search.</AC-01></AcceptanceCriteria>
+    <AffectedAreas><Area>Quick Open test fixture and its verification record.</Area></AffectedAreas>
+    <VerificationIntent><Check>Run the Quick Open tests and compare full renderer coverage after updating the double.</Check></VerificationIntent>
+  </C-QUICK-OPEN-DEBOUNCE-FIXTURE>
+</GraceChangeSpec>

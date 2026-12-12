@@ -62,8 +62,12 @@ axum = "0.8"
 signal-hook = "0.4"
 raw-window-handle = "0.6"
 
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs", "process"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 cocoa = "0.27"
+libc = "0.2"
 objc = "0.2"
 core-foundation = "0.10"
 core-foundation-sys = "0.8"
@@ -80,6 +84,7 @@ core-foundation-sys = "0.8"
 windows-version = "0.100"
 webview2-com = "0.39"
 windows-core = "0.62"
+windows-sys = { version = "0.61", features = ["Win32_Security_Authorization", "Win32_Storage_FileSystem"] }
 
 [dev-dependencies]
 # C-SEC-AUDIT-FIXES: runtime-generic handler/event fixtures without a webview.

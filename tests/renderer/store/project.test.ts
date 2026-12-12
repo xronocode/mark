@@ -247,8 +247,7 @@ describe('store/project', () => {
       store.ADD_PROJECT('/foo')
       expect(layoutStubRef.SET_LAYOUT).toHaveBeenCalledWith({
         rightColumn: 'files',
-        showSideBar: true,
-        showTabBar: true
+        showSideBar: true
       })
       expect(layoutStubRef.DISPATCH_LAYOUT_MENU_ITEMS).toHaveBeenCalled()
     })
@@ -342,6 +341,80 @@ describe('store/project', () => {
   })
 
   // ─── _handleWatchEvent (C-1 critical) ────────────────────────────
+
+  describe('folder watcher recovery', () => {
+    it('reports the fault, replaces the watcher and applies the next real change', async () => {
+      const store = await loadStore()
+      const dispose = vi.fn()
+      ipcWatchSubscribeMock.mockResolvedValueOnce(dispose)
+      store.ADD_PROJECT('/fault-root')
+      await Promise.resolve()
+      const onFault = ipcWatchSubscribeMock.mock.calls[0][1]
+      await onFault({ kind: 'fault', paths: [] })
+      await vi.waitFor(() => expect(ipcWatchSubscribeMock).toHaveBeenCalledTimes(2))
+      expect(dispose).toHaveBeenCalledOnce()
+      expect(store.projectTrees.map(root => root.pathname)).toEqual(['/fault-root'])
+      const notice = (await import('@/services/notification')).default
+      expect(notice.notify).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warning' }))
+      ipcFsStatMock.mockResolvedValue({ isFile: true, mtimeMs: 10 })
+      await onFault({ kind: 'create', paths: ['/fault-root/stale.md'] })
+      expect(ipcFsStatMock).not.toHaveBeenCalled()
+      await ipcWatchSubscribeMock.mock.calls[1][1]({ kind: 'create', paths: ['/fault-root/new.md'] })
+      expect(ipcFsStatMock).toHaveBeenCalledExactlyOnceWith('/fault-root/new.md')
+      expect(addFileSpy).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ pathname: '/fault-root/new.md' }))
+    })
+
+    it('waits for an explicit retry when the replacement watcher faults immediately', async () => {
+      const store = await loadStore()
+      const notice = (await import('@/services/notification')).default
+      const disposeReplacement = vi.fn()
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(12_000)
+      ipcWatchSubscribeMock.mockResolvedValueOnce(vi.fn()).mockResolvedValueOnce(disposeReplacement)
+      try {
+        store.ADD_PROJECT('/retry-root')
+        await Promise.resolve()
+        await ipcWatchSubscribeMock.mock.calls[0][1]({ kind: 'fault', paths: [] })
+        await vi.waitFor(() => expect(ipcWatchSubscribeMock).toHaveBeenCalledTimes(2))
+        await ipcWatchSubscribeMock.mock.calls[1][1]({ kind: 'fault', paths: [] })
+
+        expect(disposeReplacement).toHaveBeenCalledOnce()
+        expect(ipcWatchSubscribeMock).toHaveBeenCalledTimes(2)
+        const warning = vi.mocked(notice.notify).mock.calls.map(([opts]) => opts)
+          .find(opts => opts.dedupKey === 'project-watch-/retry-root')
+        expect(warning).toEqual(expect.objectContaining({ sticky: true }))
+        const { useNotificationsStore } = await import('@/store/notifications')
+        const notifications = useNotificationsStore()
+        notifications.NOTIFY(warning)
+        expect(notifications.stack.map(entry => entry.dedupKey)).toContain('project-watch-/retry-root')
+        await warning!.actions![0].handler!()
+
+        expect(ipcWatchSubscribeMock).toHaveBeenCalledTimes(3)
+        expect(ipcWatchSubscribeMock.mock.calls[2][0]).toBe('/retry-root')
+        expect(notifications.stack.map(entry => entry.dedupKey)).not.toContain('project-watch-/retry-root')
+      } finally {
+        clock.mockRestore()
+      }
+    })
+
+    it('offers a bounded retry and ignores a notice from a closed folder', async () => {
+      const store = await loadStore()
+      ipcWatchSubscribeMock.mockResolvedValueOnce(vi.fn()).mockRejectedValueOnce(new Error('backend stalled'))
+      const notice = (await import('@/services/notification')).default
+      store.ADD_PROJECT('/closed-fault-root')
+      await Promise.resolve()
+      await ipcWatchSubscribeMock.mock.calls[0][1]({ kind: 'fault', paths: [] })
+      await vi.waitFor(() => expect(notice.notify).toHaveBeenCalledWith(expect.objectContaining({
+        sticky: true,
+        actions: [expect.objectContaining({ handler: expect.any(Function) })]
+      })))
+      const failure = vi.mocked(notice.notify).mock.calls.map(([opts]) => opts)
+        .find(opts => opts.sticky)!
+      await store.CLOSE_PROJECT('/closed-fault-root')
+      const calls = ipcWatchSubscribeMock.mock.calls.length
+      await failure.actions![0].handler!()
+      expect(ipcWatchSubscribeMock).toHaveBeenCalledTimes(calls)
+    })
+  })
 
   describe('_handleWatchEvent — C-1 watcher dispatch', () => {
     it('skips when paths is missing or empty', async () => {
@@ -516,6 +589,7 @@ describe('store/project', () => {
       const store = await loadStore()
       store.ADD_PROJECT('/root')
       editorStubRef.tabs = [{ pathname: '/root/gone.md' }]
+      ipcFsStatMock.mockRejectedValueOnce({ code: 'MT_FS_NOT_FOUND' })
       await store._handleWatchEvent('/root', {
         kind: 'remove',
         paths: ['/root/gone.md']
@@ -868,11 +942,15 @@ describe('store/project', () => {
       })
     })
 
-    it('C-4: a failed rename surfaces a notice instead of an unhandled rejection', async () => {
+    it.each([
+      [new Error('EEXIST'), 'EEXIST'],
+      [Object.assign(new Error('Rename refused'), { cause: {} }), 'Rename refused'],
+      ['Folder is unavailable', 'Folder is unavailable']
+    ])('uses the available reason when a rename fails (%s)', async (error, message) => {
       const fs = await import('@/util/fileSystem')
       const notice = (await import('@/services/notification')).default
       ;(fs.rename as unknown as ReturnType<typeof vi.fn>).mockClear()
-      ;(fs.rename as unknown as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('EEXIST'))
+      ;(fs.rename as unknown as ReturnType<typeof vi.fn>).mockRejectedValueOnce(error)
       editorStubRef.RENAME_IF_NEEDED.mockClear()
 
       const store = await loadStore()
@@ -881,7 +959,7 @@ describe('store/project', () => {
 
       expect(editorStubRef.RENAME_IF_NEEDED).not.toHaveBeenCalled()
       expect(notice.notify).toHaveBeenCalledWith(
-        expect.objectContaining({ type: 'error', message: 'EEXIST' })
+        expect.objectContaining({ type: 'error', message })
       )
     })
   })

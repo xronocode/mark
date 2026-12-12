@@ -11,6 +11,13 @@ import { ipcPrefs, ipcWorkspace } from '@/ipc/runtime/prefs'
 vi.mock('vue', () => ({ onUnmounted: vi.fn() }))
 
 describe('ipcPrefs', () => {
+  it('sends a path-keyed pin edit and returns the backend change verdict', async () => {
+    const intent = { kind: 'move', path: '/a.md', destination: '/b.md', position: 'after' } as const
+    ;(tauriInvoke as any).mockResolvedValueOnce(false)
+    await expect(ipcPrefs.mutatePin(intent)).resolves.toBe(false)
+    expect(tauriInvoke).toHaveBeenCalledWith('mt_prefs_mutate_pin', { intent })
+  })
+
   describe('get', () => {
     it('calls ipcInvoke with mt::prefs::get and returns value', async () => {
       ;(tauriInvoke as any).mockResolvedValueOnce('dark')

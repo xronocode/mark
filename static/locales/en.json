@@ -147,7 +147,16 @@
     "alignCenter": "Align Center",
     "alignRight": "Align Right"
   },
+  "openDocuments": {
+    "empty": "No open documents",
+    "untitled": "Untitled document",
+    "unsaved": "Unsaved changes",
+    "closeDocument": "Close {name}",
+    "saveAll": "Save All",
+    "closeAll": "Close All"
+  },
   "titleBar": {
+    "applicationMenu": "Application menu",
     "popover": {
       "rename": "Rename…",
       "words": "words",
@@ -553,6 +562,7 @@
         "title": "Window and panels",
         "titleBarStyle": "Window title bar",
         "titleBarStyleNative": "System",
+        "showEditorTabs": "Show editor tabs",
         "statusBarHelp": "Lines, words, characters and reading time at the bottom of the window (also View › Status Bar).",
         "titleBarStyleCustom": "Custom",
         "statusBar": "Show the status bar",
@@ -714,6 +724,7 @@
         "autoPairQuote": "Close quotes automatically",
         "textDirection": "Text direction",
         "imagePreferRelativeDirectory": "Save images next to the document",
+        "tabBarVisibility": "Show editor tabs",
         "statusBarVisibility": "Show the status bar (lines, words, characters, reading time)",
         "language": "App language",
         "codeFontSize": "Code text size",
@@ -785,6 +796,9 @@
     "addToDictionary": "Add to Dictionary",
     "cut": "Cut",
     "tabs": {
+      "pinUnavailableUntitled": "Add to Pinned (save the document first)",
+      "pinUnavailableFormat": "Add to Pinned (Markdown files only)",
+      "pinUnavailableMissing": "Add to Pinned (file not found)",
       "showInFolder": "Show in folder",
       "close": "Close",
       "rename": "Rename",
@@ -1046,6 +1060,7 @@
       "help": "Help"
     },
     "view": {
+      "openDocuments": "Open documents",
       "focus": "Focus Mode",
       "toggleSidebar": "Toggle Sidebar",
       "reloadWindow": "Reload Window",
@@ -1311,6 +1326,9 @@
     "copyright": "Copyright © Jocs 2017+, tkaixiang 2024+, xronocode 2026+"
   },
   "workspace": {
+    "fileOwnedByAnotherEditor": "A file affected by this action is open in another window. Close it there and try again.",
+    "sessionRecoveryTitle": "Saved session could not be read",
+    "sessionRecoveryMessage": "Some files or folders may be missing from your last session. Mark keeps a backup of the original session data when it saves a new session.",
     "bookmarkPersistenceFailedTitle": "File permission was not saved",
     "bookmarkPersistenceFailedMessage": "You can keep working now. After restarting Mark, you may need to select this file or folder again. Check available disk space and permissions, then select it again to save access.",
     "chooser": {
@@ -1329,6 +1347,9 @@
     },
     "restoreSkippedFoldersTitle": "Workspace folders not available",
     "restoreSkippedFolders": "These folders could not be restored: {paths}.",
+    "watchInterrupted": "Folder updates interrupted ({name})",
+    "watchReconnecting": "Mark is reconnecting. Changes made during the interruption may be missing.",
+    "watchUnavailable": "Live updates are paused. Retry to resume them.",
     "fileOpenFailedTitle": "Could not open the file",
     "cloudRootHintTitle": "Cloud folder",
     "cloudRootHint": "Some files may live in the cloud only — they appear in the tree once they are downloaded to this Mac."
@@ -1776,6 +1797,29 @@
     "heading4": "Heading 4"
   },
   "sideBar": {
+    "panes": {
+      "label": "Sidebar",
+      "noPinned": "Drag a saved Markdown tab here or choose “{action}” in its tab menu.",
+      "noPinnedHidden": "Open a saved Markdown file’s document info and choose “{action}”.",
+      "noPinnedTitle": "No pinned files",
+      "historyEmpty": "History is empty",
+      "historyEmptyHint": "Files appear here when opened or saved.",
+      "historyDates": "Dates show the most recent insertion or promotion in history.",
+      "today": "Today",
+      "yesterday": "Yesterday",
+      "unknownDate": "Unknown date",
+      "removeHistory": "Remove from history · {name}",
+      "rowActions": "Actions · {name}",
+      "moveUp": "Move up",
+      "moveDown": "Move down",
+      "fileMissing": "File not found",
+      "historyReadFailed": "Could not load recent files.",
+      "historyWriteFailed": "Could not update recent files.",
+      "retry": "Retry",
+      "fileUnavailable": "File availability could not be checked.",
+      "pinDropCue": "Drop to pin file",
+      "showRecentTab": "Show Recent tab"
+    },
     "tree": {
       "closeAll": "Close All",
       "openFolder": "Open Folder",
@@ -1814,8 +1858,11 @@
       "toc": "Table of Contents"
     },
     "pinned": {
+      "retryWrite": "Retry",
+      "dropAdded": "File pinned",
+      "dropAlreadyPinned": "File is already pinned",
       "writeFailedTitle": "Pin not saved",
-      "writeFailedBody": "The pinned list could not be saved — the change is kept in this window and retries on the next pin action."
+      "writeFailedBody": "The last change was not saved. Retry when you are ready."
     }
   },
   "rollback": {
@@ -1914,6 +1961,8 @@
     "stale": "This document changed or was reopened. Start a new operation: {names}",
     "unavailable": "The editor is still switching documents. Retry when it is ready: {names}",
     "failed": "Saving or closing failed. Documents were kept open: {names}",
+    "durability-uncertain": "Mark wrote the new contents but couldn’t confirm the write was durable. The document is still open.\n{names}",
+    "incompatible": "This file can’t be replaced safely in its current place (hard links, another owner or an unreadable folder). The file is unchanged and the document is still open. Use Save As to choose another location: {names}",
     "retryClose": "Save again and close",
     "retrySave": "Save again"
   },

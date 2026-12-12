@@ -48,7 +48,7 @@ vi.mock('@/services/notification', () => ({
   default: { notify: vi.fn(async () => undefined) }
 }))
 
-// element-plus ElMessageBox is used in CLOSE_UNSAVED_TAB / LISTEN_FOR_CLOSE.
+// element-plus ElMessageBox is used in CLOSE_UNSAVED_TAB / APPLY_WINDOW_CLOSE.
 // Stub the bits we touch; no DOM injection.
 vi.mock('element-plus', () => ({
   ElMessageBox: {
@@ -696,14 +696,6 @@ describe('store/editor', () => {
   // ─── Smoke / spot-checks for surface coverage ─────────────────────
 
   describe('action surface', () => {
-    it('LISTEN_FOR_CLOSE registers an ipcRenderer listener', async () => {
-      editor.LISTEN_FOR_CLOSE()
-      expect(window.electron.ipcRenderer.on).toHaveBeenCalledWith(
-        'mt::ask-for-close',
-        expect.any(Function)
-      )
-    })
-
     it('LISTEN_FOR_SAVE / LISTEN_FOR_SAVE_AS / LISTEN_FOR_NEW_TAB subscribe on bus', async () => {
       editor.LISTEN_FOR_SAVE()
       editor.LISTEN_FOR_SAVE_AS()
@@ -1291,7 +1283,7 @@ describe('store/editor', () => {
       expect(bus.on).toHaveBeenCalledWith('mt::window-zoom', expect.any(Function))
     })
 
-    it('LISTEN_FOR_MOVE_TO / LISTEN_FOR_RENAME / LISTEN_FOR_CLOSE_TAB / LISTEN_FOR_TAB_CYCLE / LINTEN_FOR_SET_LINE_ENDING / LINTEN_FOR_SET_ENCODING / LINTEN_FOR_SET_FINAL_NEWLINE register bus subs', async () => {
+    it('LISTEN_FOR_MOVE_TO / LISTEN_FOR_RENAME / APPLY_WINDOW_CLOSE_TAB / LISTEN_FOR_TAB_CYCLE / LINTEN_FOR_SET_LINE_ENDING / LINTEN_FOR_SET_ENCODING / LINTEN_FOR_SET_FINAL_NEWLINE register bus subs', async () => {
       editor.LISTEN_FOR_MOVE_TO()
       editor.LISTEN_FOR_RENAME()
       editor.LISTEN_FOR_CLOSE_TAB()

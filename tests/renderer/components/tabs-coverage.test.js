@@ -21,6 +21,7 @@ const showContextMenuMock = vi.hoisted(() => vi.fn())
 const dragulaInstance = vi.hoisted(() => ({
   on: vi.fn().mockReturnThis(),
   destroy: vi.fn(),
+  cancel: vi.fn(),
   dragging: false
 }))
 const dragulaMock = vi.hoisted(() => vi.fn(() => dragulaInstance))
@@ -288,88 +289,118 @@ describe('tabs.vue — coverage', () => {
   })
 
   /* ── dragula drop callback ─────────────────────────────────── */
-  it('dragula drop handler calls EXCHANGE_TABS_BY_ID with normal sibling', async () => {
-    await mountTabs()
-    const dropCall = dragulaInstance.on.mock.calls.find((c) => c[0] === 'drop')
-    expect(dropCall).toBeTruthy()
-    const dropCb = dropCall[1]
+  it.each(['before', 'after', 'mirror'])('commits a real captured reorder at the %s boundary', async (caseName) => {
+    const wrapper = await mountTabs()
+    const [first, second] = wrapper.findAll('li').map((tab) => tab.element)
+    const group = first.parentElement
+    const drag = dragulaInstance.on.mock.calls.find(([name]) => name === 'drag')[1]
+    const drop = dragulaInstance.on.mock.calls.find(([name]) => name === 'drop')[1]
+    const end = dragulaInstance.on.mock.calls.find(([name]) => name === 'dragend')[1]
+    const before = caseName === 'before'
+    const source = before ? second : first
+    const target = before ? first : second
+    const mirror = document.createElement('li')
+    mirror.className = 'gu-mirror'
 
-    const el = document.createElement('li')
-    el.setAttribute('data-id', 'tab-1')
-    const sibling = document.createElement('li')
-    sibling.setAttribute('data-id', 'tab-2')
-
-    dropCb(el, null, null, sibling)
-    expect(editorStore.EXCHANGE_TABS_BY_ID).toHaveBeenCalledWith({
-      fromId: 'tab-1',
-      toId: 'tab-2'
+    drag(source)
+    if (before) {
+      group.insertBefore(source, target)
+      const { accepts } = dragulaMock.mock.calls.at(-1)[1]
+      expect(accepts(source, group, group, source)).toBe(true)
+    } else {
+      group.appendChild(source)
+      if (caseName === 'mirror') group.appendChild(mirror)
+    }
+    drop(source, group, group, before ? target : caseName === 'mirror' ? mirror : null)
+    end()
+    expect(editorStore.EXCHANGE_TABS_BY_ID).toHaveBeenCalledExactlyOnceWith({
+      fromId: source.dataset.id,
+      toId: target.dataset.id,
+      position: before ? 'before' : 'after'
     })
+    expect([...group.children].slice(0, 2)).toEqual([first, second])
+    wrapper.unmount()
   })
 
-  it('dragula drop handler treats null sibling as last tab', async () => {
-    await mountTabs()
-    const dropCall = dragulaInstance.on.mock.calls.find((c) => c[0] === 'drop')
-    const dropCb = dropCall[1]
+  it('cancels when the captured reorder destination is renamed without changing pin group', async () => {
+    const wrapper = await mountTabs()
+    const [first, second] = wrapper.findAll('li').map((tab) => tab.element)
+    const group = first.parentElement
+    const drag = dragulaInstance.on.mock.calls.find(([name]) => name === 'drag')[1]
+    const { accepts } = dragulaMock.mock.calls.at(-1)[1]
+    drag(second)
+    expect(accepts(second, group, group, first)).toBe(true)
+    editorStore.tabs[0].pathname = '/tmp/renamed.md'
 
-    const el = document.createElement('li')
-    el.setAttribute('data-id', 'tab-1')
-
-    dropCb(el, null, null, null)
-    expect(editorStore.EXCHANGE_TABS_BY_ID).toHaveBeenCalledWith({
-      fromId: 'tab-1',
-      toId: null
-    })
+    expect(dragulaInstance.cancel).toHaveBeenCalledExactlyOnceWith(true)
+    expect(editorStore.EXCHANGE_TABS_BY_ID).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 
-  it('dragula drop handler logs error for gu-mirror sibling (no data-id)', async () => {
-    // A gu-mirror sibling has no data-id, so the guard fires
-    await mountTabs()
-    const dropCall = dragulaInstance.on.mock.calls.find((c) => c[0] === 'drop')
-    const dropCb = dropCall[1]
+  it('ignores a dropped DOM element without a captured editor drag', async () => {
+    const wrapper = await mountTabs()
+    const drop = dragulaInstance.on.mock.calls.find(([name]) => name === 'drop')[1]
+    const element = wrapper.find('li').element
+    const group = element.parentElement
+    drop(element, group, group, null)
+    expect(editorStore.EXCHANGE_TABS_BY_ID).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
 
-    const el = document.createElement('li')
-    el.setAttribute('data-id', 'tab-1')
+  it('does not log a reorder error for a gu-mirror sibling (valid last-position boundary)', async () => {
+    const wrapper = await mountTabs()
+    const drop = dragulaInstance.on.mock.calls.find(([name]) => name === 'drop')[1]
+    const [element] = wrapper.findAll('li').map((tab) => tab.element)
+    const group = element.parentElement
     const mirror = document.createElement('li')
     mirror.classList.add('gu-mirror')
-    // no data-id => nextTabId is null => (sibling && !nextTabId) is true => error
-
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-    dropCb(el, null, null, mirror)
-    expect(consoleSpy).toHaveBeenCalled()
+    drop(element, group, group, mirror)
+    expect(consoleSpy).not.toHaveBeenCalled()
     expect(editorStore.EXCHANGE_TABS_BY_ID).not.toHaveBeenCalled()
     consoleSpy.mockRestore()
+    wrapper.unmount()
   })
 
-  it('dragula drop handler logs error when dropped element has no data-id', async () => {
-    await mountTabs()
-    const dropCall = dragulaInstance.on.mock.calls.find((c) => c[0] === 'drop')
-    const dropCb = dropCall[1]
-
-    const el = document.createElement('li')
-    const sibling = document.createElement('li')
-    sibling.setAttribute('data-id', 'tab-2')
-
+  it('logs a reorder error when dropped element has no data-id', async () => {
+    const wrapper = await mountTabs()
+    const drop = dragulaInstance.on.mock.calls.find(([name]) => name === 'drop')[1]
+    const group = wrapper.find('li').element.parentElement
+    const element = document.createElement('li')
+    const sibling = wrapper.findAll('li')[1].element
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-    dropCb(el, null, null, sibling)
+    drop(element, group, group, sibling)
     expect(editorStore.EXCHANGE_TABS_BY_ID).not.toHaveBeenCalled()
-    expect(consoleSpy).toHaveBeenCalled()
+    expect(consoleSpy).toHaveBeenCalledWith('Tab reorder error: invalid tab IDs')
     consoleSpy.mockRestore()
+    wrapper.unmount()
   })
 
-  it('dragula drop handler logs error when sibling has no data-id', async () => {
-    await mountTabs()
-    const dropCall = dragulaInstance.on.mock.calls.find((c) => c[0] === 'drop')
-    const dropCb = dropCall[1]
-
-    const el = document.createElement('li')
-    el.setAttribute('data-id', 'tab-1')
+  it('logs a reorder error when sibling has no data-id', async () => {
+    const wrapper = await mountTabs()
+    const drop = dragulaInstance.on.mock.calls.find(([name]) => name === 'drop')[1]
+    const [element] = wrapper.findAll('li').map((tab) => tab.element)
+    const group = element.parentElement
     const sibling = document.createElement('li')
-
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-    dropCb(el, null, null, sibling)
+    drop(element, group, group, sibling)
     expect(editorStore.EXCHANGE_TABS_BY_ID).not.toHaveBeenCalled()
-    expect(consoleSpy).toHaveBeenCalled()
+    expect(consoleSpy).toHaveBeenCalledWith('Tab reorder error: invalid tab IDs')
     consoleSpy.mockRestore()
+    wrapper.unmount()
+  })
+
+  it('rejects a reorder gap in the other pin group', async () => {
+    const { usePinnedStore } = await import('@/store/pinned')
+    usePinnedStore().pinnedFiles = ['/tmp/hello.md']
+    const wrapper = await mountTabs()
+    const [pinned, ordinary] = wrapper.findAll('li').map((tab) => tab.element)
+    const group = pinned.parentElement
+    const { accepts } = dragulaMock.mock.calls.at(-1)[1]
+
+    expect(accepts(ordinary, group, group, pinned)).toBe(false)
+    expect(editorStore.EXCHANGE_TABS_BY_ID).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 
   /* ── autoScroll callback ───────────────────────────────────── */

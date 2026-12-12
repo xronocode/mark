@@ -25,6 +25,7 @@
 //   - 2026-04-29 B3-step-8: initial facade.
 
 import { ipcInvoke } from '../contract'
+import type { DatedRecent, RecentRemoval } from '../contract'
 
 // C-RECENTS-SERIALIZE: one queue for every add — save-all and
 // reopen-all burst concurrent adds at the backend, where overlapping
@@ -48,6 +49,15 @@ export const ipcRecent = {
   },
   list(): Promise<string[]> {
     return ipcInvoke('mt::recent::list', {})
+  },
+  listDated(): Promise<DatedRecent[]> {
+    return ipcInvoke('mt::recent::list_dated', {})
+  },
+  removeWithReceipt(path: string): Promise<RecentRemoval | null> {
+    return ipcInvoke('mt::recent::remove_with_receipt', { path })
+  },
+  restore(receipt: RecentRemoval): Promise<boolean> {
+    return ipcInvoke('mt::recent::restore', { receipt })
   },
   clear(): Promise<void> {
     return ipcInvoke('mt::recent::clear', {})

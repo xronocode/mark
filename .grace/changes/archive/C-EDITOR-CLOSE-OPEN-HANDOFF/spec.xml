@@ -1,0 +1,27 @@
+<GraceChangeSpec graceVersion="4.0" status="applied">
+  <C-EDITOR-CLOSE-OPEN-HANDOFF>
+    <Name>Finish an authorized editor close during an external open</Name>
+    <Created>2026-12-09</Created>
+    <ApprovalBasis>Owner-delegated stabilization within the already approved multiwindow R-ADMISSION, R-CLOSE and AC-MW-01.</ApprovalBasis>
+    <Summary>Keep an accepted external open available while the receiving editor commits its individual Close.</Summary>
+    <Problem>Installed Windows accepted the renderer's physical Close authorization and then refused to freeze the recipient because an external open had begun but had not committed. The recipient remained open and the native request later timed out without reaching the other editor.</Problem>
+    <Goals>
+      <R-CORRELATION>Use one registered editor lifetime and one exact, unexpired Close authorization to freeze mutation admission. Keep existing draft snapshots, renderer guards and current cancellation behavior.</R-CORRELATION>
+      <R-HANDOFF>While the approved individual Close is finalizing, preserve any unadopted external request attached to that editor. Following destruction, resolve it through the existing external retry once. When the individual Close fails, resume the original delivery to the original surviving editor.</R-HANDOFF>
+      <R-OWNERSHIP>Keep the canonical reservation unique throughout the handoff. Pending transitions, timeouts and stale responses must resolve against the original ticket and lifetime.</R-OWNERSHIP>
+    </Goals>
+    <Constraints>
+      <Constraint>Keep the existing Quit transaction, renderer entry points, explicit caller-owned actions, saved bytes, and on-disk session format.</Constraint>
+      <Constraint>Apply the handoff only to unadopted requests already admitted through the ordinary external-open route.</Constraint>
+    </Constraints>
+    <NonGoals><NonGoal>Release publication and changes to Close prompts, the renderer's operation snapshot, or the documented policy for an ordinary adoption timeout.</NonGoal></NonGoals>
+    <AcceptanceCriteria>
+      <AC-01>With two installed editors, hold the actual external recipient after native Begin and before tab insertion. Use the physical Close control. Confirm that its exact lifetime retires, the second native window remains live, exactly one external retry adopts the exact file, and fixture bytes and peer state remain correct.</AC-01>
+      <AC-02>Prove both sides of the transition at native level. A reservation or attachment can wait through individual Close. Successful retirement invalidates the old ticket and preserves the once-retry input. Failed finalization releases waiting operations to the original live editor with its unchanged claim. Expiry cannot erase a retained request before the Close outcome.</AC-02>
+      <AC-03>Verify stale, duplicate and foreign Close tokens, native mutation reservations, non-external attachments and the existing global Quit admission. Preserve the current close-before-startup and missing-renderer behavior.</AC-03>
+      <AC-04>Bind the focused tests and the installed physical Close replay to one successor revision. Re-run the applicable 2.9.2 candidate acceptance and coverage gates against that same revision.</AC-04>
+    </AcceptanceCriteria>
+    <AffectedAreas><M-001/><V-M-001/></AffectedAreas>
+    <VerificationIntent><Check>Use the exact installed failed-before witness and deterministic native transition sequencing, followed by the same installed physical input on the successor.</Check></VerificationIntent>
+  </C-EDITOR-CLOSE-OPEN-HANDOFF>
+</GraceChangeSpec>

@@ -11,6 +11,9 @@
 // START_MODULE_MAP
 //   IpcErrorCode - stable error constants and corresponding value union.
 //   IpcError - tagged runtime transport error.
+//   PinIntent - path-keyed pin edit.
+//   DatedRecent - path with optional promotion time.
+//   RecentRemoval - undo receipt for one history generation.
 //   CommandName - sanctioned command-name union.
 //   FsStat - filesystem metadata shape.
 //   SearchOptions - search request options.
@@ -25,14 +28,20 @@
 //   CommandResult - result selected by command name.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
-//   LAST_CHANGE: 2026-11-11: require complete immutable format on both correlated write DTOs.
+//   - FIX-292-IPC-BACKEND-CODE: MT_IPC_BACKEND marks a stable MT_* error code reported by a backend command.
+//   - C-READING-POSITION-CAS: type the optional position comparison and outcome.
+//   - 2026-12-05 C-EDITOR-MULTIWINDOW: carry native document ownership and adoption tickets through the save contract.
+//     Define the typed commands for Open Documents, pin intents, dated Recent entries and receipt-based Undo.
+//   - C-EDITOR-MULTIWINDOW: describe the ten multiwindow calls in the validated command fixture.
+//   - 2026-11-11: require complete immutable format on both correlated write DTOs.
 // END_CHANGE_SUMMARY
 
 export const IpcErrorCode = {
   UNKNOWN_COMMAND: 'MT_IPC_UNKNOWN_COMMAND',
   TIMEOUT: 'MT_IPC_TIMEOUT',
   VALIDATION: 'MT_IPC_VALIDATION',
-  UNKNOWN_CHANNEL: 'MT_IPC_UNKNOWN_CHANNEL'
+  UNKNOWN_CHANNEL: 'MT_IPC_UNKNOWN_CHANNEL',
+  BACKEND: 'MT_IPC_BACKEND'
 } as const
 
 export type IpcErrorCode = (typeof IpcErrorCode)[keyof typeof IpcErrorCode]
@@ -55,6 +64,19 @@ export class IpcError extends Error {
   }
 }
 
+export type PinIntent =
+  | { kind: 'set'; path: string; pinned: boolean }
+  | { kind: 'move'; path: string; destination: string; position: 'before' | 'after' }
+
+export interface DatedRecent {
+  path: string
+  promotedAt: number | null
+}
+export interface RecentRemoval extends DatedRecent {
+  index: number
+  epoch: number
+}
+
 /**
  * Command name set. Each entry pairs with a Rust `#[tauri::command]`
  * handler in src-tauri/src/m013b/. The `::` separator is namespace-only;
@@ -64,12 +86,22 @@ export class IpcError extends Error {
  * Pattern: every command name MUST start with `mt::` and use lowercase
  * snake_case for each segment. CI grep enforces this in V-M-013-A.
  *
- * Phase-B1 stub state: 9 commands registered (5 fs + 2 search + 2 watch)
- * + 1 typecheck-only ping. All handlers return Err(MT_NOT_IMPLEMENTED)
- * until Phase-B2 ships real impls in M-002 / M-003 / M-004.
+ * Native startup checks the generated fixture against the commands marked
+ * as contract in the runtime registry. Ping remains a frontend-only fixture.
  */
 export type CommandName =
+  | 'mt::cancel_window_close'
+  | 'mt::cmd_new_editor_window'
+  | 'mt::commit_editor_session'
+  | 'mt::confirm_editor_restore_folders'
+  | 'mt::editor_restore_offer'
+  | 'mt::fs::trash_item'
+  | 'mt::menu::set_new_window_label'
+  | 'mt::reopen_closed_files'
+  | 'mt::respond_editor_quit'
+  | 'mt::restore_editor_profile'
   | 'mt::document::choose_save_target'
+  | 'mt::document::transition'
   | 'mt::document::write_snapshot'
   | 'mt::ping'
   | 'mt::fs::read'
@@ -93,6 +125,10 @@ export type CommandName =
   | 'mt::recent::clear'
   | 'mt::recent::remove'
   | 'mt::recent::insert'
+  | 'mt::prefs::mutate_pin'
+  | 'mt::recent::list_dated'
+  | 'mt::recent::remove_with_receipt'
+  | 'mt::recent::restore'
   | 'mt::shortcut::register'
   | 'mt::shortcut::unregister'
   | 'mt::shortcut::list'
@@ -100,6 +136,7 @@ export type CommandName =
   | 'mt::spell::set_enabled'
   | 'mt::spell::set_lang'
   | 'mt::menu::taxonomy'
+  | 'mt::menu::set_open_documents_label'
   | 'mt::pandoc::status'
   | 'mt::pandoc::export'
   | 'mt::updater::check'
@@ -174,14 +211,37 @@ export interface DocumentWriteRequest {
   requestId: string; documentToken: string; id: string; revision: number;
   sourcePath: string; targetPath: string; markdown: string; format: DocumentFormat;
   ownedPaths: { documentToken: string; pathname: string }[]
+  nativeOpenTicket?: string
 }
 export interface DocumentWriteReply {
   requestId: string; documentToken: string; id: string; revision: number;
   sourcePath: string; pathname: string; filename: string; format: DocumentFormat
+  openTicket?: string
+}
+
+interface EditorSessionSnapshot {
+  tabs: string[]
+  active: string | null
+  folders: string[]
+  formats: { pathname: string; format: DocumentFormat; dirty: boolean }[]
 }
 
 export interface CommandMap {
+  'mt::cancel_window_close': { args: { request: string }; result: boolean }
+  'mt::cmd_new_editor_window': { args: Record<string, never>; result: void }
+  'mt::commit_editor_session': { args: { revision: number; snapshot: EditorSessionSnapshot }; result: void }
+  'mt::confirm_editor_restore_folders': { args: { token: string; count: number }; result: boolean }
+  'mt::editor_restore_offer': { args: Record<string, never>; result: string[] }
+  'mt::fs::trash_item': { args: { path: string }; result: void }
+  'mt::menu::set_new_window_label': { args: { label: string }; result: void }
+  'mt::reopen_closed_files': { args: { entries: { pathname: string; restoredFormat?: unknown; wasActive: boolean }[] }; result: { reopened: boolean[]; selectedIndex: number | null } }
+  'mt::respond_editor_quit': { args: { request: string; snapshot: EditorSessionSnapshot | null }; result: boolean }
+  'mt::restore_editor_profile': { args: Record<string, never>; result: { tabs: number; folders: number; skipped: number } }
   'mt::document::choose_save_target': { args: { request: SaveTargetRequest }; result: SaveTargetReply | null }
+  'mt::document::transition': {
+    args: { ticket: string; action: 'begin' | 'commit' | 'decline' | 'release' }
+    result: boolean
+  }
   'mt::document::write_snapshot': { args: { request: DocumentWriteRequest }; result: DocumentWriteReply }
   'mt::ping': {
     args: { nonce?: string }
@@ -242,8 +302,8 @@ export interface CommandMap {
     result: unknown
   }
   'mt::prefs::set': {
-    args: { key: string; value: unknown }
-    result: void
+    args: { key: string; value: unknown; positionCompare?: { expected: unknown } }
+    result: boolean | null
   }
   'mt::prefs::get_all': {
     args: Record<string, never>
@@ -277,6 +337,22 @@ export interface CommandMap {
     args: { path: string; index: number }
     result: void
   }
+  'mt::prefs::mutate_pin': {
+    args: { intent: PinIntent }
+    result: boolean
+  }
+  'mt::recent::list_dated': {
+    args: Record<string, never>
+    result: DatedRecent[]
+  }
+  'mt::recent::remove_with_receipt': {
+    args: { path: string }
+    result: RecentRemoval | null
+  }
+  'mt::recent::restore': {
+    args: { receipt: RecentRemoval }
+    result: boolean
+  }
   'mt::shortcut::register': {
     args: { command: string; accelerator: string }
     result: void
@@ -299,6 +375,10 @@ export interface CommandMap {
   }
   'mt::spell::set_lang': {
     args: { lang: string }
+    result: void
+  }
+  'mt::menu::set_open_documents_label': {
+    args: { label: string }
     result: void
   }
   'mt::menu::taxonomy': {

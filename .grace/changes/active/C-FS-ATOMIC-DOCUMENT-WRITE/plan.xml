@@ -1,0 +1,74 @@
+<GraceChangePlan graceVersion="4.0" status="approved">
+  <C-FS-ATOMIC-DOCUMENT-WRITE>
+    <IntentSummary>Commit complete document bytes through the shared native writer and preserve its authorization, acknowledgement, and ownership contracts.</IntentSummary>
+    <BaselineAssertions>
+      <MustExist><Value>M-001</Value></MustExist>
+      <MustExist><Value>M-002</Value></MustExist>
+      <MustExist><Value>M-010</Value></MustExist>
+    </BaselineAssertions>
+    <TargetAssertions>
+      <MustVerify><Module>M-001</Module></MustVerify>
+      <MustVerify><Module>M-002</Module></MustVerify>
+      <MustVerify><Module>M-010</Module></MustVerify>
+      <MustPassCommand>
+        <Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark atomic_document_write</Command>
+      </MustPassCommand>
+      <MustPassCommand>
+        <Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m001_save_close</Command>
+      </MustPassCommand>
+      <MustPassCommand>
+        <Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m013b::fs</Command>
+      </MustPassCommand>
+      <MustPassCommand>
+        <Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m010_security</Command>
+      </MustPassCommand>
+      <MustPassCommand>
+        <Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m013b::watch</Command>
+      </MustPassCommand>
+    </TargetAssertions>
+    <DurableScope>
+      <GraphAnchors><M-001 /><M-002 /><M-010 /></GraphAnchors>
+      <VerificationAnchors><V-M-001 /><V-M-002 /><V-M-010 /></VerificationAnchors>
+    </DurableScope>
+    <ObservedWriteScope>
+      <File>Cargo.lock</File>
+      <File>src-tauri/Cargo.toml</File>
+      <File>src-tauri/src/m013b/fs.rs</File>
+      <File>src-tauri/src/m013b/fs/atomic_write.rs</File>
+      <File>src-tauri/src/m013b/error.rs</File>
+      <File>src-tauri/src/m001_save_close.rs</File>
+      <File>src-tauri/src/m010_security.rs</File>
+      <File>.grace/graph/runtime.xml</File>
+      <File>.grace/verification/runtime.xml</File>
+    </ObservedWriteScope>
+    <ImplementationPlan>
+      <T-001>
+        <Title>Commit an entire replacement through M-002</Title>
+        <DependsOn></DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>Add controlled failures around staging write, staging sync, replacement and metadata sync. The tests capture existing and new destination bytes and owned staging-file cleanup on each side of the commit boundary.</Criterion>
+          <Criterion>Use a same-directory, exclusive temporary file. Reuse current path validation immediately before staging and before replacement, keep the original directory identity throughout the operation, retain supported permissions and reject path changes.</Criterion>
+          <Criterion>On Unix, use directory-relative operations through an owned directory descriptor for staging, publication and cleanup. On Windows, keep the directory identity pinned through publication and cleanup and validate the authorized path to that directory immediately before publication. Cleanup must never follow a replacement directory entry.</Criterion>
+          <Criterion>Check the existing target's regular-file identity and write permission without truncation, validate it again before publishing, and preserve access metadata with platform-specific operations. Fail before publication when a required permission or security attribute cannot be retained. Keep existing authorized symbolic links routed to their resolved targets.</Criterion>
+          <Criterion>Sync staged contents and metadata before publication. Use a single same-directory namespace operation to publish; exclude APIs with documented partial removal on failure and exclude cross-volume copy. After publication, sync the containing directory and any newly created hierarchy entries required for durability. Report a post-publication failure as uncertain durability of complete new bytes.</Criterion>
+          <Criterion>Preserve exclusive creation when the native Save As approval recorded an absent destination. Use a platform publication primitive that cannot replace an entry that appeared after approval, including filesystem-equivalent spellings. Preserve explicit replacement for a destination that existed when it was chosen.</Criterion>
+        </AcceptanceCriteria>
+        <Verification>
+          <Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark atomic_document_write</Command>
+          <Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m013b::fs</Command>
+        </Verification>
+      </T-001>
+      <T-002>
+        <Title>Verify editor acknowledgements and installed filesystem behavior</Title>
+        <DependsOn>T-001</DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>Through normal Save and Save As, distinguish pre-publication rejection from uncertain durability after complete publication. Verify exact bytes and ownership through both outcomes. Keep editing and ordinary retry available. Close and Quit must wait for a successful acknowledgement. Ensure existing encoding and path-fence suites still pass.</Criterion>
+          <Criterion>Confirm another editor's live watcher survives a successful replacement. Exercise an installed single-file grant, an existing document, a new file and a workspace destination on macOS, Windows and Linux. Record filesystem and flush outcomes. Include a bounded full-volume probe or equivalent native failure injection with exact old bytes as the oracle. Repeat the concurrent filename-alias case through staging and confirm the losing publication leaves the winning bytes intact.</Criterion>
+        </AcceptanceCriteria>
+        <Verification>
+          <Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m001_save_close</Command>
+        </Verification>
+      </T-002>
+    </ImplementationPlan>
+  </C-FS-ATOMIC-DOCUMENT-WRITE>
+</GraceChangePlan>

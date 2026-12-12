@@ -181,6 +181,8 @@
         <Command>node node_modules/vitest/vitest.mjs run src/renderer/__tests__/bootstrap-ipc.test.js src/renderer/__tests__/pending_opens_invariants.test.js tests/renderer/bookmark-persistence-warning.test.js tests/renderer/bootstrap-ipc.test.ts tests/renderer/store/bootstrap-ipc-coverage.test.js --maxWorkers=2</Command>
       </Commands>
       <Scenarios>
+        <Scenario>C-COLD-OPEN-POSITION-SNAPSHOT: assert begin, local adoption, commit and detached position cleanup in order. A refused commit rejects the tab and does not prune. Ordinary tickets do not start the detached cleanup.</Scenario>
+        <Scenario>C-EDITOR-MULTIWINDOW T-003: the native launch queue tests cover an arrival during CLI delivery, separate editor queues, cold unassigned input, and recovery of queued or issued requests after teardown. An acknowledged request is excluded from the retry. Renderer tests verify targeted document registration, rejected tickets, adoption before commit, rollback when native commit is refused, and readiness traces for eighteen primary, seventeen secondary and ten Settings registrations. Inject native Close as the editor starts the drain and check its correlated payload reaches its private handler. Settings registers no Close handler and does not invoke the pending-open drain.</Scenario>
         <Scenario>T-003: bootstrap-ipc unit routes mt::open-file-failed to visible editor notification without tab creation. Existing parallel-drain listener order and awaited successful arrivals remain covered.</Scenario>
         <Scenario>C-MD-LINK-TABS: link-target-tabs.test.js and bootstrap-ipc.test.ts exercise the existing event/store admission path with fresh, canonical duplicate, concurrent and committed-close targets. link-interaction.spec.ts drives real Chromium/WebKit pointer sequences through the fixture transport and preserves an existing dirty target's document token, text and history. Rust dispatcher tests separately establish native validation and invoking-window emission; browser fixture delivery is not native process/window evidence.</Scenario>
         <Scenario>C-SAVE-CLOSE-DATA-SAFETY: bootstrap-ipc.js retains parallel pending-open drain and other subscriptions, but legacy saved/path/forced-close broadcasts have no live document authority. Evidence: document-snapshot.test.js, document-operations.test.js, document-save-surfaces.test.js, ipc/document-save.test.ts, the owned editor/bootstrap/workspace tests, Rust m001_save_close/m001_validate tests and perf/save-close-safety.spec.ts. Native IME and on-disk acceptance are recorded separately; no renderer double claims native verification.</Scenario>
@@ -1594,6 +1596,10 @@
           2px var(--prefAccent) focus outline at 1px offset under real
           Tab, as do the View-tab family tile and the Page-tab Reset row
           (compact-windows-fit.spec.ts, quick-settings.test.js).
+          C-COMPACT-AA-KEYBOARD-ORIGIN: at 600x400, Shift+Tab from the
+          closed Quick settings control reaches Standard. Tab proves the
+          Aa focus outline and unchanged state, then leaves Aa. Shift+Tab
+          returns to Aa and Space opens the panel.
           C-PREFS-TRUTH (2026-11-21): the width-precedence both-orders pin
           with the pipeline tier unchanged — tests/renderer/util/theme-width-precedence.test.js
           proves the legacy global tier keeps the saved editorLineWidth

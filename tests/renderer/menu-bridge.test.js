@@ -10,9 +10,15 @@ vi.mock('@/i18n', () => ({
 }))
 
 const { busEmitMock } = vi.hoisted(() => ({ busEmitMock: vi.fn() }))
+const { windowListen, syncViewMenuChecks } = vi.hoisted(() => ({
+  windowListen: vi.fn(),
+  syncViewMenuChecks: vi.fn()
+}))
 vi.mock('@/bus', () => ({
   default: { emit: busEmitMock, on: vi.fn(), off: vi.fn() }
 }))
+vi.mock('@/ipc/contract/listener', () => ({ listenEditorEvent: windowListen }))
+vi.mock('@/util/menuChecks', () => ({ syncViewMenuChecks }))
 
 vi.mock('@/util', () => ({
   delay: vi.fn(() => Promise.resolve()),
@@ -173,6 +179,53 @@ describe('installMenuBridge', () => {
     expect(setPrefMock).toHaveBeenCalledWith({
       type: 'theme',
       value: 'dracula'
+    })
+  })
+
+  describe('editor-addressed native events', () => {
+    beforeEach(() => {
+      vi.stubGlobal('__TAURI_INTERNALS__', {})
+      windowListen.mockReset()
+      busEmitMock.mockClear()
+      syncViewMenuChecks.mockClear()
+    })
+
+    afterEach(() => {
+      vi.unstubAllGlobals()
+      vi.restoreAllMocks()
+    })
+
+    it('registers addressed commands and refreshes the native menu from the editor on focus', async () => {
+      const listeners = new Map()
+      windowListen.mockImplementation(async (event, listener) => {
+        listeners.set(event, listener)
+        return () => {}
+      })
+      installMenuBridge()
+
+      listeners.get('mt::editor-menu-invoked')({ payload: 'file.save' })
+      listeners.get('mt::open-documents-menu-invoked')({ payload: 'view.open-documents' })
+      await listeners.get('mt::editor-menu-state-requested')()
+
+      expect(busEmitMock.mock.calls).toEqual([
+        ['mt::editor-ask-file-save'],
+        ['mt::open-documents']
+      ])
+      expect(syncViewMenuChecks).toHaveBeenCalledOnce()
+    })
+
+    it('reports a failed registration for each addressed event', async () => {
+      const failure = new Error('listener rejected')
+      const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      windowListen.mockRejectedValue(failure)
+      installMenuBridge()
+      await Promise.resolve()
+
+      expect(warning.mock.calls).toEqual([
+        ['[menu-bridge] Menu state listener failed:', failure],
+        ['[menu-bridge] Addressed menu listener failed:', failure],
+        ['[menu-bridge] Open documents listener failed:', failure]
+      ])
     })
   })
 })

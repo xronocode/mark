@@ -158,6 +158,9 @@
       <LegacySource>docs/knowledge-graph.xml: M-031; docs/development-plan.xml: M-031</LegacySource>
     </M-031>
     <M-032>
+      <SummaryDelta>C-SIDEBAR-FILES-RECENTS: A folder watch fault is visible in its owner window. The project store retries its subscription once and lets the user retry a failed replacement while the same folder remains open.</SummaryDelta>
+      <SummaryDelta>C-EDITOR-MULTIWINDOW T-003: open tabs retarget their file subscriptions and retire the old reload generation after a successful title-bar rename, folder-picker move or sidebar move.</SummaryDelta>
+      <SummaryDelta>C-RELOAD-SAVED-CHECKPOINT: watcher probes and confirmed reloads capture and recheck saved text and format reference through documentFormat. The two routes retain their own liveness, retry and outcome rules.</SummaryDelta>
       <SummaryDelta>C-FIX-024-SAVE-ECHO-SUPPRESSION: a dirty watcher event compares stable disk text with the last saved serialization. Echoes clear passive removal state and preserve unsaved edits. Conflicts use their own action token. A classification owns the autosave hold and deferred request. Supersession wakes its waiters immediately and transfers the request to the next classification, if any. A clean event releases the old hold before handling the event, so subsequent input can schedule autosave without waiting for obsolete I/O. A disk confirmation waits for the current classification, reads against a settled event generation and saved checkpoint, and discards that read if a newer event or save overtakes it. It retries at most three reads, then reclassifies the event instead of replacing the buffer. It waits for at most three classifications, each with a two-second timeout, and ends without replacement if the wait limit is exhausted. A stable read matching the saved view ends confirmation without dispatching another probe.</SummaryDelta>
       <SummaryDelta>C-DOCS-SYNC (2026-11-21): documentation-only delta with no code change — PlannedPath and KnowledgeGraphPath now name src/renderer/src/util/externalReload.js, the module owning reload admission, re-confirmation and replacement, beside the existing src/renderer/src/store/editor.js entry point and src/renderer/src/store/preferences.js.</SummaryDelta>
       <Name>live-reload</Name>
@@ -288,6 +291,7 @@
       <LegacySource>docs/knowledge-graph.xml: M-032; docs/development-plan.xml: M-032</LegacySource>
     </M-032>
     <M-033>
+      <SummaryDelta>C-COLD-OPEN-POSITION-SNAPSHOT: attach the position of only the authorized canonical primary-launch document, leaving other event payloads and launch flags intact.</SummaryDelta>
       <SummaryDelta>C-MD-LINK-TABS: after unchanged document-local checks, is_markdown classifies canonical filenames. The registered command shares dispatch_link_click_with with tests and emits document tabs only on its invoking Window; CLI/Finder preview flag handling remains unchanged.</SummaryDelta>
       <Name>cli-preview</Name>
       <DisplayName>cli-preview</DisplayName>
@@ -705,6 +709,7 @@
       <LegacySource>docs/knowledge-graph.xml: M-035; docs/development-plan.xml: M-035</LegacySource>
     </M-035>
     <M-036>
+      <SummaryDelta>C-EDITOR-MULTIWINDOW R-MUTATION: a native file-ownership refusal explains why the affected file must be closed in its other editor before a sidebar rename, move or trash can proceed.</SummaryDelta>
       <SummaryDelta>C-SEARCH-LIFECYCLE-DISCARD: the ADD_PROJECT watcher subscription re-checks identity before storing its disposer — a per-subscription monotonic token from one module counter (never reset per root, so a closed-and-reopened root cannot collide with a stale in-flight subscription) plus a token map; the late .then self-disposes and stores nothing for a closed or superseded root — and CLOSE_PROJECT disposes the stored disposers and deletes the root's token entry together with the disposer entry, so a close racing the subscribe can no longer leak the renderer listener and a stale entry can never overwrite a re-opened root's disposer.</SummaryDelta>
       <SummaryDelta>C-SAVE-CLOSE-DATA-SAFETY: Workspace replacement captures original document lifetimes and confirmation versions, then awaits the shared structured operation result before its owned tab/root commit. Cancel/failure leaves all original targets open; a later unrelated tab is never swept into the original target set.</SummaryDelta>
       <SummaryDelta>C-RECENTS-SERIALIZE (2026-11-23): ONE recentFolders queue at the project-store action level — recentFoldersQueue, the filePositionStore serializedStoreMutation shape — covers _pushRecentFolder's get→filter/unshift/cap→set, GET_RECENT_FOLDERS's read and SET_RECENT_FOLDERS's replace, so parallel folder additions and an ADD_PROJECT racing the welcome screen's removeRecentFolder/undoRemove all land on disk while recent/index.vue stays untouched (its actions dispatch into the serialized store actions); per-action best-effort error swallowing, MAX_RECENT_FOLDERS = 5, the dedupe/cap transforms, ADD_PROJECT's dedup/nested-rejection and CLOSE_PROJECT are unchanged.</SummaryDelta>

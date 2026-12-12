@@ -34,6 +34,7 @@ pub const MT_FS_NOT_FOUND: &str = "MT_FS_NOT_FOUND";
 pub const MT_FS_PERM_DENIED: &str = "MT_FS_PERM_DENIED";
 pub const MT_FS_NOT_REGULAR: &str = "MT_FS_NOT_REGULAR";
 pub const MT_FS_IO: &str = "MT_FS_IO";
+pub const MT_FS_WRITE_DURABILITY_UNCERTAIN: &str = "MT_FS_WRITE_DURABILITY_UNCERTAIN";
 
 /// Structured error envelope. Tauri serializes this to JSON for the
 /// renderer; M-013-A's invoke.ts maps it to an IpcError with the
@@ -100,6 +101,16 @@ impl IpcError {
             code: code.to_string(),
             message: io_err.to_string(),
             command: command.to_string(),
+            planned_phase: String::new(),
+        }
+    }
+
+    /// The complete replacement is visible, but its directory metadata could not be synced.
+    pub fn uncertain_write_durability(command: &str, source: std::io::Error) -> Self {
+        Self {
+            code: MT_FS_WRITE_DURABILITY_UNCERTAIN.into(),
+            message: format!("The new file is complete, but saving could not confirm durability: {source}"),
+            command: command.into(),
             planned_phase: String::new(),
         }
     }

@@ -385,7 +385,7 @@ test.describe('save / close / session characterization (C-LARGE-DOC-STAGE-0 T-00
     })
   }
 
-  test('_saveSessionState writes the lastSessionTabs/lastSessionActive/lastSessionFolders/lastSessionFormats profile through mt_prefs_set_many', async ({ page }) => {
+  test('_saveSessionState writes the lastSessionTabs/lastSessionActive/lastSessionFolders/lastSessionFormats profile through mt_commit_editor_session', async ({ page }) => {
     await openFixture(page)
     const snapshot = await storeState(page)
     const expected = {
@@ -402,45 +402,45 @@ test.describe('save / close / session characterization (C-LARGE-DOC-STAGE-0 T-00
     expect(expected.tabs).toEqual([NAMED_PATH])
     expect(expected.active).toBe(NAMED_PATH)
 
-    await page.evaluate(() => {
+    const { batches, perKey, log } = await page.evaluate(async () => {
       const w = window as any
-      w.__prefsBatchWrites = []
-      w.__prefsWrites = []
-      // C-SESSION-WRITE-ATOMICITY: the batch recorder for the session
-      // profile plus a live single-key recorder so the no-per-key-
-      // session-write assertion has a transport to observe.
-      w.__mockInvoke.mt_prefs_set_many = (args: any) => {
-        w.__prefsBatchWrites.push(args)
-        return null
-      }
-      w.__mockInvoke.mt_prefs_set = (args: any) => {
-        w.__prefsWrites.push(args)
-        return null
-      }
-    })
-    await page.evaluate(() => {
-      const w = window as any
-      w.__invokeLog = []
       const store = (document.querySelector('#app') as any).__vue_app__.config.globalProperties.$pinia._s.get('editor')
-      void store._saveSessionState()
+      const saveSessionState = store._saveSessionState
+      const setMany = w.__mockInvoke.mt_commit_editor_session
+      const setOne = w.__mockInvoke.mt_prefs_set
+      const previousLog = w.__invokeLog
+      const batches: any[] = []
+      const perKey: any[] = []
+      // Opening the fixture schedules a debounced session save. Its timer
+      // calls the store property later, while this test invokes the captured
+      // action once to measure only that invocation's transport writes.
+      store._saveSessionState = async () => undefined
+      try {
+        w.__invokeLog = []
+        w.__mockInvoke.mt_commit_editor_session = (args: any) => { batches.push(args); return null }
+        w.__mockInvoke.mt_prefs_set = (args: any) => { perKey.push(args); return null }
+        await saveSessionState.call(store)
+        return { batches, perKey, log: w.__invokeLog as string[] }
+      } finally {
+        store._saveSessionState = saveSessionState
+        w.__mockInvoke.mt_commit_editor_session = setMany
+        w.__mockInvoke.mt_prefs_set = setOne
+        w.__invokeLog = previousLog
+      }
     })
-    await page.waitForFunction(() => ((window as any).__prefsBatchWrites || []).length > 0)
-    const batches = await page.evaluate(() => (window as any).__prefsBatchWrites)
-    // Exactly ONE mt_prefs_set_many call carries the whole profile — one
+    // Exactly ONE mt_commit_editor_session call carries the whole profile — one
     // transaction, not four per-key writes.
     expect(batches).toHaveLength(1)
-    const entries = batches[0].entries
-    const byKey = Object.fromEntries(entries.map((e: any) => [e.key, e.value]))
-    expect(Object.keys(byKey)).toEqual([
-      'lastSessionTabs', 'lastSessionActive', 'lastSessionFolders', 'lastSessionFormats'
-    ])
-    expect(byKey.lastSessionTabs).toEqual(expected.tabs)
-    expect(byKey.lastSessionActive).toBe(expected.active)
-    expect(byKey.lastSessionFolders).toEqual(expected.folders)
+    const { revision, snapshot: persisted } = batches[0]
+    expect(revision).toBeGreaterThan(0)
+    expect(Object.keys(persisted)).toEqual(['tabs', 'active', 'folders', 'formats'])
+    expect(persisted.tabs).toEqual(expected.tabs)
+    expect(persisted.active).toBe(expected.active)
+    expect(persisted.folders).toEqual(expected.folders)
     // Format records keep the current validated-record shape: a named
     // pathname plus the frozen format policy and the dirty intent.
-    expect(Array.isArray(byKey.lastSessionFormats)).toBe(true)
-    for (const record of byKey.lastSessionFormats as any[]) {
+    expect(Array.isArray(persisted.formats)).toBe(true)
+    for (const record of persisted.formats as any[]) {
       expect(record.pathname).toBe(NAMED_PATH)
       expect(record.format).toEqual(expect.objectContaining({
         encoding: expect.any(String),
@@ -453,11 +453,9 @@ test.describe('save / close / session characterization (C-LARGE-DOC-STAGE-0 T-00
     // The real transport resolves the raw command name; mt_set_user_
     // preference is the backend broadcast command and is NOT the write
     // channel.
-    const log: string[] = await invokeLog(page)
-    expect(log).toContain('mt_prefs_set_many')
+    expect(log).toContain('mt_commit_editor_session')
     expect(log).not.toContain('mt_set_user_preference')
     // No per-key mt_prefs_set write occurred for any lastSession* key.
-    const perKey = await page.evaluate(() => (window as any).__prefsWrites || [])
     for (const key of ['lastSessionTabs', 'lastSessionActive', 'lastSessionFolders', 'lastSessionFormats']) {
       expect(perKey.some((entry: any) => entry.key === key)).toBe(false)
     }
@@ -604,34 +602,25 @@ test.describe('save / close / session characterization (C-LARGE-DOC-STAGE-0 T-00
   })
 
   // ------------------------------------------------------------------
-  // 11. Cross-window — recorded as not applicable, asserted as a no-op
+  // 11. New Window command route; native window identity is verified by installed acceptance.
   // ------------------------------------------------------------------
-  test('File > New Window is a single-window no-op, so cross-window ownership is not applicable', async ({ page }) => {
-    test.info().annotations.push({
-      type: 'notApplicable',
-      description:
-        'Cross-window save/quit/session ownership cannot be characterized in this renderer harness: the --new-window CLI flag is a documented no-op until F-MULTI-WINDOW lands, and File > New Window only emits mt::cmd-new-editor-window (mt_cmd_new_editor_window) with no window factory behind the shim. F-MULTI-WINDOW is the trigger for adding real two-window coverage.'
-    })
+  test('File > New Window requests creation without touching the invoking editor', async ({ page }) => {
     await bootEditor(page)
-    const windowsBefore = await page.evaluate(
-      () => (window as any).__TAURI_INTERNALS__.metadata.windows.length
-    )
-    expect(windowsBefore).toBe(1)
+    await openFixture(page)
+    const before = await storeState(page)
 
     await page.evaluate(() => {
       const w = window as any
       w.__invokeLog = []
+      w.__mockInvoke.mt_cmd_new_editor_window = () => null
       w.__bus.emit('cmd::execute', 'file.new-window')
     })
     await page.waitForFunction(() =>
       ((window as any).__invokeLog || []).includes('mt_cmd_new_editor_window')
     )
-    // Give any (nonexistent) window factory a turn before asserting the count.
-    await page.waitForTimeout(150)
-    const windowsAfter = await page.evaluate(
-      () => (window as any).__TAURI_INTERNALS__.metadata.windows.length
-    )
-    expect(windowsAfter).toBe(1)
-    expect(await page.locator('.editor-with-tabs').count()).toBe(1)
+    const after = await storeState(page)
+    expect(after.tab?.id).toBe(before.tab?.id)
+    expect(after.tab?.markdown).toBe(before.tab?.markdown)
   })
+
 })

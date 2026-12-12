@@ -102,6 +102,169 @@ describe('C-PREFS-WRITE-TRUTH T-003: preference write truth (SET_SINGLE_PREFEREN
     currentProfile = {}
   })
 
+  it('keeps the newest native snapshot when hydration and broadcasts arrive out of order', async () => {
+    const { usePreferencesStore } = await import('@/store/preferences')
+    const store = usePreferencesStore()
+    let resolveHydration
+    invokeMock.mockImplementationOnce(() => new Promise(resolve => { resolveHydration = resolve }))
+    const hydrating = store.ASK_FOR_USER_PREFERENCE()
+    const older = { preferencesRevision: 1, preferences: { fontSize: 14 } }
+    const newer = { preferencesRevision: 2, preferences: { fontSize: 18 } }
+    store.SET_USER_PREFERENCE(store.ACCEPT_NATIVE_PREFERENCE_SNAPSHOT(newer))
+    expect(store.ACCEPT_NATIVE_PREFERENCE_SNAPSHOT(older)).toBeNull()
+    expect(store.ACCEPT_NATIVE_PREFERENCE_SNAPSHOT(newer)).toBeNull()
+    resolveHydration(older)
+    await hydrating
+    expect(store.fontSize).toBe(18)
+    expect(invokeMock).toHaveBeenCalledWith('mt_prefs_get_all', { includeRevision: true })
+  })
+
+  it('keeps revisioned native preferences when an unversioned snapshot arrives later', async () => {
+    const { usePreferencesStore } = await import('@/store/preferences')
+    const store = usePreferencesStore()
+    const raw = { fontSize: 14 }
+    const latest = { fontSize: 18 }
+    expect(store.ACCEPT_NATIVE_PREFERENCE_SNAPSHOT(raw)).toEqual(raw)
+    expect(store.ACCEPT_NATIVE_PREFERENCE_SNAPSHOT({
+      preferencesRevision: 2, preferences: latest
+    })).toEqual(latest)
+    expect(store.ACCEPT_NATIVE_PREFERENCE_SNAPSHOT({
+      preferencesRevision: 3, preferences: []
+    })).toBeNull()
+    expect(store.ACCEPT_NATIVE_PREFERENCE_SNAPSHOT(raw)).toBeNull()
+    expect(store.ACCEPT_NATIVE_PREFERENCE_SNAPSHOT(raw, true)).toEqual(latest)
+    expect(store.ACCEPT_NATIVE_PREFERENCE_SNAPSHOT({
+      preferencesRevision: 2, preferences: raw
+    }, true)).toEqual(latest)
+  })
+
+  it('commits a tab visibility write once, ignores raw echoes and keeps failures invisible', async () => {
+    const store = await hydrate()
+    expect(store.tabBarVisibility).toBe(true)
+    let resolveWrite
+    invokeMock.mockImplementationOnce(() => new Promise((resolve) => { resolveWrite = resolve }))
+    const pending = store.SET_SINGLE_PREFERENCE({ type: 'tabBarVisibility', value: false })
+    expect(store.tabBarVisibility).toBe(true)
+    await vi.waitFor(() => expect(resolveWrite).toBeTypeOf('function'))
+    resolveWrite(null)
+    await pending
+    expect(store.tabBarVisibility).toBe(false)
+    store.SET_USER_PREFERENCE({ tabBarVisibility: true })
+    expect(store.tabBarVisibility).toBe(false)
+    rejectingWrite()
+    expect(await store.SET_SINGLE_PREFERENCE({ type: 'tabBarVisibility', value: true })).toBe(false)
+    expect(store.tabBarVisibility).toBe(false)
+  })
+
+  it('keeps window bootstrap truth when the earlier general hydration replies late', async () => {
+    const { usePreferencesStore } = await import('@/store/preferences')
+    const store = usePreferencesStore()
+    let resolveHydration
+    invokeMock.mockImplementationOnce(() => new Promise((resolve) => { resolveHydration = resolve }))
+    const pending = store.ASK_FOR_USER_PREFERENCE()
+    await vi.waitFor(() => expect(resolveHydration).toBeTypeOf('function'))
+    expect(store.SEED_TAB_BAR_VISIBILITY(false, true)).toBe(false)
+    resolveHydration({ tabBarVisibility: true })
+    await pending
+    expect(store.tabBarVisibility).toBe(false)
+  })
+
+  it('discards a visibility read invalidated by a newer commit before rendering', async () => {
+    const store = await hydrate()
+    let resolveOldRead
+    invokeMock.mockImplementationOnce(() => new Promise((resolve) => { resolveOldRead = resolve }))
+    invokeMock.mockResolvedValueOnce(true)
+    const pending = store.REFRESH_TAB_BAR_VISIBILITY()
+    invokeMock.mockClear()
+    const queued = store.REFRESH_TAB_BAR_VISIBILITY()
+    expect(invokeMock).not.toHaveBeenCalled()
+    resolveOldRead(false)
+    await Promise.all([pending, queued])
+    expect(invokeMock).toHaveBeenCalledExactlyOnceWith('mt_prefs_get', { key: 'tabBarVisibility' })
+    expect(store.tabBarVisibility).toBe(true)
+    expect(store.SEED_TAB_BAR_VISIBILITY(false)).toBe(true)
+  })
+
+  it('a local accepted write survives an older read and a missed event', async () => {
+    const store = await hydrate()
+    expect(store.tabBarVisibility).toBe(true)
+    let resolveRead
+    let resolveWrite
+    let disk = true
+    let reads = 0
+    invokeMock.mockImplementation((command, args) => {
+      if (command === 'mt_prefs_get') {
+        if (++reads > 1) return Promise.resolve(disk)
+        return new Promise((resolve) => { resolveRead = resolve })
+      }
+      if (command === 'mt_prefs_set') return new Promise((resolve) => {
+        resolveWrite = () => { disk = args.value; resolve(null) }
+      })
+      throw new Error(command)
+    })
+    const read = store.REFRESH_TAB_BAR_VISIBILITY()
+    const write = store.SET_TAB_BAR_VISIBILITY(false)
+    await vi.waitFor(() => expect(resolveWrite).toBeTypeOf('function'))
+    resolveRead(true)
+    await read
+    resolveWrite()
+    await write
+    expect(reads).toBe(2)
+    expect(disk).toBe(false)
+    expect(store.tabBarVisibility).toBe(false)
+  })
+
+  it('discards a pending pre-commit read, keeps the commit through a failed refresh, and retries the read', async () => {
+    const store = await hydrate()
+    let resolveStaleRead
+    invokeMock.mockClear()
+    invokeMock.mockImplementationOnce(() => new Promise((resolve) => { resolveStaleRead = resolve }))
+      .mockResolvedValueOnce(null)
+      .mockRejectedValueOnce(new Error('refresh interrupted'))
+      .mockResolvedValueOnce(false)
+    const pending = store.REFRESH_TAB_BAR_VISIBILITY()
+
+    await store.SET_TAB_BAR_VISIBILITY(false)
+    expect(store.tabBarVisibility).toBe(false)
+    resolveStaleRead(true)
+    await pending
+    expect(store.tabBarVisibility).toBe(false)
+    await store.REFRESH_TAB_BAR_VISIBILITY()
+    expect(store.tabBarVisibility).toBe(false)
+    expect(invokeMock.mock.calls).toEqual([
+      ['mt_prefs_get', { key: 'tabBarVisibility' }],
+      ['mt_prefs_set', { key: 'tabBarVisibility', value: false }],
+      ['mt_prefs_get', { key: 'tabBarVisibility' }],
+      ['mt_prefs_get', { key: 'tabBarVisibility' }]
+    ])
+  })
+
+  it('reports a partial reset when the committed tab visibility cannot be saved', async () => {
+    currentProfile = { tabBarVisibility: false }
+    const store = await hydrate()
+    invokeMock.mockClear()
+    invokeMock.mockImplementation(async (command, args) => {
+      if (command === 'mt_prefs_set' && args.key === 'tabBarVisibility') throw new Error('visibility reset refused')
+      return null
+    })
+    expect(await store.RESET_PREFERENCES_TO_DEFAULTS()).toBe(false)
+    expect(store.tabBarVisibility).toBe(false)
+    expect(invokeMock.mock.calls.filter(([, args]) => args?.key === 'tabBarVisibility')).toEqual([
+      ['mt_prefs_set', { key: 'tabBarVisibility', value: true }]
+    ])
+  })
+
+  it('keeps the current sidebar visibility until a write commits', async () => {
+    const store = await hydrate()
+    expect(store.showRecentTab).toBe(true)
+    rejectingWrite()
+    const pending = store.SET_SINGLE_PREFERENCE({ type: 'showRecentTab', value: false })
+    expect(store.showRecentTab).toBe(true)
+    expect(await pending).toBe(false)
+    expect(store.showRecentTab).toBe(true)
+    expect(notice.notify).toHaveBeenCalledWith(expect.objectContaining({ source: 'settings' }))
+  })
+
   it('set_single_preference_rolls_back_the_store_value_when_the_write_is_rejected', async () => {
     const { usePreferencesStore } = await import('@/store/preferences')
     const store = usePreferencesStore()

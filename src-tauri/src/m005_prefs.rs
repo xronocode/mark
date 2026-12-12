@@ -1,4 +1,4 @@
-// MODULE_CONTRACT
+// START_MODULE_CONTRACT
 //   PURPOSE: M-005 mt-prefs. Persistent key/value store + workspace-set
 //            command that flips SecurityCtx sandbox. The legacy v1.x
 //            import once deferred here shipped as the m005_migrate
@@ -28,8 +28,62 @@
 //            docs/verification-plan.xml V-M-005;
 //            .grace/changes/archive/C-13 (migration retirement).
 //   STATUS:  Phase-B3 step-1 lite shipped.
-//
-// CHANGE_SUMMARY:
+//   ROLE: RUNTIME
+//   MAP_MODE: EXPORTS
+// END_MODULE_CONTRACT
+// START_MODULE_MAP
+//   KEY_WORKSPACE_ROOT - Preference key for the active workspace root.
+//   KEY_MIGRATION_NS - Preference namespace for the migration marker.
+//   MIGRATION_SCHEMA_VERSION_ALPHA - Schema identifier for alpha installs.
+//   KEY_APP_VERSION_CHANNEL - Version channel persisted during migration.
+//   PrefsEntry - One entry in the atomic preferences batch.
+//   FilePositionCompare - Expected committed snapshot for a conditional position write.
+//   PrefsStore - JSON-backed preferences and atomic persistence.
+//   PrefsStore::load_from - Read the store at its profile path.
+//   PrefsStore::save - Persist the backing map.
+//   PrefsStore::get - Borrow a preference from the map.
+//   PrefsStore::set - Set a preference in the map.
+//   PrefsStore::all - Borrow the whole preference map.
+//   PrefsState - Committed preferences behind a store mutex.
+//   PrefsState::boot - Load the profile and initialize legacy migration state.
+//   PrefsState::from_path - Load a profile fixture for tests.
+//   PrefsState::get - Clone one preference value.
+//   PrefsState::startup_tab_bar_visibility - Read the canonical visibility choice without writing preferences.
+//   PrefsState::startup_file_position - Clone one position from the committed store.
+//   PrefsState::compare_file_positions - Commit only against the same position store snapshot.
+//   PrefsState::contains_pinned_path - Check exact durable membership of a pinned path.
+//   PrefsState::set - Persist one preference transaction.
+//   PrefsState::set_many - Persist a batch in one atomic transaction.
+//   PrefsState::update - Transform one key under the persistence lock in tests.
+//   PrefsState::update_many - Transform related keys under the persistence lock.
+//   PrefsState::update_many_with_rename - Inject the last write step in a batch update test.
+//   PrefsState::get_many - Read a consistent subset of preference values.
+//   PrefsState::update_with_rename - Inject the last write step in a single-key update test.
+//   PrefsState::public_snapshot - Capture public preferences without private session data.
+//   PrefsState::versioned_public_snapshot - Order the capture of public preferences.
+//   PrefsState::all - Clone the full committed preference map in tests.
+//   PrefsState::replace_from_snapshot - Restore a profile while holding the store lock.
+//   replace_prefs_from_snapshot - Restore a profile without a running preference state.
+//   PinPosition - Requested placement for a path-keyed pin intent.
+//   PinIntent - Supported mutations of the committed pin list.
+//   mt_prefs_mutate_pin - Apply a pin intent using the editor's native document ownership.
+//   mt_prefs_get - Read one allowed preference.
+//   mt_prefs_set - Persist one allowed preference.
+//   mt_prefs_set_many - Persist an allowed preference batch.
+//   mt_prefs_get_many - Read an allowed preference batch.
+//   mt_prefs_get_all - Read the public preference snapshot.
+//   workspace_set_inner - Apply the authorized workspace preference.
+//   mt_workspace_set - Change the workspace for the calling editor.
+//   restore_workspace - Restore the persisted workspace at startup.
+// END_MODULE_MAP
+// START_CHANGE_SUMMARY
+//   - C-EDITOR-TAB-STRIP-DEFAULT: share the read-only startup visibility choice with the native View menu and editor bootstrap.
+//   - C-READING-POSITION-CAS: compare under the rollback-capable preference lock before replacing positions.
+//   - C-COLD-OPEN-POSITION-SNAPSHOT: read one committed position without IO or revision changes.
+//   - C-SIDEBAR-FILES-RECENTS: verify the browser pin fixture against adopted ownership and persisted intent outcomes.
+//   - C-EDITOR-MULTIWINDOW: number public preference reads and notifications in capture order.
+//   - C-EDITOR-MULTIWINDOW T-004: serve a private one-shot recovery notice to the ready primary editor.
+//   - 2026-12-03 C-SIDEBAR-FILES-RECENTS T-020: atomic grouped read/modify/save and path-keyed pin intent with post-commit invalidation.
 //   - 2026-04-29 B3-step-1: lite store + workspace-set + corrupt-fallback.
 //   - 2026-10-15 C-41 T-001: remove the M-025.3
 //     override_unimplemented_follow_system_theme boot override — the
@@ -98,6 +152,7 @@
 //     fresh from_path re-read; the save machinery, get/get_many/all,
 //     from_path, the quarantine path, the migration marker and the
 //     command bodies are untouched, no new command.
+// END_CHANGE_SUMMARY
 
 use crate::m013b::SecurityCtx;
 use crate::mt_paths;
@@ -106,7 +161,7 @@ use serde_json::{Map, Value};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{atomic::{AtomicU64, Ordering}, Mutex};
 use tauri::{Emitter, Manager, State};
 
 const PREFS_FILENAME: &str = "preferences.json";
@@ -279,6 +334,7 @@ impl PrefsStore {
 /// mutability across commands.
 pub struct PrefsState {
     inner: Mutex<PrefsStore>,
+    next_snapshot_revision: AtomicU64,
 }
 
 impl PrefsState {
@@ -287,6 +343,7 @@ impl PrefsState {
         let store = PrefsStore::load_from(path);
         let state = Self {
             inner: Mutex::new(store),
+            next_snapshot_revision: AtomicU64::new(1),
         };
         // Phase-B3a step-7: stamp the alpha channel marker on first
         // launch (or refresh it if an older alpha bumped the schema).
@@ -346,6 +403,7 @@ impl PrefsState {
     pub fn from_path(path: PathBuf) -> Self {
         Self {
             inner: Mutex::new(PrefsStore::load_from(path)),
+            next_snapshot_revision: AtomicU64::new(1),
         }
     }
 
@@ -355,6 +413,34 @@ impl PrefsState {
             .expect("PrefsState mutex poisoned")
             .get(key)
             .cloned()
+    }
+
+    /// Resolve the canonical startup choice without reading aliases or writing defaults.
+    pub(crate) fn startup_tab_bar_visibility(&self) -> bool {
+        self.get("tabBarVisibility").and_then(|value| value.as_bool()).unwrap_or(true)
+    }
+
+    /// Snapshot a single authorized pathname's position without persistence.
+    pub(crate) fn startup_file_position(&self, pathname: &str) -> Value {
+        self.inner
+            .lock()
+            .expect("PrefsState mutex poisoned")
+            .get(KEY_FILE_POSITIONS)
+            .and_then(|store| store.get("files"))
+            .and_then(|files| files.get(pathname))
+            .cloned()
+            .unwrap_or(Value::Null)
+    }
+
+    pub(crate) fn compare_file_positions(&self, expected: Value, value: Value) -> std::io::Result<bool> {
+        self.update_many(|data| file_position_update(data, expected, value))
+    }
+
+    pub(crate) fn contains_pinned_path(&self, path: &str) -> bool {
+        self.inner.lock().expect("PrefsState mutex poisoned")
+            .get(KEY_PINNED_FILES)
+            .and_then(Value::as_array)
+            .is_some_and(|paths| paths.iter().any(|entry| entry.as_str() == Some(path)))
     }
 
     /// C-PREFS-WRITE-TRUTH: transactional on the memory side — the
@@ -478,6 +564,7 @@ impl PrefsState {
     /// (no release between read and write). A None outcome signals
     /// «unchanged» and persists NOTHING — no save, no tmp file, no
     /// rename, no generation change, no broadcast.
+    #[cfg(test)]
     pub fn update(&self, key: &str, transform: impl FnOnce(Option<Value>) -> Option<Value>) -> Result<(), std::io::Error> {
         let mut guard = self.inner.lock().expect("PrefsState mutex poisoned");
         let current = guard.get(key).cloned();
@@ -486,6 +573,46 @@ impl PrefsState {
             return guard.save();
         }
         Ok(())
+    }
+
+    /// Hold the preference lock across a logical edit of related keys.
+    /// The result becomes observable only once the entire edit is saved.
+    pub(crate) fn update_many<T>(
+        &self,
+        edit: impl FnOnce(&Map<String, Value>) -> (Vec<PrefsEntry>, T),
+    ) -> std::io::Result<T> {
+        self.update_many_with_save(edit, PrefsStore::save)
+    }
+
+    fn update_many_with_save<T>(
+        &self,
+        edit: impl FnOnce(&Map<String, Value>) -> (Vec<PrefsEntry>, T),
+        save: impl FnOnce(&PrefsStore) -> std::io::Result<()>,
+    ) -> std::io::Result<T> {
+        let mut guard = self.inner.lock().expect("PrefsState mutex poisoned");
+        let (entries, result) = edit(&guard.data);
+        if entries.is_empty() {
+            return Ok(result);
+        }
+        let batch_size = entries.len();
+        let previous = Self::capture_pre_call_values(&mut guard, entries.iter());
+        for entry in entries {
+            guard.set(entry.key, entry.value);
+        }
+        if let Err(error) = save(&guard) {
+            Self::rollback_captured_values(&mut guard, previous, format!("batch={batch_size}"), &error);
+            return Err(error);
+        }
+        Ok(result)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn update_many_with_rename<T>(
+        &self,
+        edit: impl FnOnce(&Map<String, Value>) -> (Vec<PrefsEntry>, T),
+        rename: &dyn Fn(&Path, &Path) -> std::io::Result<()>,
+    ) -> std::io::Result<T> {
+        self.update_many_with_save(edit, |store| store.save_with_rename(rename))
     }
 
     /// C-SESSION-DURABILITY: the read-batch mirror of set_many — ONE
@@ -578,6 +705,27 @@ impl PrefsState {
         Ok(())
     }
 
+    fn public_preferences(data: &Map<String, Value>) -> Map<String, Value> {
+        data.iter().filter(|(key, _)| !crate::m001_editor_sessions::is_session_preference(key))
+            .map(|(key, value)| (key.clone(), value.clone())).collect()
+    }
+
+    pub(crate) fn public_snapshot(&self) -> Map<String, Value> {
+        let guard = self.inner.lock().expect("PrefsState mutex poisoned");
+        Self::public_preferences(guard.all())
+    }
+
+    pub(crate) fn versioned_public_snapshot(&self) -> Value {
+        let guard = self.inner.lock().expect("PrefsState mutex poisoned");
+        // Number snapshots under the same lock that protects the profile.
+        let revision = self.next_snapshot_revision.fetch_add(1, Ordering::Relaxed);
+        serde_json::json!({
+            "preferencesRevision": revision,
+            "preferences": Self::public_preferences(guard.all()),
+        })
+    }
+
+    #[cfg(test)]
     pub fn all(&self) -> Map<String, Value> {
         self.inner
             .lock()
@@ -632,10 +780,137 @@ pub fn replace_prefs_from_snapshot(
 
 // ─── Tauri commands ─────────────────────────────────────────────────
 
+// START_BLOCK_PIN_INTENT
+// The committed list backs explicit pinned opens. Addition requires an
+// adopted document, while removal and ordering remain app-wide actions.
+const KEY_PINNED_FILES: &str = "pinnedFiles";
+const KEY_FILE_POSITIONS: &str = "filePositions";
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PinPosition {
+    Before,
+    After,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum PinIntent {
+    Set { path: String, pinned: bool },
+    Move { path: String, destination: String, position: PinPosition },
+}
+
+fn pin_edit(
+    intent: PinIntent,
+) -> impl FnOnce(&Map<String, Value>) -> (Vec<PrefsEntry>, bool) {
+    move |data| {
+        let mut seen = std::collections::HashSet::new();
+        let mut paths: Vec<String> = data.get(KEY_PINNED_FILES)
+            .and_then(Value::as_array)
+            .into_iter().flatten()
+            .filter_map(Value::as_str)
+            .filter(|path| !path.is_empty() && !path.contains('\0') && seen.insert(*path))
+            .map(str::to_owned)
+            .collect();
+        let previous = paths.clone();
+        match intent {
+            PinIntent::Set { path, pinned } => {
+                if pinned {
+                    if path.is_empty() || path.contains('\0') || paths.contains(&path) {
+                        return (Vec::new(), false);
+                    }
+                    paths.push(path);
+                } else {
+                    paths.retain(|entry| entry != &path);
+                }
+            }
+            PinIntent::Move { path, destination, position } => {
+                if path == destination || !paths.contains(&destination) {
+                    return (Vec::new(), false);
+                }
+                let Some(source) = paths.iter().position(|entry| entry == &path) else {
+                    return (Vec::new(), false);
+                };
+                let item = paths.remove(source);
+                let target = paths.iter().position(|entry| entry == &destination)
+                    .expect("validated pin destination");
+                paths.insert(target + usize::from(matches!(position, PinPosition::After)), item);
+            }
+        }
+        if paths == previous {
+            return (Vec::new(), false);
+        }
+        (vec![PrefsEntry { key: KEY_PINNED_FILES.to_string(), value: serde_json::json!(paths) }], true)
+    }
+}
+
+fn owns_saved_markdown_pin(
+    windows: &crate::m001_editor_windows::EditorWindows,
+    editor: &crate::m001_editor_windows::EditorTarget,
+    path: &Path,
+) -> bool {
+    // The registry keys adopted documents by their canonical absolute path.
+    path.is_absolute()
+        && path.file_name().and_then(|name| name.to_str()).is_some_and(crate::m_v1_compat::is_markdown)
+        && windows.adopted_owner(path).as_ref() == Some(editor)
+}
+
+/// Apply one idempotent pin operation to the latest persisted order.
+#[tauri::command]
+pub async fn mt_prefs_mutate_pin(
+    intent: PinIntent,
+    app: tauri::AppHandle,
+    prefs: State<'_, PrefsState>,
+    window: tauri::WebviewWindow,
+    windows: State<'_, crate::m001_editor_windows::EditorWindows>,
+) -> Result<bool, String> {
+    if let PinIntent::Set { path, pinned: true } = &intent {
+        let editor = windows.ready_target(window.label()).ok_or("MT_EDITOR_UNAVAILABLE")?;
+        if !owns_saved_markdown_pin(&windows, &editor, Path::new(path)) {
+            return Err("MT_DOCUMENT_PATH_DENIED".into());
+        }
+    }
+    let changed = prefs.update_many(pin_edit(intent)).map_err(|error| error.to_string())?;
+    if changed {
+        if let Err(error) = app.emit("mt::pins::changed", ()) {
+            safe_eprintln!("[Prefs][pins][BLOCK_EMIT_FAILED err={error}]");
+        }
+    }
+    Ok(changed)
+}
+// END_BLOCK_PIN_INTENT
+
 /// Read a single pref by key.
 #[tauri::command]
-pub async fn mt_prefs_get(key: String, prefs: State<'_, PrefsState>) -> Result<Value, String> {
-    Ok(prefs.get(&key).unwrap_or(Value::Null))
+pub async fn mt_prefs_get(
+    key: String,
+    prefs: State<'_, PrefsState>,
+    windows: State<'_, crate::m001_editor_windows::EditorWindows>,
+    sessions: State<'_, crate::m001_editor_sessions::EditorSessions>,
+    window: tauri::WebviewWindow,
+) -> Result<Value, String> {
+    if key == crate::m001_editor_sessions::SESSION_RECOVERY_NOTICE_KEY {
+        return Ok(Value::Bool(
+            windows.ready_target(window.label()).is_some() && sessions.take_boot_recovery_notice(window.label()),
+        ));
+    }
+    let mut map = crate::m001_editor_sessions::EditorSessions::read_preferences(
+        &prefs, &windows, window.label(), vec![key.clone()],
+    );
+    Ok(map.remove(&key).unwrap_or(Value::Null))
+}
+
+#[derive(Deserialize)]
+pub struct FilePositionCompare {
+    expected: Value,
+}
+
+fn file_position_update(data: &Map<String, Value>, expected: Value, value: Value) -> (Vec<PrefsEntry>, bool) {
+    let committed = data.get(KEY_FILE_POSITIONS).unwrap_or(&Value::Null);
+    if committed != &expected {
+        return (Vec::new(), false);
+    }
+    (vec![PrefsEntry { key: KEY_FILE_POSITIONS.into(), value }], true)
 }
 
 /// Write a single pref. Persists synchronously to disk (atomic via
@@ -650,24 +925,42 @@ pub async fn mt_prefs_get(key: String, prefs: State<'_, PrefsState>) -> Result<V
 pub async fn mt_prefs_set(
     key: String,
     value: Value,
+    position_compare: Option<FilePositionCompare>,
     app: tauri::AppHandle,
     prefs: State<'_, PrefsState>,
-) -> Result<(), String> {
-    prefs.set(key.clone(), value).map_err(|e| e.to_string())?;
-    let snapshot = prefs.all();
+) -> Result<Option<bool>, String> {
+    if crate::m001_editor_sessions::is_session_preference(&key) {
+        return Err("MT_EDITOR_SESSION_OWNERSHIP_REQUIRED".into());
+    }
+    if key == KEY_PINNED_FILES {
+        return Err("MT_PREFS_PIN_INTENT_REQUIRED".into());
+    }
+    let accepted = if let Some(compare) = position_compare {
+        if key != KEY_FILE_POSITIONS {
+            return Err("MT_PREFS_POSITION_COMPARE_KEY".into());
+        }
+        if !prefs.compare_file_positions(compare.expected, value).map_err(|e| e.to_string())? {
+            return Ok(Some(false));
+        }
+        Some(true)
+    } else {
+        prefs.set(key.clone(), value).map_err(|e| e.to_string())?;
+        None
+    };
+    let snapshot = prefs.versioned_public_snapshot();
     // Broadcast to all webviews so cross-window listeners (registered
     // once at boot in src/renderer/src/bootstrap-ipc.js) update their
     // store state. Smart-review 2026-05-11 caught the swallowed Result
     // (F-THEME-DIAG: makes a silently-failed emit indistinguishable
     // from "broadcast worked but renderer ignored it" during smoke).
-    if let Err(e) = app.emit("mt::user-preference", &Value::Object(snapshot)) {
+    if let Err(e) = app.emit("mt::user-preference", &snapshot) {
         safe_eprintln!("[Prefs][broadcast][BLOCK_EMIT_FAILED key={key} err={e}]");
     }
     safe_eprintln!(
         "[Prefs][broadcast][BLOCK_FANOUT count={} key={key}]",
         app.webview_windows().len()
     );
-    Ok(())
+    Ok(accepted)
 }
 
 /// C-SESSION-WRITE-ATOMICITY: write a whole preference batch (the
@@ -682,12 +975,18 @@ pub async fn mt_prefs_set_many(
     app: tauri::AppHandle,
     prefs: State<'_, PrefsState>,
 ) -> Result<(), String> {
+    if entries.iter().any(|entry| crate::m001_editor_sessions::is_session_preference(&entry.key)) {
+        return Err("MT_EDITOR_SESSION_OWNERSHIP_REQUIRED".into());
+    }
+    if entries.iter().any(|entry| entry.key == KEY_PINNED_FILES) {
+        return Err("MT_PREFS_PIN_INTENT_REQUIRED".into());
+    }
     prefs.set_many(entries).map_err(|e| e.to_string())?;
-    let snapshot = prefs.all();
+    let snapshot = prefs.versioned_public_snapshot();
     // Same broadcast semantics as mt_prefs_set, once per batch (not once
     // per key): the full snapshot on mt::user-preference to every
     // webview so cross-window listeners stay in sync.
-    if let Err(e) = app.emit("mt::user-preference", &Value::Object(snapshot)) {
+    if let Err(e) = app.emit("mt::user-preference", &snapshot) {
         safe_eprintln!("[Prefs][broadcast][BLOCK_EMIT_FAILED key=set_many err={e}]");
     }
     safe_eprintln!(
@@ -707,8 +1006,12 @@ pub async fn mt_prefs_set_many(
 pub async fn mt_prefs_get_many(
     keys: Vec<String>,
     prefs: State<'_, PrefsState>,
+    windows: State<'_, crate::m001_editor_windows::EditorWindows>,
+    window: tauri::WebviewWindow,
 ) -> Result<Value, String> {
-    let map = prefs.get_many(keys);
+    let map = crate::m001_editor_sessions::EditorSessions::read_preferences(
+        &prefs, &windows, window.label(), keys,
+    );
     safe_eprintln!(
         "[Prefs][get_many][BLOCK_INVOKED keys={}]",
         map.len()
@@ -718,8 +1021,14 @@ pub async fn mt_prefs_get_many(
 
 /// Snapshot all prefs as an object. Useful for renderer bootstrap.
 #[tauri::command]
-pub async fn mt_prefs_get_all(prefs: State<'_, PrefsState>) -> Result<Value, String> {
-    let all = prefs.all();
+pub async fn mt_prefs_get_all(prefs: State<'_, PrefsState>, include_revision: Option<bool>) -> Result<Value, String> {
+    if include_revision == Some(true) {
+        let snapshot = prefs.versioned_public_snapshot();
+        let count = snapshot["preferences"].as_object().map_or(0, Map::len);
+        safe_eprintln!("[Prefs][get_all][BLOCK_INVOKED keys={count}]");
+        return Ok(snapshot);
+    }
+    let all = prefs.public_snapshot();
     safe_eprintln!("[Prefs][get_all][BLOCK_INVOKED keys={}]", all.len());
     Ok(Value::Object(all))
 }
@@ -794,8 +1103,301 @@ pub fn restore_workspace(prefs: &PrefsState, sec: &SecurityCtx) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reading_position_compare_persists_one_current_value_and_refuses_a_stale_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("prefs.json");
+        let prefs = PrefsState::from_path(path.clone());
+        let initial = serde_json::json!({"version": 1, "files": {}});
+        let latest = serde_json::json!({"version": 1, "files": {"/peer.md": {"scrollTop": 22}}});
+        assert!(prefs.compare_file_positions(Value::Null, initial.clone()).unwrap());
+        assert!(prefs.compare_file_positions(initial.clone(), latest.clone()).unwrap());
+
+        let committed_bytes = fs::read(&path).unwrap();
+        assert!(!prefs.compare_file_positions(initial.clone(), initial).unwrap());
+        assert_eq!(fs::read(&path).unwrap(), committed_bytes);
+        assert_eq!(prefs.get(KEY_FILE_POSITIONS), Some(latest.clone()));
+        assert_eq!(PrefsState::from_path(path).get(KEY_FILE_POSITIONS), Some(latest));
+    }
+
+    #[test]
+    fn reading_position_compare_write_failure_rolls_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("prefs.json");
+        let prefs = PrefsState::from_path(path.clone());
+        let latest = serde_json::json!({"version": 1, "files": {"/peer.md": {"scrollTop": 22}}});
+        assert!(prefs.compare_file_positions(Value::Null, latest.clone()).unwrap());
+        let committed_bytes = fs::read(&path).unwrap();
+
+        let failed = prefs.update_many_with_rename(
+            |data| file_position_update(data, latest.clone(), Value::Null),
+            &|_, _| Err(std::io::Error::other("test promotion failure")),
+        );
+
+        assert!(failed.is_err());
+        assert_eq!(prefs.get(KEY_FILE_POSITIONS), Some(latest));
+        assert_eq!(fs::read(path).unwrap(), committed_bytes);
+    }
+
+    #[test]
+    fn cold_open_position_reads_only_the_exact_committed_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("prefs.json");
+        let prefs = PrefsState::from_path(path.clone());
+        assert_eq!(prefs.startup_file_position("/docs/main.md"), Value::Null);
+
+        let record = serde_json::json!({
+            "scrollTop": 120,
+            "muyaIndexCursor": {"anchor": {"line": 8, "ch": 4}, "focus": {"line": 8, "ch": 4}},
+            "savedAt": 100
+        });
+        prefs.set("filePositions".into(), serde_json::json!({
+            "version": 1,
+            "files": {
+                "/docs/main.md": record.clone(),
+                "/other/main.md": {"scrollTop": 299}
+            }
+        })).unwrap();
+        let bytes_before = fs::read(&path).unwrap();
+        let revision_before = prefs.next_snapshot_revision.load(Ordering::Relaxed);
+
+        assert_eq!(prefs.startup_file_position("/docs/main.md"), record);
+        assert_eq!(prefs.startup_file_position("/docs/missing.md"), Value::Null);
+        assert_eq!(fs::read(&path).unwrap(), bytes_before);
+        assert_eq!(prefs.next_snapshot_revision.load(Ordering::Relaxed), revision_before);
+    }
+
+    #[test]
+    fn public_preference_snapshots_order_reads_and_broadcasts_without_session_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("prefs.json");
+        let prefs = PrefsState::from_path(path.clone());
+        prefs.set("fontSize".into(), serde_json::json!(14)).unwrap();
+        let stale = prefs.versioned_public_snapshot();
+        prefs.set_many(vec![
+            PrefsEntry { key: "fontSize".into(), value: serde_json::json!(18) },
+            PrefsEntry { key: crate::m001_editor_sessions::SESSION_KEY.into(), value: serde_json::json!({}) },
+        ]).unwrap();
+        let latest = prefs.versioned_public_snapshot();
+        let hydration = prefs.versioned_public_snapshot();
+        assert_eq!(stale["preferences"]["fontSize"], 14);
+        assert_eq!(latest["preferences"]["fontSize"], 18);
+        assert_eq!(hydration["preferences"], latest["preferences"]);
+        assert_eq!(stale["preferencesRevision"], 1);
+        assert_eq!(latest["preferencesRevision"], 2);
+        assert_eq!(hydration["preferencesRevision"], 3);
+        assert!(latest["preferences"].get(crate::m001_editor_sessions::SESSION_KEY).is_none());
+        assert!(prefs.public_snapshot().get("preferencesRevision").is_none());
+        assert!(PrefsState::from_path(path).get("preferencesRevision").is_none());
+    }
     use serde_json::json;
     use tempfile::TempDir;
+
+    #[test]
+    fn startup_tab_bar_visibility_uses_only_the_canonical_boolean_without_writing() {
+        for (profile, expected) in [
+            (json!({"tabBarVisibility": false, "showTabBar": true}), false),
+            (json!({"tabBarVisibility": true, "tabBarVisible": false}), true),
+            (json!({"tabBarVisibility": null, "showTabBar": false}), true),
+            (json!({"tabBarVisibility": "false", "showTabBar": false}), true),
+            (json!({"tabBarVisible": false}), true),
+        ] {
+            let dir = TempDir::new().unwrap();
+            let path = dir.path().join("preferences.json");
+            let bytes = serde_json::to_vec(&profile).unwrap();
+            std::fs::write(&path, &bytes).unwrap();
+            let prefs = PrefsState::from_path(path.clone());
+
+            assert_eq!(prefs.startup_tab_bar_visibility(), expected, "{profile}");
+            assert_eq!(std::fs::read(path).unwrap(), bytes);
+        }
+    }
+
+    #[test]
+    fn pin_intent_matches_browser_contract_fixture() {
+        use crate::m001_editor_windows::{EditorWindows, OpenAdmission};
+
+        let fixtures: Value = serde_json::from_str(include_str!("../../tests/e2e/fixtures/native-ipc-parity.json")).unwrap();
+        for case in fixtures["pins"].as_array().unwrap() {
+            let name = case["name"].as_str().unwrap();
+            let dir = TempDir::new().unwrap();
+            let root = dir.path().canonicalize().unwrap();
+            let path_for = |name: &str| {
+                // Keep the wire spelling on Windows, where Path::join normalizes
+                // dot segments when the canonical root has a verbatim prefix.
+                let separator = std::path::MAIN_SEPARATOR_STR;
+                let mut spelling = root.as_os_str().to_owned();
+                spelling.push(separator);
+                spelling.push(name.replace('/', separator));
+                spelling.into_string().unwrap()
+            };
+            let as_paths = |names: &Value| names.as_array().unwrap().iter()
+                .map(|name| path_for(name.as_str().unwrap())).collect::<Vec<_>>();
+            let prefs = PrefsState::from_path(root.join("preferences.json"));
+            prefs.set(KEY_PINNED_FILES.into(), json!(as_paths(&case["before"]))).unwrap();
+
+            let windows = EditorWindows::default();
+            let main = windows.register_primary().unwrap();
+            let peer = windows.reserve_editor(None).unwrap();
+            windows.mark_ready(&main);
+            windows.mark_ready(&peer);
+            if let Some(claimed) = case["claimed"].as_str() {
+                let path = root.join(claimed);
+                std::fs::write(&path, "fixture").unwrap();
+                let owner = if case["owner"] == "main" { &main } else { &peer };
+                let OpenAdmission::Deliver(ticket) = windows.reserve_open(owner, path).unwrap() else {
+                    panic!("{name}: expected a claim");
+                };
+                if case["adopted"] == true {
+                    assert!(windows.begin_adoption(owner, &ticket.wire()));
+                    assert!(windows.commit_adoption(owner, &ticket.wire()));
+                }
+            }
+
+            let mut args = case["intent"].clone();
+            for key in ["path", "destination"] {
+                if let Some(name) = args[key].as_str() {
+                    let spelling = path_for(name);
+                    if name.split('/').any(|component| component == "..") {
+                        assert!(
+                            Path::new(&spelling).components().any(
+                                |component| component == std::path::Component::ParentDir
+                            ),
+                            "{name}: fixture must retain its parent-directory component"
+                        );
+                    }
+                    args[key] = json!(spelling);
+                }
+            }
+            let intent: PinIntent = serde_json::from_value(args).unwrap();
+            let result = match &intent {
+                PinIntent::Set { path, pinned: true }
+                    if !owns_saved_markdown_pin(&windows, &main, Path::new(path)) => json!("MT_DOCUMENT_PATH_DENIED"),
+                _ => json!(prefs.update_many(pin_edit(intent)).unwrap()),
+            };
+            assert_eq!(result, case["result"], "{name}");
+            assert_eq!(prefs.get(KEY_PINNED_FILES), Some(json!(as_paths(&case["after"]))), "{name}");
+        }
+    }
+
+    #[test]
+    fn pin_intent_requires_the_live_adopted_saved_markdown_owner() {
+        use crate::m001_editor_windows::{EditorWindows, OpenAdmission};
+        let windows = EditorWindows::default();
+        let primary = windows.register_primary().unwrap();
+        let peer = windows.reserve_editor(None).unwrap();
+        assert!(windows.mark_ready(&primary));
+        assert!(windows.mark_ready(&peer));
+        let directory = TempDir::new().unwrap();
+        let file = directory.path().canonicalize().unwrap().join("notes.md");
+        std::fs::write(&file, "# notes").unwrap();
+
+        assert!(!owns_saved_markdown_pin(&windows, &primary, &file));
+        let OpenAdmission::Deliver(ticket) = windows.reserve_open(&primary, file.clone()).unwrap() else {
+            panic!("expected a new document reservation");
+        };
+        assert!(!owns_saved_markdown_pin(&windows, &primary, &file));
+        assert!(windows.begin_adoption(&primary, &ticket.wire()));
+        assert!(windows.commit_adoption(&primary, &ticket.wire()));
+        assert!(owns_saved_markdown_pin(&windows, &primary, &file));
+        assert!(!owns_saved_markdown_pin(&windows, &peer, &file));
+        assert!(!owns_saved_markdown_pin(&windows, &primary, Path::new("notes.md")));
+        windows.remove(&primary);
+        assert!(!owns_saved_markdown_pin(&windows, &primary, &file));
+    }
+
+    #[test]
+    fn pin_intent_reopen_uses_exact_persisted_membership() {
+        let dir = TempDir::new().unwrap();
+        let profile = dir.path().join("preferences.json");
+        let prefs = PrefsState::from_path(profile.clone());
+        let path = "/example/Left/Twin.md";
+        assert!(!prefs.contains_pinned_path(path));
+        prefs.update_many(pin_edit(PinIntent::Set { path: path.into(), pinned: true })).unwrap();
+        let restored = PrefsState::from_path(profile);
+        assert!(restored.contains_pinned_path(path));
+        assert!(!restored.contains_pinned_path("/example/Right/Twin.md"));
+        restored.update_many(pin_edit(PinIntent::Set { path: path.into(), pinned: false })).unwrap();
+        assert!(!restored.contains_pinned_path(path));
+    }
+
+    #[test]
+    fn pin_intent_is_idempotent_and_reorders_against_committed_paths() {
+        let dir = TempDir::new().unwrap();
+        let file = dir.path().join("preferences.json");
+        let prefs = PrefsState::from_path(file.clone());
+        for path in ["/a.md", "/b.md", "/c.md"] {
+            assert!(prefs.update_many(pin_edit(PinIntent::Set { path: path.into(), pinned: true })).unwrap());
+        }
+        assert!(!prefs.update_many(pin_edit(PinIntent::Set { path: "/a.md".into(), pinned: true })).unwrap());
+        std::thread::scope(|scope| {
+            let add = scope.spawn(|| prefs.update_many(pin_edit(PinIntent::Set {
+                path: "/concurrent.md".into(), pinned: true,
+            })));
+            let reorder = scope.spawn(|| prefs.update_many(pin_edit(PinIntent::Move {
+                path: "/a.md".into(), destination: "/c.md".into(), position: PinPosition::After,
+            })));
+            assert!(add.join().unwrap().unwrap());
+            assert!(reorder.join().unwrap().unwrap());
+        });
+        assert!(prefs.update_many(pin_edit(PinIntent::Set { path: "/c.md".into(), pinned: false })).unwrap());
+        assert!(!prefs.update_many(pin_edit(PinIntent::Move {
+            path: "/b.md".into(), destination: "/c.md".into(), position: PinPosition::Before
+        })).unwrap());
+        assert_eq!(PrefsState::from_path(file).get(KEY_PINNED_FILES),
+            Some(json!(["/b.md", "/a.md", "/concurrent.md"])));
+    }
+
+    #[test]
+    fn pin_intent_preserves_legacy_bytes_on_no_op_and_canonicalizes_on_move() {
+        let dir = TempDir::new().unwrap();
+        let file = dir.path().join("preferences.json");
+        let prefs = PrefsState::from_path(file.clone());
+        prefs.set(KEY_PINNED_FILES.into(), json!([
+            "/a.md", "", "/b.md", "/a.md", "bad\0.md", 42, "/c.md",
+        ])).unwrap();
+        let legacy = std::fs::read(&file).unwrap();
+
+        for intent in [
+            PinIntent::Set { path: "".into(), pinned: true },
+            PinIntent::Set { path: "bad\0.md".into(), pinned: true },
+            PinIntent::Set { path: "/missing.md".into(), pinned: false },
+            PinIntent::Move {
+                path: "/a.md".into(), destination: "/a.md".into(), position: PinPosition::After,
+            },
+            PinIntent::Move {
+                path: "/missing.md".into(), destination: "/b.md".into(), position: PinPosition::Before,
+            },
+            PinIntent::Move {
+                path: "/a.md".into(), destination: "/b.md".into(), position: PinPosition::Before,
+            },
+        ] {
+            assert!(!prefs.update_many(pin_edit(intent)).unwrap());
+        }
+        assert_eq!(std::fs::read(&file).unwrap(), legacy);
+
+        assert!(prefs.update_many(pin_edit(PinIntent::Move {
+            path: "/c.md".into(), destination: "/a.md".into(), position: PinPosition::Before,
+        })).unwrap());
+        assert_eq!(PrefsState::from_path(file).get(KEY_PINNED_FILES),
+            Some(json!(["/c.md", "/a.md", "/b.md"])));
+    }
+
+    #[test]
+    fn pin_failed_write_keeps_the_committed_order_for_the_next_writer() {
+        let dir = TempDir::new().unwrap();
+        let file = dir.path().join("preferences.json");
+        let prefs = PrefsState::from_path(file.clone());
+        prefs.set(KEY_PINNED_FILES.into(), json!(["/a.md", "/b.md"])).unwrap();
+        let fail_rename = |_: &Path, _: &Path| Err(std::io::Error::other("injected pin write failure"));
+        assert!(prefs.update_many_with_rename(pin_edit(PinIntent::Move {
+            path: "/a.md".into(), destination: "/b.md".into(), position: PinPosition::After
+        }), &fail_rename).is_err());
+        assert!(prefs.update_many(pin_edit(PinIntent::Set { path: "/new.md".into(), pinned: true })).unwrap());
+        assert_eq!(PrefsState::from_path(file).get(KEY_PINNED_FILES),
+            Some(json!(["/a.md", "/b.md", "/new.md"])));
+    }
 
     #[test]
     fn first_launch_returns_empty_store() {

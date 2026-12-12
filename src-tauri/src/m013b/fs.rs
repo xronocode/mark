@@ -2,30 +2,15 @@
 // START_MODULE_CONTRACT
 //   PURPOSE: M-002/M-013-B sandboxed native filesystem operations.
 //   SCOPE: Guard paths, regular-file/size reads, text/byte writes and file operations.
-//          Byte callers validate encoding before mutation. Writes remain in-place
-//          with write_all and sync_all; no atomic replacement or crash guarantee.
-//          C-SEC-SAVE-HANDLE fence-before-open invariant: write_validated_bytes
-//          runs its LAST m010_security::check_path re-fence AFTER all directory
-//          mutation (create_dir_all) and immediately before the only opening
-//          syscall (fs::File::create on the re-validated path), denying any
-//          canonical-resolution change introduced inside the window with the
-//          MT_FS_PATH_DENIED family (BLOCK_REVALIDATION_CHANGED). Deny-only-NEW-
-//          links: a link planted in the window changes the re-fence canonical
-//          result and is denied whether it points inward or outward, while every
-//          resolution already present before the window is identical at both
-//          fences and keeps its current allowance or denial. Residual race,
-//          stated not hidden: one kernel pathwalk remains between the re-fence
-//          and the open — std offers no held-descriptor final-component open on
-//          any desktop platform (Unix custom_flags exposes no O_NOFOLLOW
-//          constant; Windows FILE_FLAG_OPEN_REPARSE_POINT covers the final
-//          component only and intermediates still resolve), so closing it needs
-//          the per-platform follow-up (Linux openat2 RESOLVE flags via
-//          libc/rustix, macOS per-component openat with O_NOFOLLOW, Windows
-//          per-component CreateFileW with a junction/mount-point policy) under
-//          its own approval. race_window_hook is declared test-only contract
-//          surface (cfg(test) path-keyed injection seam); outside test builds
-//          it is an inline no-op.
-//   DEPENDS: m010_security, m013b error/state, m014_encoding, bookmarks, std::fs.
+//          Byte callers validate encoding before mutation. Unix publication is
+//          directory-relative and stages complete bytes before the namespace commit.
+//          The shared writer fences resolution after parent creation. An authorized existing
+//          symbolic link resolves to its canonical file; a change in resolution is refused.
+//          Staging and publication retain an authorized directory handle and check the
+//          path again just before switching the destination to the completed file.
+//          race_window_hook is a test-only seam between parent creation and the second fence.
+//   DEPENDS: m010_security, m013b error/state, m013b::fs::atomic_write,
+//            m014_encoding, bookmarks, std::fs, windows-sys (tests).
 //   LINKS: M-002, M-013-B; V-M-002; C-METADATA-SAVE-SAFETY T-001;
 //          .grace/changes/active/C-SEC-SAVE-HANDLE.
 //   ROLE: RUNTIME
@@ -36,7 +21,11 @@
 //   fs_read_inner - sandboxed text read.
 //   mt_fs_read - native text read command.
 //   fs_write_inner - UTF-8 compatibility facade.
+//   fail_next_directory_sync - Test-only failure for the next directory sync on this thread.
 //   fs_write_bytes_inner - sandboxed byte writer after caller prevalidation.
+//   MT_FS_DESTINATION_EXISTS - a destination appeared after explicit creation was authorized.
+//   MT_FS_INCOMPATIBLE_DESTINATION - an existing destination cannot be replaced with its metadata intact.
+//   write_document_bytes - preserve an exclusive-create request through the validated writer.
 //   mt_fs_write - native UTF-8 write command.
 //   set_race_window_hook - Test-only (cfg(test)) race-injection seam setter;
 //     registers a path-keyed action fired between directory mutation and the
@@ -50,6 +39,7 @@
 //   mt_fs_mkdir - native directory creation command.
 //   fs_unlink_inner - validated file removal.
 //   mt_fs_unlink - native file removal command.
+//   mt_fs_trash_item - report ownership conflicts before returning the desktop Trash availability result.
 //   fs_read_binary_inner - regular-file bounded byte read.
 //   mt_fs_read_binary - native binary read command.
 //   fs_write_binary_inner - binary compatibility facade retaining its error command.
@@ -60,6 +50,10 @@
 //   mt_fs_move - native move command.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
+//   - C-FS-ATOMIC-DOCUMENT-WRITE: stage document bytes and publish atomically in the held destination directory.
+//   - C-EDITOR-MULTIWINDOW T-003: use exclusive filesystem creation for newly chosen document paths.
+//   - C-EDITOR-MULTIWINDOW T-003: direct writes and deletion reserve the authorized destination.
+//     Native move reserves both paths and transfers the open document claim on success.
 //   - 2026-11-21 C-SEC-SAVE-HANDLE: fence-before-open invariant in the shared
 //     validated writer — a second full check_path re-fence after
 //     create_dir_all, denial of any canonical-resolution change introduced
@@ -77,14 +71,19 @@
 use crate::m010_security;
 use crate::m010_security::SecurityError;
 use crate::m013b::error::IpcError;
-use crate::m013b::state::SecurityCtx;
+use crate::m013b::state::{GrantedPath, SecurityCtx};
+use crate::m001_editor_windows::{EditorTarget, EditorWindows, PathMutation};
 use crate::m014_encoding;
 use std::fs;
+#[cfg(test)]
 use std::io::Write;
 use std::path::Path;
-#[cfg(test)]
 use std::path::PathBuf;
-use tauri::State;
+use tauri::{Manager, State, WebviewWindow};
+
+mod atomic_write;
+#[cfg(test)]
+pub(crate) use atomic_write::fail_next_directory_sync;
 
 /// 10 MB read ceiling. V-M-002 scenario-2 says 10 MB reads should
 /// succeed without OOM; we set the upper bound at the same level so
@@ -92,15 +91,109 @@ use tauri::State;
 /// silently OOM the editor process. Configurable in B3 prefs.
 pub const MAX_READ_BYTES: u64 = 10 * 1024 * 1024;
 
+enum FileAccess {
+    Owned(GrantedPath),
+    Legacy {
+        path: String,
+        fence: PathBuf,
+        _bookmark: crate::m047_bookmarks::BookmarkAccess,
+    },
+}
+
+impl FileAccess {
+    fn path(&self, command: &str) -> Result<&str, IpcError> {
+        match self {
+            Self::Owned(access) => access.path.to_str().ok_or_else(|| {
+                fs_caller_error(command, "The resolved path is not UTF-8")
+            }),
+            Self::Legacy { path, .. } => Ok(path),
+        }
+    }
+
+    fn canonical(&self, command: &str) -> Result<PathBuf, IpcError> {
+        m010_security::check_path(self.fence(), Path::new(self.path(command)?))
+            .map_err(|error| IpcError::from_security_path(command, error))
+    }
+
+    fn fence(&self) -> &Path {
+        match self {
+            Self::Owned(access) => access.fence(),
+            Self::Legacy { fence, .. } => fence,
+        }
+    }
+}
+
+fn fs_incompatible_error(command: &str, message: &str) -> IpcError {
+    IpcError {
+        code: MT_FS_INCOMPATIBLE_DESTINATION.into(),
+        ..fs_caller_error(command, message)
+    }
+}
+
+fn fs_caller_error(command: &str, message: &str) -> IpcError {
+    IpcError {
+        code: crate::m013b::error::MT_FS_PATH_DENIED.into(),
+        message: message.into(),
+        command: command.into(),
+        planned_phase: String::new(),
+    }
+}
+
+fn resolve_fs_path(
+    context: &SecurityCtx,
+    owner: &EditorTarget,
+    requested: &str,
+    command: &str,
+    reopen_bookmark: bool,
+) -> Result<FileAccess, IpcError> {
+    match context.authorize(owner, Path::new(requested), command) {
+        Ok(access) => Ok(FileAccess::Owned(access)),
+        // The primary editor still has compatibility open routes. They
+        // remain in use until native open admission supplies their grants.
+        Err(_) if owner.label() == "main" => {
+            let bookmark = crate::m047_bookmarks::ensure_access(requested);
+            let path = if reopen_bookmark { bookmark.as_str() } else { requested };
+            Ok(FileAccess::Legacy {
+                path: path.to_owned(),
+                fence: context.sandbox(),
+                _bookmark: bookmark,
+            })
+        }
+        Err(error) => Err(error),
+    }
+}
+
+fn fs_owner(window: &WebviewWindow, command: &str) -> Result<EditorTarget, IpcError> {
+    window.state::<EditorWindows>().target(window.label())
+        .ok_or_else(|| fs_caller_error(command, "The editor window is unavailable"))
+}
+
+fn reserve_file_mutation<'a>(
+    editors: &'a EditorWindows,
+    owner: &EditorTarget,
+    access: &FileAccess,
+    command: &str,
+) -> Result<PathMutation<'a>, IpcError> {
+    let canonical = access.canonical(command)?;
+    editors
+        .reserve_mutation(owner, &[&canonical])
+        .map_err(|code| mutation_error(command, code))
+}
+
+fn mutation_error(command: &str, code: &str) -> IpcError {
+    IpcError {
+        code: code.into(),
+        message: code.into(),
+        command: command.into(),
+        planned_phase: String::new(),
+    }
+}
+
 /// Inner pure-logic read: same body as `mt_fs_read` but takes a sandbox
 /// directly instead of a Tauri `State`. Lets the unit tests exercise the
 /// full code path without booting an app.
 pub(crate) fn fs_read_inner(path: &str, sandbox: &Path) -> Result<String, IpcError> {
     let cmd = "mt::fs::read";
-    // C-15 T-M3: regain sandbox access from a stored security-scoped
-    // bookmark before validation — no bookmark → path passes through.
-    let path_resolved = crate::m047_bookmarks::ensure_access(path);
-    let path: &str = path_resolved.as_str();
     let requested = Path::new(path);
 
     safe_eprintln!("[FsCmd][read][BLOCK_VALIDATE_PATH path={}]", redact(path));
@@ -152,8 +245,12 @@ pub(crate) fn fs_read_inner(path: &str, sandbox: &Path) -> Result<String, IpcErr
 pub async fn mt_fs_read(
     path: String,
     sec: State<'_, SecurityCtx>,
+    window: WebviewWindow,
 ) -> Result<String, IpcError> {
-    fs_read_inner(&path, &sec.sandbox())
+    let command = "mt::fs::read";
+    let owner = fs_owner(&window, command)?;
+    let access = resolve_fs_path(&sec, &owner, &path, command, true)?;
+    fs_read_inner(access.path(command)?, access.fence())
 }
 
 /// Inner pure-logic write — see `fs_read_inner` for rationale.
@@ -162,17 +259,30 @@ pub(crate) fn fs_write_inner(path: &str, content: &str, sandbox: &Path) -> Resul
 }
 
 /// Validated byte writer. Encoding errors must be resolved before this boundary.
+pub(crate) const MT_FS_DESTINATION_EXISTS: &str = "MT_FS_DESTINATION_EXISTS";
+pub(crate) const MT_FS_INCOMPATIBLE_DESTINATION: &str = "MT_FS_INCOMPATIBLE_DESTINATION";
+
 pub(crate) fn fs_write_bytes_inner(path: &str, bytes: &[u8], sandbox: &Path) -> Result<(), IpcError> {
-    write_validated_bytes(path, bytes, sandbox, "mt::fs::write")?;
+    write_document_bytes(path, bytes, sandbox, false)
+}
+
+pub(crate) fn write_document_bytes(
+    path: &str, bytes: &[u8], sandbox: &Path, create_new: bool,
+) -> Result<(), IpcError> {
+    write_validated_bytes(path, bytes, sandbox, "mt::fs::write", create_new)?;
     safe_eprintln!("[FsCmd][write][BLOCK_WRITE_TO_DISK path={} bytes={} fsync=true]", redact(path), bytes.len());
     Ok(())
 }
 
-fn write_validated_bytes(path: &str, bytes: &[u8], sandbox: &Path, cmd: &str) -> Result<(), IpcError> {
+fn write_validated_bytes(
+    path: &str, bytes: &[u8], sandbox: &Path, cmd: &str, create_new: bool,
+) -> Result<(), IpcError> {
     safe_eprintln!("[FsCmd][write][BLOCK_VALIDATE_PATH path={}]", redact(path));
     // (1) C-SEC-SAVE-HANDLE first fence — unchanged M-010 boundary check.
     let validated = m010_security::check_path(sandbox, Path::new(path))
         .map_err(|e| IpcError::from_security_path(cmd, e))?;
+    let created_parents = atomic_write::missing_parents(&validated)
+        .map_err(|e| IpcError::from_io(cmd, e))?;
     // (2) directory mutation — unchanged, still BEFORE the last fence.
     if let Some(parent) = validated.parent() {
         fs::create_dir_all(parent).map_err(|e| IpcError::from_io(cmd, e))?;
@@ -181,7 +291,7 @@ fn write_validated_bytes(path: &str, bytes: &[u8], sandbox: &Path, cmd: &str) ->
     //     between directory mutation and the re-fence; inline no-op outside
     //     test builds (spec C-SEC-SAVE-HANDLE Assumption 3).
     race_window_hook(&validated);
-    // (4) C-SEC-SAVE-HANDLE re-fence — the LAST M-010 validation, after all
+    // (4) C-SEC-SAVE-HANDLE re-fence after all
     //     directory mutation, on the same request string (full check_path:
     //     lexical, NUL/overlong and canonical steps all run again).
     let revalidated = m010_security::check_path(sandbox, Path::new(path))
@@ -198,15 +308,34 @@ fn write_validated_bytes(path: &str, bytes: &[u8], sandbox: &Path, cmd: &str) ->
             sandbox: validated.display().to_string(),
         }));
     }
-    // (6) the ONLY opening syscall — on the path the last fence validated,
-    //     with no filesystem work between (4) and here (the comparison is pure).
-    //     Residual single-pathwalk race between (4) and this open is stated in
-    //     the module contract, not hidden.
-    let mut file = fs::File::create(&revalidated).map_err(|e| IpcError::from_io(cmd, e))?;
-    // (7) unchanged in-place, non-atomic write semantics.
-    file.write_all(bytes).map_err(|e| IpcError::from_io(cmd, e))?;
-    file.sync_all().map_err(|e| IpcError::from_io(cmd, e))?;
-    Ok(())
+    atomic_write::write(
+        &revalidated,
+        bytes,
+        cmd,
+        create_new,
+        &created_parents,
+        || {
+            let current = m010_security::check_path(sandbox, Path::new(path))
+                .map_err(|e| IpcError::from_security_path(cmd, e))?;
+            if current != revalidated {
+                return Err(fs_caller_error(cmd, "The resolved document path changed during save"));
+            }
+            Ok(())
+        },
+    )
+}
+
+#[cfg(test)]
+fn open_validated_write_target(path: &Path, command: &str, create_new: bool) -> Result<fs::File, IpcError> {
+    let result = if create_new { fs::File::create_new(path) } else { fs::File::create(path) };
+    result.map_err(|error| {
+        let exists = create_new && error.kind() == std::io::ErrorKind::AlreadyExists;
+        let mut error = IpcError::from_io(command, error);
+        if exists {
+            error.code = MT_FS_DESTINATION_EXISTS.into();
+        }
+        error
+    })
 }
 
 // ── C-SEC-SAVE-HANDLE: fence-before-open race-window seam ──
@@ -269,10 +398,14 @@ pub async fn mt_fs_write(
     path: String,
     content: String,
     sec: State<'_, SecurityCtx>,
+    window: WebviewWindow,
 ) -> Result<(), IpcError> {
-    // C-24: folder grants cover writes beside a document (assets/).
-    crate::m047_bookmarks::ensure_access_for_write(&path);
-    fs_write_inner(&path, &content, &sec.sandbox())
+    let command = "mt::fs::write";
+    let owner = fs_owner(&window, command)?;
+    let access = resolve_fs_path(&sec, &owner, &path, command, false)?;
+    let editors = window.state::<EditorWindows>();
+    let _reservation = reserve_file_mutation(&editors, &owner, &access, command)?;
+    fs_write_inner(access.path(command)?, &content, access.fence())
 }
 
 /// Plain JSON-cloneable file stats. Preserves the v1.2.3 contextBridge
@@ -330,16 +463,17 @@ pub(crate) fn fs_stat_inner(path: &str, sandbox: &Path) -> Result<FsStat, IpcErr
 pub async fn mt_fs_stat(
     path: String,
     sec: State<'_, SecurityCtx>,
+    window: WebviewWindow,
 ) -> Result<FsStat, IpcError> {
-    fs_stat_inner(&path, &sec.sandbox())
+    let command = "mt::fs::stat";
+    let owner = fs_owner(&window, command)?;
+    let access = resolve_fs_path(&sec, &owner, &path, command, false)?;
+    fs_stat_inner(access.path(command)?, access.fence())
 }
 
 /// Inner pure-logic readdir — see `fs_read_inner` for rationale.
 pub(crate) fn fs_readdir_inner(path: &str, sandbox: &Path) -> Result<Vec<String>, IpcError> {
     let cmd = "mt::fs::readdir";
-    // C-15 T-M3: folder bookmark rescue (sidebar trees, watcher roots).
-    let path_resolved = crate::m047_bookmarks::ensure_access(path);
-    let path: &str = path_resolved.as_str();
     let requested = Path::new(path);
 
     let validated = m010_security::check_path(sandbox, requested)
@@ -362,8 +496,12 @@ pub(crate) fn fs_readdir_inner(path: &str, sandbox: &Path) -> Result<Vec<String>
 pub async fn mt_fs_readdir(
     path: String,
     sec: State<'_, SecurityCtx>,
+    window: WebviewWindow,
 ) -> Result<Vec<String>, IpcError> {
-    fs_readdir_inner(&path, &sec.sandbox())
+    let command = "mt::fs::readdir";
+    let owner = fs_owner(&window, command)?;
+    let access = resolve_fs_path(&sec, &owner, &path, command, true)?;
+    fs_readdir_inner(access.path(command)?, access.fence())
 }
 
 pub(crate) fn fs_mkdir_inner(path: &str, sandbox: &Path) -> Result<(), IpcError> {
@@ -384,10 +522,14 @@ pub(crate) fn fs_mkdir_inner(path: &str, sandbox: &Path) -> Result<(), IpcError>
 pub async fn mt_fs_mkdir(
     path: String,
     sec: State<'_, SecurityCtx>,
+    window: WebviewWindow,
 ) -> Result<(), IpcError> {
-    // C-24: folder grants cover writes beside a document (assets/).
-    crate::m047_bookmarks::ensure_access_for_write(&path);
-    fs_mkdir_inner(&path, &sec.sandbox())
+    let command = "mt::fs::mkdir";
+    let owner = fs_owner(&window, command)?;
+    let access = resolve_fs_path(&sec, &owner, &path, command, false)?;
+    let editors = window.state::<EditorWindows>();
+    let _reservation = reserve_file_mutation(&editors, &owner, &access, command)?;
+    fs_mkdir_inner(access.path(command)?, access.fence())
 }
 
 /// Inner pure-logic unlink — see `fs_read_inner` for rationale.
@@ -416,8 +558,42 @@ pub(crate) fn fs_unlink_inner(path: &str, sandbox: &Path) -> Result<(), IpcError
 pub async fn mt_fs_unlink(
     path: String,
     sec: State<'_, SecurityCtx>,
+    window: WebviewWindow,
 ) -> Result<(), IpcError> {
-    fs_unlink_inner(&path, &sec.sandbox())
+    let command = "mt::fs::unlink";
+    let owner = fs_owner(&window, command)?;
+    let access = resolve_fs_path(&sec, &owner, &path, command, false)?;
+    let editors = window.state::<EditorWindows>();
+    let _reservation = reserve_file_mutation(&editors, &owner, &access, command)?;
+    fs_unlink_inner(access.path(command)?, access.fence())
+}
+
+fn check_desktop_trash(
+    editors: &EditorWindows,
+    owner: &EditorTarget,
+    access: &FileAccess,
+) -> Result<(), IpcError> {
+    let command = "mt::fs-trash-item";
+    let _reservation = reserve_file_mutation(editors, owner, access, command)?;
+    Err(IpcError {
+        code: "MT_FS_TRASH_UNSUPPORTED".into(),
+        message: "Moving files to the desktop Trash is unavailable.".into(),
+        command: command.into(),
+        planned_phase: String::new(),
+    })
+}
+
+/// Inspect ownership even on builds without a desktop Trash implementation.
+#[tauri::command]
+pub async fn mt_fs_trash_item(
+    path: String,
+    sec: State<'_, SecurityCtx>,
+    window: WebviewWindow,
+) -> Result<(), IpcError> {
+    let command = "mt::fs-trash-item";
+    let owner = fs_owner(&window, command)?;
+    let access = resolve_fs_path(&sec, &owner, &path, command, false)?;
+    check_desktop_trash(&window.state::<EditorWindows>(), &owner, &access)
 }
 
 // ── Binary I/O + copy/move (B10 image pipeline) ──
@@ -462,8 +638,12 @@ pub(crate) fn fs_read_binary_inner(path: &str, sandbox: &Path) -> Result<Vec<u8>
 pub async fn mt_fs_read_binary(
     path: String,
     sec: State<'_, SecurityCtx>,
+    window: WebviewWindow,
 ) -> Result<Vec<u8>, IpcError> {
-    fs_read_binary_inner(&path, &sec.sandbox())
+    let command = "mt::fs::read_binary";
+    let owner = fs_owner(&window, command)?;
+    let access = resolve_fs_path(&sec, &owner, &path, command, false)?;
+    fs_read_binary_inner(access.path(command)?, access.fence())
 }
 
 /// Inner binary write — raw bytes, no UTF-8 assumption.
@@ -472,7 +652,7 @@ pub(crate) fn fs_write_binary_inner(
     data: &[u8],
     sandbox: &Path,
 ) -> Result<(), IpcError> {
-    write_validated_bytes(path, data, sandbox, "mt::fs::write_binary")?;
+    write_validated_bytes(path, data, sandbox, "mt::fs::write_binary", false)?;
     safe_eprintln!(
         "[FsCmd][write_binary][BLOCK_WRITE_TO_DISK path={} bytes={} fsync=true]",
         redact(path),
@@ -487,23 +667,33 @@ pub async fn mt_fs_write_binary(
     path: String,
     data: Vec<u8>,
     sec: State<'_, SecurityCtx>,
+    window: WebviewWindow,
 ) -> Result<(), IpcError> {
-    // C-24: folder grants cover writes beside a document (assets/).
-    crate::m047_bookmarks::ensure_access_for_write(&path);
-    fs_write_binary_inner(&path, &data, &sec.sandbox())
+    let command = "mt::fs::write_binary";
+    let owner = fs_owner(&window, command)?;
+    let access = resolve_fs_path(&sec, &owner, &path, command, false)?;
+    let editors = window.state::<EditorWindows>();
+    let _reservation = reserve_file_mutation(&editors, &owner, &access, command)?;
+    fs_write_binary_inner(access.path(command)?, &data, access.fence())
 }
 
 /// Inner copy — validate both paths, std::fs::copy.
-pub(crate) fn fs_copy_inner(
+#[cfg(test)]
+pub(crate) fn fs_copy_inner(src: &str, dest: &str, sandbox: &Path) -> Result<(), IpcError> {
+    fs_copy_between(src, dest, sandbox, sandbox)
+}
+
+fn fs_copy_between(
     src: &str,
     dest: &str,
-    sandbox: &Path,
+    source_fence: &Path,
+    destination_fence: &Path,
 ) -> Result<(), IpcError> {
     let cmd = "mt::fs::copy";
 
-    let val_src = m010_security::check_path(sandbox, Path::new(src))
+    let val_src = m010_security::check_path(source_fence, Path::new(src))
         .map_err(|e| IpcError::from_security_path(cmd, e))?;
-    let val_dest = m010_security::check_path(sandbox, Path::new(dest))
+    let val_dest = m010_security::check_path(destination_fence, Path::new(dest))
         .map_err(|e| IpcError::from_security_path(cmd, e))?;
 
     let meta = fs::metadata(&val_src).map_err(|e| IpcError::from_io(cmd, e))?;
@@ -529,47 +719,84 @@ pub async fn mt_fs_copy(
     src: String,
     dest: String,
     sec: State<'_, SecurityCtx>,
+    window: WebviewWindow,
 ) -> Result<(), IpcError> {
-    // C-24: folder grants cover writes beside a document (assets/).
-    crate::m047_bookmarks::ensure_access_for_write(&dest);
-    fs_copy_inner(&src, &dest, &sec.sandbox())
+    let command = "mt::fs::copy";
+    let owner = fs_owner(&window, command)?;
+    let source = resolve_fs_path(&sec, &owner, &src, command, false)?;
+    let destination = resolve_fs_path(&sec, &owner, &dest, command, false)?;
+    let editors = window.state::<EditorWindows>();
+    let _reservation = reserve_file_mutation(&editors, &owner, &destination, command)?;
+    fs_copy_between(
+        source.path(command)?, destination.path(command)?,
+        source.fence(), destination.fence(),
+    )
 }
 
 /// Inner move — try rename first, fallback to copy+delete on cross-device.
-pub(crate) fn fs_move_inner(
+#[cfg(test)]
+pub(crate) fn fs_move_inner(src: &str, dest: &str, sandbox: &Path) -> Result<(), IpcError> {
+    fs_move_between(src, dest, sandbox, sandbox)
+}
+
+#[cfg(test)]
+fn fs_move_between(
     src: &str,
     dest: &str,
-    sandbox: &Path,
+    source_fence: &Path,
+    destination_fence: &Path,
 ) -> Result<(), IpcError> {
     let cmd = "mt::fs::move";
 
-    let val_src = m010_security::check_path(sandbox, Path::new(src))
+    let val_src = m010_security::check_path(source_fence, Path::new(src))
         .map_err(|e| IpcError::from_security_path(cmd, e))?;
-    let val_dest = m010_security::check_path(sandbox, Path::new(dest))
+    let val_dest = m010_security::check_path(destination_fence, Path::new(dest))
         .map_err(|e| IpcError::from_security_path(cmd, e))?;
 
-    let meta = fs::metadata(&val_src).map_err(|e| IpcError::from_io(cmd, e))?;
+    move_validated_file(&val_src, &val_dest)
+}
+
+fn move_validated_file(source: &Path, destination: &Path) -> Result<(), IpcError> {
+    let cmd = "mt::fs::move";
+    let meta = fs::metadata(source).map_err(|e| IpcError::from_io(cmd, e))?;
     if !meta.is_file() {
-        return Err(IpcError::not_regular_file(cmd, &val_src));
+        return Err(IpcError::not_regular_file(cmd, source));
     }
 
-    if let Some(parent) = val_dest.parent() {
+    if let Some(parent) = destination.parent() {
         fs::create_dir_all(parent).map_err(|e| IpcError::from_io(cmd, e))?;
     }
 
-    match fs::rename(&val_src, &val_dest) {
+    match fs::rename(source, destination) {
         Ok(()) => {}
         Err(e) if e.raw_os_error() == Some(18/* EXDEV */) => {
-            fs::copy(&val_src, &val_dest).map_err(|e| IpcError::from_io(cmd, e))?;
-            fs::remove_file(&val_src).map_err(|e| IpcError::from_io(cmd, e))?;
+            fs::copy(source, destination).map_err(|e| IpcError::from_io(cmd, e))?;
+            fs::remove_file(source).map_err(|e| IpcError::from_io(cmd, e))?;
         }
         Err(e) => return Err(IpcError::from_io(cmd, e)),
     }
     safe_eprintln!(
         "[FsCmd][move][BLOCK_MOVE_DONE src={} dest={}]",
-        redact(src),
-        redact(dest)
+        redact(&source.to_string_lossy()),
+        redact(&destination.to_string_lossy())
     );
+    Ok(())
+}
+
+fn move_owned_file(
+    editors: &EditorWindows,
+    owner: &EditorTarget,
+    source: &FileAccess,
+    destination: &FileAccess,
+) -> Result<(), IpcError> {
+    let command = "mt::fs::move";
+    let source = source.canonical(command)?;
+    let destination = destination.canonical(command)?;
+    let reservation = editors
+        .reserve_move(owner, &source, &destination)
+        .map_err(|code| mutation_error(command, code))?;
+    move_validated_file(&source, &destination)?;
+    reservation.commit_move();
     Ok(())
 }
 
@@ -580,10 +807,13 @@ pub async fn mt_fs_move(
     src: String,
     dest: String,
     sec: State<'_, SecurityCtx>,
+    window: WebviewWindow,
 ) -> Result<(), IpcError> {
-    // C-24: folder grants cover writes beside a document (assets/).
-    crate::m047_bookmarks::ensure_access_for_write(&dest);
-    fs_move_inner(&src, &dest, &sec.sandbox())
+    let command = "mt::fs::move";
+    let owner = fs_owner(&window, command)?;
+    let source = resolve_fs_path(&sec, &owner, &src, command, false)?;
+    let destination = resolve_fs_path(&sec, &owner, &dest, command, false)?;
+    move_owned_file(&window.state::<EditorWindows>(), &owner, &source, &destination)
 }
 
 /// Path redaction for trace logs. V-M-002 marker spec calls for
@@ -599,6 +829,207 @@ fn redact(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exclusive_document_open_preserves_an_entry_published_after_both_paths_were_validated() {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, alias) in [
+            ("exact.md", "exact.md"),
+            ("Case.md", "case.md"),
+            ("État.md", "E\u{301}tat.md"),
+        ] {
+            let first = m010_security::check_path(dir.path(), &dir.path().join(name)).unwrap();
+            let second = m010_security::check_path(dir.path(), &dir.path().join(alias)).unwrap();
+            assert!(!first.exists() && !second.exists(), "{name}, {alias}");
+
+            let mut first_file = open_validated_write_target(&first, "mt::fs::write", true).unwrap();
+            first_file.write_all(b"winning bytes").unwrap();
+            first_file.sync_all().unwrap();
+
+            // The final open uses the same validated paths even though the other
+            // writer has now published a name in this directory.
+            if second.exists() {
+                let error = open_validated_write_target(&second, "mt::fs::write", true).unwrap_err();
+                assert_eq!(error.code, MT_FS_DESTINATION_EXISTS, "{name}, {alias}");
+                assert_eq!(std::fs::read(&second).unwrap(), b"winning bytes");
+            } else {
+                let mut second_file = open_validated_write_target(&second, "mt::fs::write", true).unwrap();
+                second_file.write_all(b"independent name").unwrap();
+                assert_eq!(std::fs::read(&second).unwrap(), b"independent name");
+            }
+            assert_eq!(std::fs::read(&first).unwrap(), b"winning bytes");
+        }
+    }
+
+    #[test]
+    fn native_file_mutation_refuses_another_editors_document_inside_a_shared_grant() {
+        use crate::m001_editor_windows::OpenAdmission;
+        use crate::m013b::state::GrantKind;
+
+        let editors = EditorWindows::default();
+        let owner = editors.reserve_editor(None).unwrap();
+        let caller = editors.reserve_editor(None).unwrap();
+        editors.mark_ready(&owner);
+        editors.mark_ready(&caller);
+        let grants = SecurityCtx::default();
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("shared.md");
+        fs::write(&path, "baseline").unwrap();
+        for editor in [&owner, &caller] {
+            grants.register_editor(editor);
+            grants.grant(editor, root.path(), GrantKind::Tree, None).unwrap();
+        }
+        let command = "mt::fs::write";
+        let path = path.to_str().unwrap();
+        let access = resolve_fs_path(&grants, &caller, path, command, false).unwrap();
+        let canonical = m010_security::check_path(
+            access.fence(), Path::new(access.path(command).unwrap()),
+        ).unwrap();
+        let OpenAdmission::Deliver(ticket) = editors.reserve_open(&owner, canonical).unwrap() else {
+            panic!("expected a native open ticket");
+        };
+        let ticket = ticket.wire();
+        assert!(editors.begin_adoption(&owner, &ticket));
+        assert!(editors.commit_adoption(&owner, &ticket));
+
+        let result = reserve_file_mutation(&editors, &caller, &access, command);
+        assert_eq!(result.err().unwrap().code, "MT_DOCUMENT_PATH_OWNED");
+        assert_eq!(fs::read_to_string(path).unwrap(), "baseline");
+
+        assert_eq!(
+            check_desktop_trash(&editors, &caller, &access).unwrap_err().code,
+            "MT_DOCUMENT_PATH_OWNED"
+        );
+        let parent = resolve_fs_path(
+            &grants, &caller, root.path().to_str().unwrap(), command, false,
+        ).unwrap();
+        assert_eq!(
+            check_desktop_trash(&editors, &caller, &parent).unwrap_err().code,
+            "MT_DOCUMENT_PATH_OWNED"
+        );
+        let owner_access = resolve_fs_path(&grants, &owner, path, command, false).unwrap();
+        assert_eq!(
+            check_desktop_trash(&editors, &owner, &owner_access).unwrap_err().code,
+            "MT_FS_TRASH_UNSUPPORTED"
+        );
+        let _owner_write = reserve_file_mutation(&editors, &owner, &owner_access, command).unwrap();
+        fs_write_inner(owner_access.path(command).unwrap(), "edited", owner_access.fence()).unwrap();
+        assert_eq!(fs::read_to_string(path).unwrap(), "edited");
+    }
+
+    #[test]
+    fn native_move_refuses_owned_targets_and_transfers_claim_only_on_success() {
+        use crate::m001_editor_windows::OpenAdmission;
+        use crate::m013b::state::GrantKind;
+
+        let editors = EditorWindows::default();
+        let owner = editors.reserve_editor(None).unwrap();
+        let other = editors.reserve_editor(None).unwrap();
+        let grants = SecurityCtx::default();
+        let root = tempfile::tempdir().unwrap();
+        let source = root.path().join("source.md");
+        let own_target = root.path().join("already-open.md");
+        let foreign_target = root.path().join("foreign.md");
+        let directory = root.path().join("directory.md");
+        let free_target = root.path().join("renamed.md");
+        fs::write(&source, "original").unwrap();
+        fs::write(&own_target, "own tab").unwrap();
+        fs::write(&foreign_target, "foreign tab").unwrap();
+        fs::create_dir(&directory).unwrap();
+        for editor in [&owner, &other] {
+            grants.register_editor(editor);
+            grants.grant(editor, root.path(), GrantKind::Tree, None).unwrap();
+        }
+        let access = |editor: &EditorTarget, path: &Path| {
+            resolve_fs_path(&grants, editor, path.to_str().unwrap(), "mt::fs::move", false).unwrap()
+        };
+        let adopt = |editor: &EditorTarget, path: &Path| {
+            let path = access(editor, path).canonical("mt::fs::move").unwrap();
+            let OpenAdmission::Deliver(ticket) = editors.reserve_open(editor, path).unwrap() else {
+                panic!("expected a native open ticket");
+            };
+            let ticket = ticket.wire();
+            assert!(editors.begin_adoption(editor, &ticket));
+            assert!(editors.commit_adoption(editor, &ticket));
+            ticket
+        };
+        let ticket = adopt(&owner, &source);
+        adopt(&owner, &own_target);
+        adopt(&other, &foreign_target);
+        let owner_source = access(&owner, &source);
+        let alias = root.path().join("directory.md").join("..").join("source.md");
+        let alias_source = access(&other, &alias);
+        let target = access(&owner, &free_target);
+        let denied = move_owned_file(&editors, &other, &alias_source, &target).unwrap_err();
+        assert_eq!(denied.code, "MT_DOCUMENT_PATH_OWNED");
+
+        for path in [&own_target, &foreign_target] {
+            let denied = move_owned_file(&editors, &owner, &owner_source, &access(&owner, path)).unwrap_err();
+            assert_eq!(denied.code, "MT_DOCUMENT_PATH_OWNED");
+        }
+        let canonical_source = owner_source.canonical("mt::fs::move").unwrap();
+        assert!(move_owned_file(&editors, &owner, &owner_source, &access(&owner, &directory)).is_err());
+        assert_eq!(editors.reserve_open(&other, canonical_source.clone()), Ok(OpenAdmission::Focus(owner.clone())));
+        assert_eq!(fs::read_to_string(&source).unwrap(), "original");
+
+        let canonical_target = target.canonical("mt::fs::move").unwrap();
+        move_owned_file(&editors, &owner, &owner_source, &target).unwrap();
+        assert!(!source.exists());
+        assert_eq!(fs::read_to_string(&free_target).unwrap(), "original");
+        assert_eq!(fs::read_to_string(&own_target).unwrap(), "own tab");
+        assert_eq!(fs::read_to_string(&foreign_target).unwrap(), "foreign tab");
+        assert_eq!(editors.reserve_open(&other, canonical_target), Ok(OpenAdmission::Focus(owner.clone())));
+        assert!(matches!(editors.reserve_open(&other, canonical_source), Ok(OpenAdmission::Deliver(_))));
+        assert!(editors.release_document(&owner, &ticket));
+    }
+
+    #[test]
+    fn native_file_routes_keep_another_editors_paths_outside_the_caller_fence() {
+        use crate::m013b::state::GrantKind;
+
+        let editors = EditorWindows::default();
+        let caller = editors.reserve_editor(None).unwrap();
+        let other = editors.reserve_editor(None).unwrap();
+        let grants = SecurityCtx::default();
+        grants.register_editor(&caller);
+        grants.register_editor(&other);
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("source");
+        let foreign = dir.path().join("foreign");
+        let output = dir.path().join("output");
+        for directory in [&source, &foreign, &output] {
+            fs::create_dir(directory).unwrap();
+        }
+        let original = source.join("source.md");
+        let protected = foreign.join("private.md");
+        let destination = output.join("moved.md");
+        fs::write(&original, "initial").unwrap();
+        fs::write(&protected, "other window").unwrap();
+        grants.grant(&caller, &source, GrantKind::Tree, None).unwrap();
+        grants.grant(&caller, &output, GrantKind::Tree, None).unwrap();
+        grants.grant(&other, &foreign, GrantKind::Tree, None).unwrap();
+
+        for command in ["mt::fs::read", "mt::fs::write", "mt::fs::readdir", "mt::fs::move"] {
+            assert!(resolve_fs_path(&grants, &caller, protected.to_str().unwrap(), command, true).is_err());
+        }
+        let read = resolve_fs_path(&grants, &caller, original.to_str().unwrap(), "mt::fs::read", true).unwrap();
+        assert_eq!(fs_read_inner(read.path("mt::fs::read").unwrap(), read.fence()).unwrap(), "initial");
+        let write = resolve_fs_path(&grants, &caller, original.to_str().unwrap(), "mt::fs::write", false).unwrap();
+        fs_write_inner(write.path("mt::fs::write").unwrap(), "edited", write.fence()).unwrap();
+        let list = resolve_fs_path(&grants, &caller, source.to_str().unwrap(), "mt::fs::readdir", true).unwrap();
+        assert_eq!(fs_readdir_inner(list.path("mt::fs::readdir").unwrap(), list.fence()).unwrap(), ["source.md"]);
+
+        let source = resolve_fs_path(&grants, &caller, original.to_str().unwrap(), "mt::fs::move", false).unwrap();
+        let target = resolve_fs_path(&grants, &caller, destination.to_str().unwrap(), "mt::fs::move", false).unwrap();
+        fs_move_between(
+            source.path("mt::fs::move").unwrap(), target.path("mt::fs::move").unwrap(),
+            source.fence(), target.fence(),
+        ).unwrap();
+        assert!(!original.exists());
+        assert_eq!(fs::read_to_string(destination).unwrap(), "edited");
+        assert_eq!(fs::read_to_string(protected).unwrap(), "other window");
+    }
+
     use crate::m013b::error::{MT_FS_NOT_FOUND, MT_FS_PATH_DENIED};
     use std::fs::write;
     use tempfile::TempDir;
@@ -858,6 +1289,47 @@ mod tests {
         let err = fs_write_inner(target.to_str().unwrap(), "x", dir.path()).unwrap_err();
         assert_eq!(err.code, MT_FS_PATH_DENIED);
         assert!(!target.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn atomic_document_write_keeps_the_open_previous_snapshot() {
+        use std::io::Read;
+
+        let directory = tempfile::tempdir().unwrap();
+        let destination = directory.path().join("document.md");
+        let previous = b"previous complete document\n";
+        let replacement = b"replacement complete document\n";
+        fs::write(&destination, previous).unwrap();
+        let mut existing_reader = fs::File::open(&destination).unwrap();
+
+        fs_write_bytes_inner(destination.to_str().unwrap(), replacement, directory.path()).unwrap();
+
+        let mut existing_snapshot = Vec::new();
+        existing_reader.read_to_end(&mut existing_snapshot).unwrap();
+        assert_eq!(existing_snapshot, previous);
+        assert_eq!(fs::read(destination).unwrap(), replacement);
+        assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 1);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn atomic_document_write_preserves_a_busy_windows_file_and_allows_retry() {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
+
+        let root = TempDir::new().unwrap();
+        let target = root.path().join("document.md");
+        fs::write(&target, b"previous").unwrap();
+        let reader = fs::OpenOptions::new().read(true)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE).open(&target).unwrap();
+        let target_name = target.to_str().unwrap();
+        assert!(fs_write_bytes_inner(target_name, b"replacement", root.path()).is_err());
+        assert_eq!(fs::read(&target).unwrap(), b"previous");
+        drop(reader);
+        fs_write_bytes_inner(target_name, b"replacement", root.path()).unwrap();
+        assert_eq!(fs::read(target).unwrap(), b"replacement");
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
     }
 
     #[test]

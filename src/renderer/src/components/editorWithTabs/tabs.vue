@@ -1,13 +1,22 @@
 <template>
-  <div class="editor-tabs">
+  <div ref="strip" class="editor-tabs">
     <div ref="tabContainer" class="scrollable-tabs">
-      <ul ref="tabDropContainer" class="tabs-container">
+      <ul
+        ref="tabDropContainer"
+        class="tabs-container"
+        @pointerdown.capture="onTabPointerDown"
+        @click.capture="suppressClickFromDrag"
+      >
         <li
           v-for="file of tabs"
           :key="file.id"
           :title="file.pathname"
           :class="{ active: currentFile.id === file.id, unsaved: !file.isSaved }"
           :data-id="file.id"
+          :aria-current="currentFile.id === file.id ? 'true' : undefined"
+          :aria-description="pinnedStore.isPinned(file.pathname) ? t('sideBar.tree.pinned') : undefined"
+          tabindex="0"
+          @keydown="handleTabKeydown($event, file)"
           @click.stop="selectFile(file)"
           @click.middle="closeTab(file.id)"
           @contextmenu.prevent="handleContextMenu($event, file)"
@@ -23,6 +32,14 @@
             class="tab-lock-badge"
             :title="t('tabs.lockedTitle')"
           ></chrome-icon>
+          <chrome-icon
+            v-if="pinnedStore.isPinned(file.pathname)"
+            name="pin-solid"
+            :size="11"
+            class="tab-lock-badge"
+            :title="t('sideBar.tree.pinned')"
+            aria-hidden="true"
+          />
           <span>{{ file.filename }}</span>
           <!-- C-MULTI-SOURCE-WORKSPACE: duplicate-filename disambiguation —
                a dimmed owning-root (or parent-directory) suffix appears
@@ -51,13 +68,28 @@
         </li>
       </ul>
     </div>
+    <button
+      v-if="tabsOverflow"
+      ref="overflowButton"
+      type="button"
+      class="open-documents-toggle"
+      tabindex="0"
+      :aria-label="t('menu.view.openDocuments')"
+      :title="t('menu.view.openDocuments')"
+      :aria-expanded="openDocuments"
+      aria-haspopup="dialog"
+      aria-controls="editor-open-documents"
+      @click.stop="bus.emit('mt::toggle-open-documents', $event.currentTarget)"
+    >
+      <chrome-icon name="documents" :size="16" aria-hidden="true" />
+    </button>
     <!-- C-FIX-009-RECENTLY-CLOSED: the count-badged recovery button sits
          left of the + (owner mockup); the popover reopens one entry or
          all, and clears. Rendered only while the history is non-empty. -->
     <div
       v-if="recentlyClosedCount > 0"
       ref="recentlyClosedToggleRef"
-      class="recently-closed-toggle"
+      class="recently-closed-toggle strip-action"
       :class="{ open: recentlyClosedOpen }"
       role="button"
       tabindex="0"
@@ -104,9 +136,15 @@
         </button>
       </div>
     </teleport>
-    <div class="new-file" @click.stop="newFile()">
+    <button
+      type="button"
+      class="new-file strip-action"
+      :aria-label="t('menu.file.newTab')"
+      :title="t('menu.file.newTab')"
+      @click.stop="newFile()"
+    >
       <chrome-icon name="plus" :size="16" aria-hidden="true"></chrome-icon>
-    </div>
+    </button>
   </div>
 </template>
 
@@ -114,6 +152,13 @@
 // FILE: src/renderer/src/components/editorWithTabs/tabs.vue
 // VERSION: 1.7.0
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-TAB-STRIP-DEFAULT T-040: ignore the release click of a cancelled tab drag until a fresh primary press.
+//   - C-EDITOR-TAB-STRIP-DEFAULT T-040: restore focus if keyed projection moves the focused tab.
+//   - C-EDITOR-TAB-STRIP-DEFAULT: cancel rendered copy when its captured document is no longer current.
+//   - 2026-12-04 C-EDITOR-TAB-STRIP-DEFAULT T-040: render committed pins first and constrain reorder to their canonical group.
+//   - 2026-12-04 C-EDITOR-TAB-STRIP-DEFAULT T-030: expose the persistent, named New Tab button to pointer and keyboard.
+//   - 2026-12-03 C-SIDEBAR-FILES-RECENTS T-040: measure the intrinsic tab
+//     track and expose the stationary Open documents control on overflow.
 //   - 2026-10-22 v1.8.0: C-MULTI-SOURCE-WORKSPACE — duplicate-filename
 //     disambiguation: while two or more open tabs share a filename, each
 //     label gains a dimmed suffix naming the owning workspace root (or
@@ -145,8 +190,9 @@
 //     reuse the editor pipeline).
 //   - 2026-09-16 v1.1.0: auto-scroll the strip so the active tab is always visible (C-6) — activation via cycling, sidebar, close-to-neighbor, restore, or reorder no longer leaves the active tab off-screen.
 //   - 2026-09-16 v1.2.0: ResizeObserver on the strip re-reveals the active tab after container resize (C-7).
+//   - 2026-12-03 C-SIDEBAR-FILES-RECENTS T-050: Dragula gestures can complete as a local pin or an editor tab reorder.
 // END_CHANGE_SUMMARY
-import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount, toRaw } from 'vue'
 import { useEditorStore } from '@/store/editor'
 import { findOwningRoot, useProjectStore } from '@/store/project'
 import { useLayoutStore } from '@/store/layout'
@@ -157,7 +203,9 @@ import { useI18n } from 'vue-i18n'
 import autoScroll from 'dom-autoscroller'
 import dragula from 'dragula'
 import { showContextMenu } from '../../contextMenu/tabs'
+import { createEditorPinDrag } from '../../contextMenu/tabs/pinDrag'
 import { computeActiveTabScroll } from '@/util/tabsScroll'
+import { documentOwner } from '@/util/documentSnapshot'
 import { formatRelativeTime } from '@/util/relativeTime'
 import { pathBasename, shortenMiddle } from '@/util/pathDisplay'
 import { ChromeIcon } from '../icons/chromeIcons.js'
@@ -165,16 +213,30 @@ import bus from '../../bus'
 
 const { t } = useI18n()
 
+defineProps({
+  openDocuments: Boolean
+})
+
 const editorStore = useEditorStore()
 const layoutStore = useLayoutStore()
 const recentlyClosedStore = useRecentlyClosedStore()
 
-const { currentFile, tabs } = storeToRefs(editorStore)
+const pinnedStore = usePinnedStore()
+const { currentFile, displayedTabs: tabs } = storeToRefs(editorStore)
 
+const strip = ref(null)
+const overflowButton = ref(null)
+const tabsOverflow = ref(false)
 const tabContainer = ref(null)
 const tabDropContainer = ref(null)
 let autoScroller = null
 let drake = null
+let dragSource = null
+let dragDestination = null
+let stopDragValidation
+let suppressDragClick = false
+let userScrolledPastActive = false
+const pinDrag = createEditorPinDrag(() => layoutStore.showSideBar)
 
 // Computed properties
 
@@ -206,10 +268,55 @@ const duplicateSuffix = (file) => {
 }
 // END_BLOCK_DUPLICATE_SUFFIX
 
+const reorderDestination = (source, container, sibling) => {
+  const groupFor = (node) => {
+    const file = editorStore.tabs.find(({ id }) => id === node?.dataset.id)
+    return file ? pinnedStore.isPinned(file.pathname) : undefined
+  }
+  const group = groupFor(source)
+  if (group === undefined) return null
+  const candidates = [...container.children].filter((node) => node !== source && !node.classList.contains('gu-mirror'))
+  const reference = sibling === source ? source.nextElementSibling : sibling
+  const index = reference && candidates.includes(reference) ? candidates.indexOf(reference) : candidates.length
+  const next = candidates[index]
+  if (next && groupFor(next) === group) return { toId: next.dataset.id, position: 'before' }
+  const previous = candidates[index - 1]
+  return previous && groupFor(previous) === group ? { toId: previous.dataset.id, position: 'after' } : null
+}
+
+const unchangedDragTab = (snapshot, id) => {
+  const file = editorStore.tabs.find((tab) => tab.id === id)
+  const captured = snapshot.get(id)
+  return !!file && !!captured && captured.tab === toRaw(file) &&
+    captured.path === file.pathname && captured.pinned === pinnedStore.isPinned(file.pathname)
+}
+
 // Methods incorporated from tabsMixins
 const selectFile = (file) => {
   if (file.id !== currentFile.value.id) {
     editorStore.UPDATE_CURRENT_FILE(file)
+  }
+}
+
+// A destination change can cancel the drag while the pointer is still down.
+const onTabPointerDown = (event) => {
+  if (event.isPrimary && event.button === 0) suppressDragClick = false
+}
+
+const suppressClickFromDrag = (event) => {
+  if (!suppressDragClick || event.detail === 0) return
+  event.preventDefault()
+  event.stopPropagation()
+}
+
+const handleTabKeydown = (event, file) => {
+  if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault()
+    selectFile(file)
+  } else if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+    event.preventDefault()
+    const rect = event.currentTarget.getBoundingClientRect()
+    void handleContextMenu({ clientX: rect.left, clientY: rect.bottom }, file)
   }
 }
 
@@ -306,39 +413,52 @@ onBeforeUnmount(() => {
 // guard matters because dragula clones the dragged li — data-id included —
 // into this same ul; today the original precedes the mirror in document
 // order, and the guard keeps that invariant from silently mattering.
-const scrollActiveTabIntoView = () => {
+const activeTabScrollTarget = () => {
   const container = tabContainer.value
   const activeId = currentFile.value && currentFile.value.id
-  if (!container || !activeId) return
+  if (!container || !activeId) return null
   const activeTab = container.querySelector(`li[data-id="${activeId}"]:not(.gu-mirror)`)
-  if (!activeTab) return
+  if (!activeTab) return null
   // offsetLeft is relative to the offsetParent (the position:relative ul),
   // which coincides with the scroll-content origin while the ul and
   // .scrollable-tabs keep zero padding/border/margin.
-  const target = computeActiveTabScroll({
+  return computeActiveTabScroll({
     activeLeft: activeTab.offsetLeft,
     activeWidth: activeTab.offsetWidth,
     scrollLeft: container.scrollLeft,
     viewportWidth: container.clientWidth
   })
-  if (target !== null) {
-    // The strip element clamps the write to [0, scrollWidth - clientWidth].
-    container.scrollLeft = target
-  }
+}
+
+const scrollActiveTabIntoView = () => {
+  if (userScrolledPastActive) return
+  const target = activeTabScrollTarget()
+  if (target !== null) tabContainer.value.scrollLeft = target
 }
 // END_BLOCK_SCROLL_ACTIVE_TAB_INTO_VIEW
 
-// Watch the active id plus the tab order as ONE primitive: Vue dedups
-// watcher sources with Object.is, so an array-returning getter would fire on
-// every tracked re-run even when id and order are unchanged (e.g. LOAD_CHANGE
-// restoring the same id). Reorder/add/remove can move the active tab
-// off-screen while its id stays the same — hence the order in the source.
+// Observe primitive sources so unchanged IDs and order do not repeat
+// layout work when a document snapshot is refreshed.
 watch(
-  () => {
-    const activeId = (currentFile.value && currentFile.value.id) || ''
-    return `${activeId}\u0000${tabs.value.map((t) => t.id).join('\u0000')}`
-  },
-  () => nextTick(scrollActiveTabIntoView)
+  [() => currentFile.value?.id || '', () => tabs.value.map(({ id }) => id).join('\u0000')],
+  ([activeId, order], [previousActiveId, previousOrder]) => {
+    if (activeId !== previousActiveId) {
+      userScrolledPastActive = false
+    } else if (activeId && activeTabScrollTarget() !== null) {
+      userScrolledPastActive = true
+    }
+    const focusedTab = order !== previousOrder ? document.activeElement : null
+    const restoreFocus = focusedTab?.parentElement === tabDropContainer.value
+    void nextTick(() => {
+      scrollActiveTabIntoView()
+      // Moving a keyed node can drop its native focus even though the
+      // same tab survives. Leave an intentionally focused control alone.
+      if (restoreFocus && document.activeElement === document.body &&
+          focusedTab.parentElement === tabDropContainer.value && focusedTab.getClientRects().length) {
+        focusedTab.focus({ preventScroll: true })
+      }
+    })
+  }
 )
 
 // Re-showing the hidden tab bar (view toggle) restarts from scrollLeft 0 —
@@ -346,13 +466,52 @@ watch(
 watch(
   () => layoutStore.showTabBar,
   (visible) => {
-    if (visible) nextTick(scrollActiveTabIntoView)
+    if (visible) {
+      userScrolledPastActive = false
+      nextTick(scrollActiveTabIntoView)
+    }
   }
 )
 
 // A container resize (window resize) can clip the active tab without any
 // store change (C-7); feature-detected because jsdom has no ResizeObserver.
 let resizeObserver = null
+let fitFrame = null
+
+// The max-content track and strip widths are independent of the button.
+// Existing strip actions have fixed flex bases and are excluded from the
+// full usable width. Resize observations and content changes share one pass.
+const scheduleTabFit = () => {
+  if (fitFrame !== null) return
+  fitFrame = requestAnimationFrame(() => {
+    fitFrame = null
+    const stripWidth = strip.value.getBoundingClientRect().width
+    const actionWidth = Array.from(strip.value.querySelectorAll('.strip-action')).reduce(
+      (total, element) => total + element.getBoundingClientRect().width, 0
+    )
+    const overflow = layoutStore.showTabBar && tabs.value.length > 0 && stripWidth > 0 &&
+      tabDropContainer.value.getBoundingClientRect().width > stripWidth - actionWidth
+    if (overflow === tabsOverflow.value) return
+    const wasFocused = document.activeElement === overflowButton.value
+    tabsOverflow.value = overflow
+    nextTick(() => {
+      scrollActiveTabIntoView()
+      if (wasFocused && document.activeElement === document.body) {
+        bus.emit('mt::open-documents-editor-fallback')
+      }
+    })
+  })
+}
+
+watch(() => layoutStore.showTabBar, (visible) => {
+  if (!visible && document.activeElement === overflowButton.value) {
+    nextTick(() => {
+      if (document.activeElement === document.body) bus.emit('mt::open-documents-editor-fallback')
+    })
+  }
+  scheduleTabFit()
+})
+watch(recentlyClosedCount, scheduleTabFit, { flush: 'post' })
 
 const handleTabScroll = (event) => {
   // Use mouse wheel value first but prioritize X value more (e.g. touchpad input).
@@ -364,6 +523,7 @@ const handleTabScroll = (event) => {
   const tabs = tabContainer.value
   const newLeft = Math.max(0, Math.min(tabs.scrollLeft + delta, tabs.scrollWidth))
   tabs.scrollLeft = newLeft
+  userScrolledPastActive = activeTabScrollTarget() !== null
 }
 
 const closeTab = (tabId) => {
@@ -448,14 +608,21 @@ const copyAsMarkdown = (tabId) => {
 // the handler fires after the document swap settles (the same 150 ms
 // budget the command palette's focusEditorAndExecute uses).
 const COPY_DOCUMENT_SETTLE_MS = 150
+let pendingDocumentCopy
+watch([currentFile, () => currentFile.value?.pathname], () => {
+  clearTimeout(pendingDocumentCopy)
+}, { flush: 'sync' })
+
 const copyDocumentAs = ({ kind, tabId }) => {
   const tab = tabs.value.find((f) => f.id === tabId)
-  if (!tab) return
-  if (currentFile.value && currentFile.value.id !== tab.id) {
-    editorStore.UPDATE_CURRENT_FILE(tab)
-  }
-  setTimeout(() => {
-    bus.emit(kind === 'html' ? 'copyAsHtmlRich' : 'copyAsStructuredText')
+  if (!tab || editorStore.documentWindowClosing) return
+  clearTimeout(pendingDocumentCopy)
+  if (currentFile.value?.id !== tab.id && editorStore.UPDATE_CURRENT_FILE(tab) === false) return
+  const owner = { ...documentOwner(tab), pathname: tab.pathname }
+  pendingDocumentCopy = setTimeout(() => {
+    if (editorStore.documentWindowClosing || !editorStore.tabs.includes(tab) ||
+        toRaw(currentFile.value) !== toRaw(tab)) return
+    bus.emit(kind === 'html' ? 'copyAsHtmlRich' : 'copyAsStructuredText', owner)
   }, COPY_DOCUMENT_SETTLE_MS)
 }
 
@@ -463,14 +630,6 @@ const handleContextMenu = (event, tab) => {
   if (tab.id) {
     showContextMenu(event, tab)
   }
-}
-
-// C-51 T-002: Pin/Unpin the tab's file into the persisted Pinned sidebar
-// section (tab context menu). Untitled tabs have no pathname — no-op.
-const pinFile = (tabId) => {
-  const tab = tabs.value.find((f) => f.id === tabId)
-  if (!tab || !tab.pathname) return
-  usePinnedStore().TOGGLE_PIN(tab.pathname)
 }
 
 onMounted(() => {
@@ -483,7 +642,6 @@ onMounted(() => {
   bus.on('TABS::show-in-folder', showInFolder)
   bus.on('TABS::toggle-lock', toggleLock)
   bus.on('TABS::toggle-split-view', toggleSplitView)
-  bus.on('TABS::pin-file', pinFile)
   bus.on('TABS::copy-as-markdown', copyAsMarkdown)
   bus.on('TABS::copy-document-as', copyDocumentAs)
   bus.on('EDITOR_TABS::change-max-width', changeMaxWidth)
@@ -498,23 +656,73 @@ onMounted(() => {
     direction: 'horizontal',
     revertOnSpill: true,
     mirrorContainer: tabDropContainer.value,
-    ignoreInputTextSelection: false
-  }).on('drop', (el, target, source, sibling) => {
-    // Current tab that was dropped and need to be reordered.
-    const droppedId = el.getAttribute('data-id')
-    // This should be the next tab (tab | ... | el | sibling | tab | ...) but may be
-    // the mirror image or null (tab | ... | el | sibling or null) if last tab.
-    const nextTabId = sibling && sibling.getAttribute('data-id')
-    const isLastTab = !sibling || sibling.classList.contains('gu-mirror')
-    if (!droppedId || (sibling && !nextTabId)) {
-      console.error('Tab reorder error: invalid tab IDs')
-      return
+    ignoreInputTextSelection: false,
+    accepts: (element, target, _source, sibling) => {
+      dragDestination = reorderDestination(element, target, sibling)
+      return !!dragDestination
     }
-
-    editorStore.EXCHANGE_TABS_BY_ID({
-      fromId: droppedId,
-      toId: isLastTab ? null : nextTabId
-    })
+  }).on('drag', (el) => {
+    const tab = editorStore.tabs.find(({ id }) => id === el.dataset.id)
+    if (!tab) return
+    suppressDragClick = true
+    dragSource = {
+      id: tab.id,
+      element: el,
+      next: el.nextElementSibling,
+      focused: document.activeElement === el,
+      snapshot: new Map(editorStore.tabs.map((item) => [item.id, {
+        tab: toRaw(item),
+        path: item.pathname,
+        pinned: pinnedStore.isPinned(item.pathname)
+      }]))
+    }
+    const { id, snapshot } = dragSource
+    pinDrag.start(tab, () => drake.cancel(true))
+    stopDragValidation?.()
+    stopDragValidation = watch([
+      () => pinnedStore.pinnedFiles.slice(),
+      () => editorStore.tabs.map((item) => [item, item.pathname])
+    ], () => {
+      if (!unchangedDragTab(snapshot, id) ||
+          (dragDestination && !unchangedDragTab(snapshot, dragDestination.toId))) pinDrag.cancel()
+    }, { flush: 'sync' })
+  }).on('dragend', () => {
+    const finished = dragSource
+    stopDragValidation?.()
+    stopDragValidation = undefined
+    pinDrag.end()
+    dragSource = null
+    dragDestination = null
+    if (finished?.focused) {
+      void nextTick(() => {
+        if (document.activeElement !== document.body) return
+        if (finished.element.isConnected && finished.element.getClientRects().length) {
+          finished.element.focus({ preventScroll: true })
+        } else {
+          bus.emit('mt::open-documents-editor-fallback')
+        }
+      })
+    }
+  }).on('drop', (el, _target, source, sibling) => {
+    pinDrag.end()
+    // A dropped tab without an id, or a real (non-mirror) sibling without an id,
+    // is a DOM shape the reorder cannot map back to a tab. Log it; the DOM is
+    // still restored below and no move is applied. The drag mirror as sibling
+    // is a valid boundary (see reorderDestination).
+    const siblingInvalid = !!sibling && !sibling.classList.contains('gu-mirror') && !sibling.getAttribute('data-id')
+    if (!el.getAttribute('data-id') || siblingInvalid) {
+      console.error('Tab reorder error: invalid tab IDs')
+    }
+    const original = dragSource
+    if (!original) return
+    const destination = reorderDestination(el, source, sibling)
+    // Dragula moves the live DOM node. Restore the old order before Vue
+    // applies the canonical move so it can keep each keyed tab on its node.
+    source.insertBefore(el, original.next?.parentNode === source ? original.next : null)
+    if (destination && unchangedDragTab(original.snapshot, el.dataset.id) &&
+        unchangedDragTab(original.snapshot, destination.toId)) {
+      editorStore.EXCHANGE_TABS_BY_ID({ fromId: el.dataset.id, ...destination })
+    }
   })
 
   // Scroll when dragging a tab to the beginning or end of the tab container.
@@ -532,6 +740,7 @@ onMounted(() => {
 
   if (typeof ResizeObserver !== 'undefined') {
     resizeObserver = new ResizeObserver((entries) => {
+      scheduleTabFit()
       const entry = entries[entries.length - 1]
       // display:none reports zero width; the showTabBar watcher owns that
       // transition instead.
@@ -540,7 +749,10 @@ onMounted(() => {
       }
     })
     resizeObserver.observe(tabs)
+    resizeObserver.observe(strip.value)
+    resizeObserver.observe(tabDropContainer.value)
   }
+  scheduleTabFit()
 })
 
 onBeforeUnmount(() => {
@@ -556,9 +768,18 @@ onBeforeUnmount(() => {
   if (resizeObserver) {
     resizeObserver.disconnect()
   }
+  if (fitFrame !== null) cancelAnimationFrame(fitFrame)
+  if (document.activeElement === overflowButton.value) {
+    nextTick(() => {
+      if (document.activeElement === document.body) bus.emit('mt::open-documents-editor-fallback')
+    })
+  }
+  stopDragValidation?.()
   if (drake) {
+    pinDrag.cancel()
     drake.destroy()
   }
+  clearTimeout(pendingDocumentCopy)
 
   // Remove event listeners
   bus.off('TABS::close-this', closeTab)
@@ -570,7 +791,6 @@ onBeforeUnmount(() => {
   bus.off('TABS::show-in-folder', showInFolder)
   bus.off('TABS::toggle-lock', toggleLock)
   bus.off('TABS::toggle-split-view', toggleSplitView)
-  bus.off('TABS::pin-file', pinFile)
   bus.off('TABS::copy-as-markdown', copyAsMarkdown)
   bus.off('TABS::copy-document-as', copyDocumentAs)
   bus.off('EDITOR_TABS::change-max-width', changeMaxWidth)
@@ -614,21 +834,20 @@ svg.unsaved-dot {
   position: relative;
   display: flex;
   flex-direction: row;
-  height: 35px;
+  height: var(--editor-tab-strip-height, 35px);
+  flex-shrink: 0;
   user-select: none;
   box-shadow: 0px 0px 9px 2px rgba(0, 0, 0, 0.1);
   overflow: hidden;
-  &:hover > .new-file {
-    opacity: 1 !important;
-  }
 }
 .scrollable-tabs {
   flex: 0 1 auto;
+  min-width: 0;
   height: 35px;
   overflow: hidden;
 }
 .tabs-container {
-  min-width: min-content;
+  width: max-content;
   list-style: none;
   margin: 0;
   padding: 0;
@@ -649,6 +868,7 @@ svg.unsaved-dot {
     font-size: 12px;
     line-height: 35px;
     height: 35px;
+    flex: 0 0 auto;
     max-width: 280px;
     border-top-right-radius: 15px;
     border-top-left-radius: 15px;
@@ -669,8 +889,9 @@ svg.unsaved-dot {
       margin-right: 2px;
       color: var(--editorColor50);
     }
-    &:focus {
-      outline: none;
+    &:focus-visible {
+      outline: 2px solid var(--chromeAccent);
+      outline-offset: -3px;
     }
     &:hover {
       background: var(--floatBgColor) !important;
@@ -717,21 +938,44 @@ svg.unsaved-dot {
     }
   }
 }
+.open-documents-toggle {
+  flex: 0 0 32px;
+  min-height: 28px;
+  margin-left: auto;
+  border: 0;
+  border-radius: 6px;
+  align-self: center;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  color: var(--editorColor80);
+}
+.open-documents-toggle:hover,
+.open-documents-toggle[aria-expanded='true'] {
+  background: var(--floatHoverColor);
+}
+.open-documents-toggle:focus-visible {
+  outline: 2px solid var(--chromeAccent);
+  outline-offset: -2px;
+}
+
 .editor-tabs > .new-file {
   flex: 0 0 35px;
   width: 35px;
   height: 35px;
-  border-right: none;
+  border: 0;
+  padding: 0;
   background: transparent;
   display: flex;
   align-items: center;
   justify-content: space-around;
   cursor: pointer;
   color: var(--editorColor50);
-  opacity: 0;
-  &.always-visible {
-    opacity: 1;
-  }
+}
+
+.editor-tabs > .new-file:focus-visible {
+  outline: 2px solid var(--chromeAccent);
+  outline-offset: -2px;
 }
 
 .editor-tabs > .new-file:hover {
@@ -748,6 +992,7 @@ svg.unsaved-dot {
   z-index: 9999 !important;
   opacity: 0.8;
   cursor: grabbing;
+  pointer-events: none;
 }
 .gu-hide {
   display: none !important;

@@ -82,6 +82,11 @@
     ],
     "default": "default"
   },
+  "showRecentTab": {
+    "description": "Appearance--Show the Recent tab in the sidebar.",
+    "type": "boolean",
+    "default": true
+  },
   "treeShowAllFiles": {
     "description": "General--Show all files in the folder tree (not only Markdown).",
     "type": "boolean",
@@ -388,9 +393,9 @@
     "default": false
   },
   "tabBarVisibility": {
-    "description": "View--Whether the tabs are shown.--internal",
+    "description": "Appearance--Show editor tabs",
     "type": "boolean",
-    "default": false
+    "default": true
   },
   "outlineRailVisible": {
     "description": "View--Whether the «On this page» outline rail is shown (View › Outline; it also self-hides below 1000 px of editor width and in source/split/diff modes).--internal",

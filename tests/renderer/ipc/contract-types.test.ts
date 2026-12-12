@@ -8,15 +8,16 @@
 import { IpcError, IpcErrorCode } from '@/ipc/contract/types'
 
 describe('IpcErrorCode', () => {
-  it('exposes the four stable error codes', () => {
+  it('exposes the five stable error codes', () => {
     expect(IpcErrorCode.UNKNOWN_COMMAND).toBe('MT_IPC_UNKNOWN_COMMAND')
     expect(IpcErrorCode.TIMEOUT).toBe('MT_IPC_TIMEOUT')
     expect(IpcErrorCode.VALIDATION).toBe('MT_IPC_VALIDATION')
     expect(IpcErrorCode.UNKNOWN_CHANNEL).toBe('MT_IPC_UNKNOWN_CHANNEL')
+    expect(IpcErrorCode.BACKEND).toBe('MT_IPC_BACKEND')
   })
 
-  it('is a frozen-shape object with exactly 4 keys', () => {
-    expect(Object.keys(IpcErrorCode)).toHaveLength(4)
+  it('is a frozen-shape object with exactly 5 keys', () => {
+    expect(Object.keys(IpcErrorCode)).toHaveLength(5)
   })
 })
 

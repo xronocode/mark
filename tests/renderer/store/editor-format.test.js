@@ -34,6 +34,25 @@ const fixture = async (pathname = '/tmp/format.md') => {
 }
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers() })
 describe('editor text and format ownership', () => {
+  it('distinguishes an adoption timeout from a file encoding error in the open notice', async () => {
+    const { store } = await fixture()
+    const notification = (await import('@/services/notification')).default
+    const { i18n } = await import('@/i18n')
+    notification.notify.mockClear()
+
+    store._notifyFileOpenError('MT_OPEN_ADOPTION_TIMEOUT')
+    store._notifyFileOpenError('MT_ENC_LOSSY')
+
+    expect(notification.notify).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      title: i18n.global.t('workspace.fileOpenFailedTitle'),
+      message: ''
+    }))
+    expect(notification.notify).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      title: i18n.global.t('workspace.fileOpenFailedTitle'),
+      message: i18n.global.t('fileFormat.errors.lossyRead')
+    }))
+  })
+
   it.each(['', '/tmp/format.md'])('keeps dirty text/history/cursor through every format action on %s', async pathname => {
     const { store, tab } = await fixture(pathname)
     store.LISTEN_FOR_CONTENT_CHANGE({ id: tab.id, markdown: 'NEW?\n\n' })

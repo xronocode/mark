@@ -22,13 +22,18 @@
 //   BookmarkError - typed creation, state, serialization and persistence failure.
 //   remember - atomically persist a granted bookmark or return a typed failure
 //   report_persistence_failure - queue a content-free warning while keeping current access
-//   install_warning_notifier - install the main-renderer wakeup callback
-//   take_persistence_warning - consume a pending warning only for the main window.
-//   ensure_access - resolve/refresh a stored bookmark, start accessing, return the path
-//   ensure_access_for_write - C-24: start the scope of the nearest bookmarked ancestor before a write
+//   install_warning_notifier - install the live editor wakeup callback
+//   take_persistence_warning - consume a pending warning only after native editor admission.
+//   ensure_access - Resolve a stored bookmark and carry its temporary access through a file operation.
+//   BookmarkAccess - Resolved filesystem path and its optional native scope lease.
+//   BookmarkAccess::as_str - Borrow the resolved filesystem path while retaining access.
+//   BookmarkAccess::is_scoped - Whether a security-scoped acquisition succeeded.
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - 2026-12-05 C-EDITOR-MULTIWINDOW: lease acquired bookmark access across editor operations and release it after the final user.
+//     An acquired ancestor scope covers the requested child without replacing the child pathname.
+//   - C-EDITOR-MULTIWINDOW: coalesce bookmark warnings for consumption by a ready editor.
 //   - 2026-11-15 C-BOOKMARK-PERSISTENCE-DURABILITY: atomic snapshot commit
 //     before memory/eviction; typed failures and queued visible warnings.
 //   - 2026-09-21 C-15 T-113: initial module — sandbox persistence for
@@ -40,7 +45,7 @@
 //     form (grace lint closure).
 // END_CHANGE_SUMMARY
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
@@ -76,11 +81,6 @@ fn state() -> &'static Mutex<Store> {
             .filter(|s| s.version == STORE_VERSION);
         Mutex::new(loaded.unwrap_or_default())
     })
-}
-
-fn active_set() -> &'static Mutex<HashSet<String>> {
-    static ACTIVE: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
-    ACTIVE.get_or_init(|| Mutex::new(HashSet::new()))
 }
 
 // START_BLOCK_BOOKMARK_TRANSACTION
@@ -303,72 +303,109 @@ pub fn report_persistence_failure(error: &BookmarkError) {
     }
 }
 
-pub fn take_persistence_warning(window_label: &str) -> bool {
-    // Settings has a separate Pinia store and no mounted notification stack.
-    // Only the window that can render the visible notice owns consumption.
-    window_label == "main" && WARNING_PENDING.swap(false, std::sync::atomic::Ordering::SeqCst)
+pub fn take_persistence_warning(ready_editor: bool) -> bool {
+    ready_editor && WARNING_PENDING.swap(false, std::sync::atomic::Ordering::SeqCst)
 }
 // END_BLOCK_BOOKMARK_WARNING_QUEUE
 
-/// Pre-read rescue hook: if a bookmark exists for `path`, resolve it
-/// (refreshing when stale), start the security scope, and return the
-/// (possibly refreshed) path. Otherwise return the input unchanged.
-pub fn ensure_access(path: &str) -> String {
-    #[cfg(target_os = "macos")]
-    {
-        let b64 = {
-            let st = state().lock().unwrap();
-            st.bookmarks.get(path).cloned()
+#[cfg(any(target_os = "macos", test))]
+struct ActiveScopes<T> {
+    entries: HashMap<PathBuf, (T, usize)>,
+}
+
+#[cfg(any(target_os = "macos", test))]
+impl<T> ActiveScopes<T> {
+    fn new() -> Self {
+        Self {
+            entries: HashMap::new(),
+        }
+    }
+
+    fn acquire(&mut self, path: &std::path::Path, start: impl FnOnce() -> Option<T>) -> bool {
+        if let Some((_, leases)) = self.entries.get_mut(path) {
+            *leases += 1;
+            return true;
+        }
+        let Some(scope) = start() else {
+            return false;
         };
-        if let Some(b64) = b64 {
-            if let Some(blob) = b64_decode(&b64) {
-                if let Some(resolved) = imp::resolve_bookmark(&blob) {
-                    let resolved_str = resolved.to_string_lossy().into_owned();
-                    let mut active = active_set().lock().unwrap();
-                    if active.insert(resolved_str.clone()) {
-                        imp::start_accessing(&resolved);
-                    }
-                    // refresh stale bookmarks so moves survive
-                    if resolved_str != path {
-                        if let Err(error) = remember(&resolved_str) {
-                            report_persistence_failure(&error);
-                        }
-                    }
-                    return resolved_str;
-                }
+        self.entries.insert(path.to_owned(), (scope, 1));
+        true
+    }
+
+    fn release(&mut self, path: &std::path::Path) {
+        if let Some((_, leases)) = self.entries.get_mut(path) {
+            *leases -= 1;
+            if *leases == 0 {
+                self.entries.remove(path);
             }
         }
     }
-    path.to_string()
+}
+
+/// The resolved path and the access acquired for this use. Keep this value
+/// alive across the operation, or in a live editor's explicit grant.
+pub(crate) struct BookmarkAccess {
+    path: String,
+    #[cfg(target_os = "macos")]
+    _lease: Option<imp::ScopeLease>,
+}
+
+impl BookmarkAccess {
+    pub(crate) fn as_str(&self) -> &str {
+        &self.path
+    }
+
+    pub(crate) fn is_scoped(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            self._lease.is_some()
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            false
+        }
+    }
+}
+
+/// Resolve a saved location, keeping any acquired access until this lease
+/// and its other live users have finished.
+pub(crate) fn ensure_access(path: &str) -> BookmarkAccess {
+    #[cfg(target_os = "macos")]
+    {
+        let saved = state().lock().ok().and_then(|store| {
+            let key = covering_ancestor(path, store.bookmarks.keys())?;
+            let blob = store
+                .bookmarks
+                .get(&key)
+                .and_then(|encoded| b64_decode(encoded))?;
+            Some((key, blob))
+        });
+        if let Some((key, blob)) = saved {
+            if let Some((resolved, lease)) = imp::resolve_and_acquire(blob) {
+                let resolved = resolved.to_string_lossy().into_owned();
+                if lease.is_some() && resolved != key {
+                    if let Err(error) = remember(&resolved) {
+                        report_persistence_failure(&error);
+                    }
+                }
+                // A bookmark for a moved exact resource may redirect an
+                // explicit open. An ancestor scope never rewrites a child path.
+                return BookmarkAccess {
+                    path: if key == path { resolved } else { path.into() },
+                    _lease: lease,
+                };
+            }
+        }
+    }
+    BookmarkAccess {
+        path: path.into(),
+        #[cfg(target_os = "macos")]
+        _lease: None,
+    }
 }
 
 // START_BLOCK_WRITE_ACCESS_COVERING
-/// C-24: before a write (assets/ image, mkdir, copy), regain access through
-/// the bookmark of the nearest granted ancestor folder. A file grant alone
-/// does not cover its siblings in the sandbox; a folder grant covers the
-/// whole subtree. No covering bookmark → nothing to do (non-MAS writes and
-/// already-active scopes pass through).
-pub fn ensure_access_for_write(path: &str) {
-    #[cfg(target_os = "macos")]
-    {
-        let anc = {
-            let st = state().lock().unwrap();
-            covering_ancestor(path, st.bookmarks.keys())
-        };
-        if let Some(anc) = anc {
-            // Already started this session: no re-resolve, no store write.
-            let started = active_set().lock().unwrap().contains(&anc);
-            if !started {
-                ensure_access(&anc);
-            }
-        }
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = path;
-    }
-}
-
 /// The longest stored key that is `path` itself or a parent folder of it.
 pub(crate) fn covering_ancestor<'a, I>(path: &str, keys: I) -> Option<String>
 where
@@ -416,7 +453,7 @@ mod imp {
     use core_foundation_sys::url::{
         kCFURLBookmarkCreationWithSecurityScope, kCFURLBookmarkResolutionWithSecurityScope,
         CFURLCreateBookmarkData, CFURLCreateByResolvingBookmarkData,
-        CFURLStartAccessingSecurityScopedResource,
+        CFURLStartAccessingSecurityScopedResource, CFURLStopAccessingSecurityScopedResource,
     };
     use std::path::{Path, PathBuf};
 
@@ -448,7 +485,7 @@ mod imp {
         Some(data.bytes().to_vec())
     }
 
-    pub fn resolve_bookmark(blob: &[u8]) -> Option<PathBuf> {
+    pub(super) fn resolve_bookmark(blob: &[u8]) -> Option<CFURL> {
         let data = CFData::from_buffer(blob);
         let mut stale: core_foundation_sys::base::Boolean = 0;
         let mut err: core_foundation_sys::error::CFErrorRef = std::ptr::null_mut();
@@ -469,21 +506,141 @@ mod imp {
             }
             return None;
         }
-        let url = unsafe { CFURL::wrap_under_create_rule(url_ref) };
-        url.to_path()
+        Some(unsafe { CFURL::wrap_under_create_rule(url_ref) })
     }
 
-    pub fn start_accessing(path: &Path) {
-        let url = cfurl(path);
-        unsafe {
-            CFURLStartAccessingSecurityScopedResource(url.as_concrete_TypeRef());
+    use super::ActiveScopes;
+    use std::sync::{mpsc, OnceLock};
+
+    enum Request {
+        Acquire {
+            blob: Vec<u8>,
+            reply: mpsc::SyncSender<Option<(PathBuf, bool)>>,
+        },
+        Release(PathBuf),
+    }
+
+    struct OpenScope {
+        url: CFURL,
+    }
+
+    impl Drop for OpenScope {
+        fn drop(&mut self) {
+            // This value is constructed only after a successful start, and
+            // retains the same URL returned by bookmark resolution.
+            unsafe { CFURLStopAccessingSecurityScopedResource(self.url.as_concrete_TypeRef()) }
         }
+    }
+
+    pub(super) struct ScopeLease {
+        path: PathBuf,
+        worker: mpsc::Sender<Request>,
+    }
+
+    impl Drop for ScopeLease {
+        fn drop(&mut self) {
+            let _ = self.worker.send(Request::Release(self.path.clone()));
+        }
+    }
+
+    fn acquire(active: &mut ActiveScopes<OpenScope>, blob: &[u8]) -> Option<(PathBuf, bool)> {
+        let url = resolve_bookmark(blob)?;
+        let path = url.to_path()?;
+        let acquired = active.acquire(&path, || {
+            // Apple requires stopping only a successful start, on the same
+            // security-scoped URL returned by bookmark resolution.
+            let started = unsafe {
+                CFURLStartAccessingSecurityScopedResource(url.as_concrete_TypeRef()) != 0
+            };
+            started.then(|| OpenScope { url })
+        });
+        Some((path, acquired))
+    }
+
+    fn worker() -> Option<&'static mpsc::Sender<Request>> {
+        static WORKER: OnceLock<Option<mpsc::Sender<Request>>> = OnceLock::new();
+        WORKER
+            .get_or_init(|| {
+                let (sender, receiver) = mpsc::channel();
+                // The CFURL values stay on this thread. Senders only hold release
+                // tokens, so stale owner cleanup cannot move or use a native URL.
+                std::thread::Builder::new()
+                    .name("bookmark-scopes".into())
+                    .spawn(move || {
+                        let mut active = ActiveScopes::new();
+                        while let Ok(request) = receiver.recv() {
+                            match request {
+                                Request::Acquire { blob, reply } => {
+                                    let answer = acquire(&mut active, &blob);
+                                    if let Err(mpsc::SendError(Some((path, true)))) =
+                                        reply.send(answer)
+                                    {
+                                        active.release(&path);
+                                    }
+                                }
+                                Request::Release(path) => active.release(&path),
+                            }
+                        }
+                    })
+                    .ok()?;
+                Some(sender)
+            })
+            .as_ref()
+    }
+
+    pub(super) fn resolve_and_acquire(blob: Vec<u8>) -> Option<(PathBuf, Option<ScopeLease>)> {
+        let worker = worker()?;
+        let (reply, answer) = mpsc::sync_channel(1);
+        worker.send(Request::Acquire { blob, reply }).ok()?;
+        let (path, acquired) = answer.recv().ok()??;
+        let lease = acquired.then(|| ScopeLease {
+            path: path.clone(),
+            worker: worker.clone(),
+        });
+        Some((path, lease))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_native_scope_starts_once_and_stops_only_after_its_last_successful_lease() {
+        use std::cell::Cell;
+        use std::path::Path;
+
+        struct Scope<'a>(&'a Cell<usize>);
+        impl Drop for Scope<'_> {
+            fn drop(&mut self) {
+                self.0.set(self.0.get() + 1);
+            }
+        }
+
+        let stops = Cell::new(0);
+        let shared = Path::new("shared");
+        let denied = Path::new("denied");
+        let mut scopes = ActiveScopes::new();
+        assert!(!scopes.acquire(denied, || None));
+        scopes.release(denied);
+        assert_eq!(stops.get(), 0);
+        assert!(scopes.acquire(shared, || Some(Scope(&stops))));
+        assert!(scopes.acquire(shared, || panic!("a second owner must reuse the scope")));
+        scopes.release(shared);
+        assert_eq!(stops.get(), 0);
+        scopes.release(shared);
+        assert_eq!(stops.get(), 1);
+        scopes.release(shared);
+        assert_eq!(stops.get(), 1);
+    }
+
+    #[test]
+    fn a_missing_bookmark_preserves_the_input_without_granting_scope() {
+        let path = "mark-bookmark-unit-test-missing-1259";
+        let access = ensure_access(path);
+        assert_eq!(access.as_str(), path);
+        assert!(!access.is_scoped());
+    }
 
     #[test]
     fn hex_round_trip() {
@@ -548,6 +705,7 @@ mod tests {
         let blob = b64_decode(loaded.bookmarks.get(path).unwrap()).unwrap();
         assert_eq!(
             imp::resolve_bookmark(&blob)
+                .and_then(|url| url.to_path())
                 .unwrap()
                 .canonicalize()
                 .unwrap(),
@@ -700,18 +858,16 @@ mod tests {
 
     #[test]
     fn failure_warning_is_content_free_and_consumed_once() {
-        while take_persistence_warning("main") {}
+        while take_persistence_warning(true) {}
         let error = BookmarkError::Io {
             stage: "write",
             source: std::io::Error::other("sensitive fixture details"),
         };
         report_persistence_failure(&error);
         report_persistence_failure(&error);
-        assert!(!take_persistence_warning("settings"));
-        assert!(!take_persistence_warning("other"));
-        assert!(!take_persistence_warning(""));
-        assert!(take_persistence_warning("main"));
-        assert!(!take_persistence_warning("main"));
+        assert!(!take_persistence_warning(false));
+        assert!(take_persistence_warning(true));
+        assert!(!take_persistence_warning(true));
         assert!(!error.to_string().contains("sensitive"));
     }
 }

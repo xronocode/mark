@@ -461,6 +461,7 @@ describe('projectStore.OPEN_FOLDER dispatcher (C-MULTI-SOURCE-WORKSPACE)', () =>
     vi.mocked(treeCtrl.unlinkDirectory).mockClear()
 
     const handler = ipcWatchSubscribeMock.mock.calls[0][1] as (event: unknown) => Promise<void>
+    ipcFsStatMock.mockRejectedValueOnce({ code: 'MT_FS_NOT_FOUND' })
     await handler({ kind: 'remove', paths: ['/tmp/notes/.hidden.md'] })
 
     expect(treeCtrl.unlinkFile).not.toHaveBeenCalled()

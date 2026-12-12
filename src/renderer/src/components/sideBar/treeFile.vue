@@ -21,17 +21,6 @@
       @keypress.enter="rename"
     />
     <span v-else>{{ file.name }}</span>
-    <!-- C-51 T-011: pin mark at the end of a pinned row (same drawn set as
-         the chrome) so it is clear which files are pinned. -->
-    <span
-      v-if="isPinnedFile"
-      class="pin-mark"
-      :title="t('sideBar.tree.pinned')"
-      role="img"
-      :aria-label="t('sideBar.tree.pinned')"
-    >
-      <chrome-icon name="pin" :size="12"></chrome-icon>
-    </span>
   </div>
 </template>
 
@@ -39,15 +28,16 @@
 // FILE: src/renderer/src/components/sideBar/treeFile.vue
 // VERSION: 2.2.0
 // START_MODULE_CONTRACT
-//   PURPOSE: One file row of the sidebar tree — name only at the shared row inset (C-51 T-013 removed the leading file-type icon), the current file on a soft rounded pill (chromeAccentSoft + accent text), non-Markdown rows dimmed and not openable, the context menu carrying Pin/Unpin (C-51 T-002) and the trailing pin mark on pinned rows (C-51 T-011).
-//   SCOPE: Row rendering (rename input, current/active/dirty state, pinned mark), open-or-select click behaviour, context menu wiring with pin state.
-//   DEPENDS: vue, pinia, store/project, store/editor, store/pinned, ../icons/chromeIcons.js, contextMenu/sideBar, bus, vue-i18n.
+//   PURPOSE: One file row of the sidebar tree — name only at the shared row inset (C-51 T-013 removed the leading file-type icon), the current file on a soft rounded pill (chromeAccentSoft + accent text), non-Markdown rows dimmed and not openable, and the standard tree-file context menu.
+//   SCOPE: Row rendering (rename input, current/active/dirty state), open-or-select click behaviour and context menu wiring.
+//   DEPENDS: vue, pinia, store/project, store/editor, contextMenu/sideBar, bus, vue-i18n.
 //   LINKS: .grace/changes/archive/C-38 T-006 N4 b (accent selection); .grace/changes/archive/C-51 T-001/T-002/T-011/T-013; .grace/graph/runtime.xml M-011; .grace/verification/runtime.xml V-M-011.
 //   ROLE: RUNTIME
 //   MAP_MODE: LOCALS
 // END_MODULE_CONTRACT
 //
 // START_CHANGE_SUMMARY
+//   - 2026-12-03 C-SIDEBAR-FILES-RECENTS T-050: remove the tree pin mark and pin action.
 //   - 2026-11-17 v2.3.0 C-SIDEBAR-MOVE-FILE: the row is draggable and carries its pathname (text/markmark-move-path) so folder rows can accept a sidebar move; click behavior unchanged.
 //   - 2026-10-17 v2.2.0: C-51 T-013 — the leading file-type icon is gone;
 //     the row keeps the shared inset (--sideBarRowInset + the 20px folder
@@ -75,8 +65,6 @@ import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import { useProjectStore } from '@/store/project'
 import { useEditorStore } from '@/store/editor'
-import { usePinnedStore } from '@/store/pinned'
-import { ChromeIcon } from '../icons/chromeIcons.js'
 import { showContextMenu } from '../../contextMenu/sideBar'
 import notice from '@/services/notification'
 import bus from '../../bus'
@@ -94,7 +82,6 @@ const props = defineProps({
 
 const projectStore = useProjectStore()
 const editorStore = useEditorStore()
-const pinnedStore = usePinnedStore()
 
 const { t } = useI18n()
 
@@ -106,13 +93,6 @@ const { renameCache } = storeToRefs(projectStore)
 const { activeItem } = storeToRefs(projectStore)
 const { clipboard } = storeToRefs(projectStore)
 const { currentFile, tabs } = storeToRefs(editorStore)
-
-// START_BLOCK_PINNED_MARK
-// C-51 T-011: trailing pin mark on pinned rows. The pinned store getter is
-// reactive, so pin/unpin from any surface (tree context menu, Pinned
-// section, another window's broadcast) updates the row immediately.
-const isPinnedFile = computed(() => pinnedStore.isPinned(props.file.pathname))
-// END_BLOCK_PINNED_MARK
 
 const isDirty = computed(() => {
   const tab = tabs.value.find((t) => window.fileUtils?.isSamePathSync?.(t.pathname, props.file.pathname))
@@ -192,12 +172,7 @@ onMounted(() => {
     fileEl.value.addEventListener('contextmenu', (event) => {
       event.preventDefault()
       projectStore.CHANGE_ACTIVE_ITEM(props.file)
-      // C-51 T-002: Markdown file rows offer Pin/Unpin; the label keys
-      // on the pinned list at popup time.
-      showContextMenu(event, !!clipboard.value, {
-        isMarkdownFile: !!props.file.isMarkdown,
-        isPinned: pinnedStore.isPinned(props.file.pathname)
-      })
+      showContextMenu(event, !!clipboard.value, true)
     })
   }
 
@@ -269,14 +244,6 @@ onMounted(() => {
 }
 .side-bar-file.dirty > span {
   color: var(--warningColor, #d97706);
-}
-/* C-51 T-011: the trailing pinned mark — theme icon colour, no literals. */
-.side-bar-file > .pin-mark {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  margin-left: 6px;
-  color: var(--sideBarIconColor);
 }
 .side-bar-file.dirty::after {
   content: '';

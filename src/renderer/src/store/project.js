@@ -12,7 +12,7 @@
 //          model (dot-entry parity with the Rust walk), recent-folders
 //          persistence, sidebar context-menu bus handlers, create/rename.
 //   DEPENDS: stores/editor (tabs, FORCE_CLOSE_TAB, APPLY_SAVE_OUTCOME),
-//          stores/layout, stores/pinned, ipc/runtime (watch/fs/prefs),
+//          stores/layout, ipc/runtime (watch/fs/prefs),
 //          services/notification, i18n, util/fileSystem, store/treeCtrl.
 //   LINKS: .grace/graph/features.xml M-036; .grace/verification/features.xml
 //          V-M-036; .grace/changes/archive/C-MULTI-SOURCE-WORKSPACE;
@@ -32,6 +32,9 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - 2026-12-05 C-EDITOR-MULTIWINDOW: discard superseded per-path watch events and restat removals before changing the tree or an open document.
+//   - C-SIDEBAR-FILES-RECENTS: report watcher loss and retry the exact live folder subscription.
+//   - C-SIDEBAR-FILES-RECENTS: retarget the editor subscriptions after a sidebar move.
 //   - 2026-11-23 C-RECENTS-SERIALIZE: every recentFolders read-modify-
 //     write the store runs composes onto ONE module-local chained
 //     queue (recentFoldersQueue, the filePositionStore
@@ -78,8 +81,17 @@ import { i18n } from '../i18n'
 import { getFileStateFromData } from './help'
 import { useLayoutStore } from './layout'
 import { useEditorStore } from './editor'
-import { usePinnedStore } from './pinned'
 import { ipcWatch, ipcFs, ipcPrefs } from '../ipc/runtime'
+import { useNotificationsStore } from './notifications'
+import { isMissingPathError } from '../ipc/runtime/fs'
+
+function fileMutationMessage(error) {
+  const rejection = error?.cause ?? error
+  if (rejection?.code === 'MT_DOCUMENT_PATH_OWNED') {
+    return i18n.global.t('workspace.fileOwnedByAnotherEditor')
+  }
+  return rejection?.message ?? error?.message ?? String(error)
+}
 
 // C-51 notes:
 //   - 2026-10-16 C-51 T-001: the watcher (create/modify) now adds every
@@ -87,8 +99,6 @@ import { ipcWatch, ipcFs, ipcPrefs } from '../ipc/runtime'
 //     as the initial Rust walk — so both event paths agree; the
 //     Markdown-only display rule lives in store/treeFilter.js at the
 //     render level (treeShowAllFiles preference restores everything).
-//   - 2026-10-16 C-51 T-002: SIDEBAR::pin-file bus handler toggles the
-//     active tree file in the persisted Pinned list (store/pinned).
 
 // C-52 notes:
 //   - 2026-10-16 C-52 T-001: OPEN_FOLDER_AS_WORKSPACE opens a folder as
@@ -397,29 +407,61 @@ export const useProjectStore = defineStore('project', {
         })
       }
 
-      // Layout: ensure sidebar shows Files when first root is opened.
+      // Adding a root explicitly reveals Files in this window.
+      layoutStore.sideBarPane = 'files'
       const layout = {
         rightColumn: 'files',
-        showSideBar: true,
-        showTabBar: true
+        showSideBar: true
       }
       layoutStore.SET_LAYOUT(layout)
       layoutStore.DISPATCH_LAYOUT_MENU_ITEMS()
 
-      // C-1 fix: subscribe the file-watcher for this root. Backend
-      // emits debounced WatchEvents on mt::watch::event; the handler
-      // translates them into tree-update events and open-tab change
-      // notifications. Dispose on CLOSE_PROJECT.
-      // C-2: manual listener — this is a store-scope subscription (no
-      // component to unmount); disposal is owned by CLOSE_PROJECT.
-      // C-SEARCH-LIFECYCLE-DISCARD T-005: mint the per-subscription
-      // token BEFORE subscribing so the late .then can prove identity.
+      void this._subscribeProjectWatch(canonical)
+    },
+
+    _subscribeProjectWatch(canonical, recovering = false) {
+      const root = this.projectTrees.find(root => root.pathname === canonical)
+      if (!root) return
+      // If the replacement fails immediately, leave the next retry to the
+      // owner instead of looping on a failing backend.
+      const retryAfter = recovering ? Date.now() + 5000 : 0
       const token = ++watchSubscriptionSeq
       watchTokens.set(canonical, token)
-      ipcWatch
-        .subscribe(canonical, (event) => this._handleWatchEvent(canonical, event), {
-          listener: { manual: true }
-        })
+      const pathEvents = new Map()
+      return ipcWatch
+        .subscribe(canonical, async (event) => {
+          if (watchTokens.get(canonical) !== token) return
+          if (event?.kind === 'fault') {
+            watchTokens.delete(canonical)
+            const dispose = watchDisposers.get(canonical)
+            watchDisposers.delete(canonical)
+            dispose?.()
+            if (Date.now() >= retryAfter) {
+              notice.notify({
+                title: i18n.global.t('workspace.watchInterrupted', { name: root.name }),
+                message: i18n.global.t('workspace.watchReconnecting'),
+                severity: 'warning',
+                source: 'file'
+              })
+              void this._subscribeProjectWatch(canonical, true)
+            } else {
+              this._notifyProjectWatchUnavailable(root)
+            }
+            return
+          }
+          if (!['create', 'modify', 'remove'].includes(event?.kind) || !Array.isArray(event.paths)) return
+          const keys = new Set(event.paths.filter(path => typeof path === 'string').map(canonicalizePath))
+          const revision = Symbol()
+          for (const key of keys) pathEvents.set(key, revision)
+          try {
+            await this._handleWatchEvent(canonical, event, (path) =>
+              watchTokens.get(canonical) === token && pathEvents.get(canonicalizePath(path)) === revision)
+          } finally {
+            for (const key of keys) {
+              if (pathEvents.get(key) === revision) pathEvents.delete(key)
+            }
+          }
+        }, { listener: { manual: true } })
         .then((dispose) => {
           // C-SEARCH-LIFECYCLE-DISCARD T-005: identity re-check before
           // storing — a mismatch means the root was closed or
@@ -433,14 +475,43 @@ export const useProjectStore = defineStore('project', {
             }
             return
           }
-          watchTokens.delete(canonical)
           watchDisposers.set(canonical, dispose)
+          this._dismissProjectWatchNotice(canonical)
           // eslint-disable-next-line no-console
           console.debug(`[ProjectStore][Watcher][SUBSCRIBED] root=${canonical}`)
         })
         .catch((e) => {
           console.error(`[ProjectStore][Watcher][SUBSCRIBE_FAILED] root=${canonical}`, e)
+          if (watchTokens.get(canonical) !== token) return
+          watchTokens.delete(canonical)
+          this._notifyProjectWatchUnavailable(root)
         })
+    },
+
+    _dismissProjectWatchNotice(canonical) {
+      const notifications = useNotificationsStore()
+      const entry = notifications.stack.find(entry => entry.dedupKey === `project-watch-${canonical}`)
+      if (entry) notifications.DISMISS(entry.id)
+    },
+
+    _notifyProjectWatchUnavailable(root) {
+      notice.notify({
+        title: i18n.global.t('workspace.watchInterrupted', { name: root.name }),
+        message: i18n.global.t('workspace.watchUnavailable'),
+        severity: 'warning',
+        source: 'file',
+        sticky: true,
+        dedupKey: `project-watch-${root.pathname}`,
+        actions: [{
+          label: i18n.global.t('sideBar.panes.retry'),
+          handler: () => {
+            // Keep a notice from a closed folder from restarting its replacement.
+            if (this.projectTrees.includes(root) && !watchTokens.has(root.pathname)) {
+              return this._subscribeProjectWatch(root.pathname, true)
+            }
+          }
+        }]
+      })
     },
 
     /**
@@ -451,17 +522,16 @@ export const useProjectStore = defineStore('project', {
      *                                       |"access"|"other"|"any",
      *                paths: string[] }
      *
-     * notify cannot tell file-vs-dir on "remove" (path is gone), so
-     * for removes we dispatch BOTH unlink and unlinkDir — treeCtrl's
-     * helpers no-op when the path isn't present in either set.
+     * A remove can describe the previous file in an atomic replacement.
+     * Check what exists before marking the tree or an open tab as deleted.
      */
-    async _handleWatchEvent(rootPath, event) {
+    async _handleWatchEvent(rootPath, event, isCurrent = () => true) {
       const { kind, paths } = event || {}
       if (!Array.isArray(paths) || paths.length === 0) return
       const editorStore = useEditorStore()
       for (const path of paths) {
         // Defensive scope check (backend already filters by sandbox).
-        if (!isPathContained(path, rootPath)) continue
+        if (typeof path !== 'string' || !isCurrent(path) || !isPathContained(path, rootPath)) continue
         if (isInsideSkippedDir(path)) continue
         // C-MULTI-SOURCE-WORKSPACE: dot-prefixed entries never join the
         // tree model — parity with the Rust walk (m_v1_compat.rs skips
@@ -480,6 +550,7 @@ export const useProjectStore = defineStore('project', {
             if (hiddenEntry) break
             try {
               const stat = await ipcFs.stat(path)
+              if (!isCurrent(path)) break
               if (stat.isDirectory) {
                 this._processTreeEvent('addDir', { pathname: path })
               } else if (stat.isFile) {
@@ -515,8 +586,8 @@ export const useProjectStore = defineStore('project', {
             try {
               stat = await ipcFs.stat(path)
             } catch (e) {
-              // IpcError keeps the backend's structured error as `cause`.
-              if (e?.cause?.code === 'MT_FS_NOT_FOUND') {
+              if (!isCurrent(path)) break
+              if (isMissingPathError(e)) {
                 console.debug(`[ProjectStore][Watcher][BLOCK_RENAME_SOURCE_GONE] path=${path}`)
                 if (!hiddenEntry) {
                   this._processTreeEvent('unlink', { pathname: path })
@@ -529,6 +600,7 @@ export const useProjectStore = defineStore('project', {
               }
               console.debug(`[ProjectStore][Watcher][STAT_FAILED] path=${path}`, e)
             }
+            if (!isCurrent(path)) break
             if (hiddenEntry) {
               // Tree never held it; the open tab (if any) still learns.
               if (this._tabExists(editorStore, path)) {
@@ -558,12 +630,22 @@ export const useProjectStore = defineStore('project', {
             break
           }
           case 'remove': {
-            if (!hiddenEntry) {
+            let stat
+            let missing = false
+            try {
+              stat = await ipcFs.stat(path)
+            } catch (error) {
+              missing = isMissingPathError(error)
+              if (!missing) console.debug(`[ProjectStore][Watcher][STAT_FAILED] path=${path}`, error)
+            }
+            if (!isCurrent(path)) break
+            if (missing && !hiddenEntry) {
               this._processTreeEvent('unlink', { pathname: path })
               this._processTreeEvent('unlinkDir', { pathname: path })
             }
             if (this._tabExists(editorStore, path)) {
-              editorStore.APPLY_FILE_CHANGE('unlink', { pathname: path })
+              if (stat?.isFile) editorStore.APPLY_FILE_CHANGE('change', { pathname: path })
+              else if (missing || stat?.isDirectory) editorStore.APPLY_FILE_CHANGE('unlink', { pathname: path })
             }
             break
           }
@@ -831,6 +913,7 @@ export const useProjectStore = defineStore('project', {
 
     // The shared add+walk flow behind ADD_PROJECT-triggering surfaces.
     async _openFolderAdd(pathname, origin) {
+      if (useEditorStore().documentWindowClosing) return
       const before = this.projectTrees.length
       this.ADD_PROJECT(pathname)
       if (this.projectTrees.length > before) {
@@ -852,6 +935,7 @@ export const useProjectStore = defineStore('project', {
      * no-op with a NOOP_NOT_FOUND marker.
      */
     async CLOSE_PROJECT(rootPathname) {
+      if (useEditorStore().documentWindowClosing) return
       const canonical = canonicalizePath(rootPathname)
       const idx = this.projectTrees.findIndex((r) => r.pathname === canonical)
       if (idx < 0) {
@@ -860,6 +944,7 @@ export const useProjectStore = defineStore('project', {
         return
       }
       this.projectTrees.splice(idx, 1)
+      this._dismissProjectWatchNotice(canonical)
       // eslint-disable-next-line no-console
       console.debug(`[ProjectStore][CLOSE_PROJECT][REMOVE] path=${canonical} remaining=${this.projectTrees.length}`)
       // C-1 fix: tear down the file-watcher subscription. dispose() is
@@ -891,13 +976,6 @@ export const useProjectStore = defineStore('project', {
         const { pathname } = this.activeItem
         window.electron.shell.showItemInFolder(pathname)
       })
-      // C-51 T-002: Pin/Unpin from the tree file context menu — toggles
-      // the active file in the persisted Pinned sidebar list.
-      bus.on('SIDEBAR::pin-file', () => {
-        const { pathname } = this.activeItem
-        if (!pathname) return
-        usePinnedStore().TOGGLE_PIN(pathname)
-      })
       bus.on('SIDEBAR::new', (type) => {
         const { pathname, isDirectory } = this.activeItem
         const dirname = isDirectory ? pathname : window.path.dirname(pathname)
@@ -910,7 +988,7 @@ export const useProjectStore = defineStore('project', {
           notice.notify({
             title: 'Error while deleting',
             type: 'error',
-            message: err.message
+            message: fileMutationMessage(err)
           })
         })
       })
@@ -998,7 +1076,7 @@ export const useProjectStore = defineStore('project', {
         notice.notify({
           title: 'Error while moving',
           type: 'error',
-          message: String(err?.message || err)
+          message: fileMutationMessage(err)
         })
         return false
       }
@@ -1006,14 +1084,8 @@ export const useProjectStore = defineStore('project', {
       // the current file's DIRNAME must follow too, like the tab-move
       // and rename paths.
       const editorStore = useEditorStore()
-      const moved = editorStore.tabs.find((tab) => tab.pathname === src)
-      if (moved) {
-        moved.pathname = dest
-        moved.filename = filename
-        if (editorStore.currentFile && editorStore.currentFile.id === moved.id) {
-          window.DIRNAME = window.path.dirname(dest)
-        }
-      }
+      const moved = editorStore.tabs.filter(tab => tab.pathname === src)
+      if (moved.length) editorStore._retargetFileTabs(moved, dest)
       // Per-pathname stores re-key to the new location (rename's
       // RENAME_IF_NEEDED pattern): table layouts, reading positions and
       // the page-width entry.
@@ -1074,7 +1146,7 @@ export const useProjectStore = defineStore('project', {
           notice.notify({
             title: 'Error in Side Bar',
             type: 'error',
-            message: err.message
+            message: fileMutationMessage(err)
           })
         }).finally(releasePath)
     },

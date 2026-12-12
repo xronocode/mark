@@ -43,6 +43,29 @@ async function installClosedShim(page: Page, documents: Record<string, string> =
         isSymbolicLink: false
       }),
       mt_walk_project: () => null,
+      mt_reopen_closed_files: async ({ entries }: { entries: Array<{ pathname: string, wasActive: boolean }> }) => {
+        const reopened = entries.map((entry) => !entry.pathname.includes('refused'))
+        const successes = entries.map((entry, index) => ({ ...entry, index })).filter(({ index }) => reopened[index])
+        for (const entry of successes) {
+          ;(window as any).__emitFakeEvent('mt::open-new-tab', {
+            pathname: entry.pathname,
+            filename: entry.pathname.split('/').pop(),
+            markdown: documents[entry.pathname] ?? '# reopened',
+            selected: false
+          })
+          for (let attempt = 0; attempt < 100; attempt++) {
+            const app = (document.getElementById('app') as any)?.__vue_app__
+            const tabs = app?.config.globalProperties.$pinia.state.value.editor?.tabs ?? []
+            if (tabs.some((tab: { pathname: string }) => tab.pathname === entry.pathname)) break
+            await new Promise(resolve => setTimeout(resolve, 5))
+          }
+        }
+        const selected = successes.filter(entry => entry.wasActive).at(-1) ?? successes.at(-1)
+        if (selected) {
+          ;(window as any).__emitFakeEvent('mt::activate-owned-document', { pathname: selected.pathname })
+        }
+        return { reopened, selectedIndex: selected?.index ?? null }
+      },
       mt_open_file: (args: any) => {
         const p = Array.isArray(args?.args) ? args.args[0] : args?.pathname
         ;(window as any).__emitFakeEvent('mt::open-new-tab', {
@@ -139,7 +162,7 @@ test.describe('recently closed tabs (FIX-009 current-run recovery)', () => {
     expect(tabs.names[2]).toContain('gamma.md')
     // gamma was the active tab at its close time — deterministic Reopen
     // all re-selects it even though beta reopens first.
-    expect(tabs.active).toContain('gamma.md')
+    await expect.poll(async () => (await tabNames(page)).active).toContain('gamma.md')
     await expect.poll(async () => historyCount(page)).toBe(0)
   })
 
@@ -170,6 +193,24 @@ test.describe('recently closed tabs (FIX-009 current-run recovery)', () => {
     await expect.poll(async () => historyCount(page)).toBe(0)
   })
 
+  test('Reopen all retains refused entries and selects the last acknowledged tab', async ({ page }) => {
+    await boot(page)
+    await openDoc(page, `${ROOT}/alpha.md`)
+    await openDoc(page, `${ROOT}/beta.md`)
+    await openDoc(page, `${ROOT}/refused.md`)
+    await expect.poll(async () => (await tabNames(page)).names.length).toBe(3)
+    await page.locator('.tabs-container li', { hasText: 'refused' }).locator('.close-icon').click()
+    await page.locator('.tabs-container li', { hasText: 'beta' }).locator('.close-icon').click()
+    await expect.poll(async () => historyCount(page)).toBe(2)
+
+    await page.locator('.recently-closed-toggle').click()
+    await page.locator('.recently-closed-popover .rc-reopen-all').click()
+
+    await expect.poll(async () => (await tabNames(page)).active).toContain('beta.md')
+    await expect.poll(async () => historyCount(page)).toBe(1)
+    await expect(page.locator('.tabs-container li', { hasText: 'refused.md' })).toHaveCount(0)
+  })
+
   test('an independent reopen consumes the entry (arrival funnel)', async ({ page }) => {
     await boot(page)
     await openDoc(page, `${ROOT}/alpha.md`)
@@ -184,6 +225,103 @@ test.describe('recently closed tabs (FIX-009 current-run recovery)', () => {
     await expect.poll(async () => (await tabNames(page)).names.length).toBe(2)
     // Consumed history means no strip button.
     await expect(page.locator('.recently-closed-toggle')).toHaveCount(0)
+  })
+
+  for (const membershipChanged of [false, true]) {
+    test(`projects pinned tabs into navigation and restores a mixed Close all batch (pins changed: ${membershipChanged})`, async ({ page }) => {
+      await page.addInitScript((pinnedPath) => {
+        const w = window as any
+        const getPref = w.__mockInvoke.mt_prefs_get
+        w.__mixedClosePinPath = pinnedPath
+        w.__mockInvoke.mt_prefs_get = (args: { key: string }) =>
+          args.key === 'pinnedFiles' ? [w.__mixedClosePinPath] : getPref(args)
+      }, `${ROOT}/gamma.md`)
+      await boot(page)
+      await openThreeDocs(page)
+      const projected = ['gamma.md', 'alpha.md', 'beta.md']
+      await expect.poll(async () => (await tabNames(page)).names).toEqual(projected)
+      const strip = page.locator('.tabs-container')
+      await expect(strip.locator('li').first()).toHaveAttribute('aria-description', 'Pinned')
+
+      await strip.locator('li', { hasText: 'gamma.md' }).click()
+      await page.evaluate(() => (window as any).__emitFakeEvent('mt::menu-invoked', 'tabs.cycleForward'))
+      await expect(strip.locator('li.active')).toContainText('alpha.md')
+
+      await page.evaluate(() => (window as any).__emitFakeEvent('mt::open-documents-menu-invoked', 'view.open-documents'))
+      const list = page.getByRole('dialog', { name: 'Open documents' })
+      await expect(list.locator('.document-name')).toHaveText(projected)
+      await list.getByRole('button', { name: 'Close all' }).click()
+      const welcome = page.locator('.welcome-screen')
+      await expect(welcome).toBeVisible()
+      await page.keyboard.press('Escape')
+      if (membershipChanged) {
+        await page.evaluate((path) => {
+          const w = window as any
+          w.__mixedClosePinPath = path
+          w.__emitFakeEvent('mt::pins::changed', null)
+        }, `${ROOT}/beta.md`)
+      }
+      await welcome.getByText('Reopen all', { exact: false }).click()
+
+      const restored = membershipChanged ? ['beta.md', 'gamma.md', 'alpha.md'] : projected
+      await expect.poll(async () => (await tabNames(page)).names).toEqual(restored)
+      await expect(strip.locator('li.active')).toContainText('alpha.md')
+      await expect(strip.locator('li').first()).toHaveAttribute('aria-description', 'Pinned')
+    })
+  }
+
+  test('a pointer drag reorders within either group and rejects a drop across groups', async ({ page }) => {
+    await page.addInitScript((paths) => {
+      const w = window as any
+      const getPref = w.__mockInvoke.mt_prefs_get
+      w.__mockInvoke.mt_prefs_get = (args: { key: string }) =>
+        args.key === 'pinnedFiles' ? paths : getPref(args)
+    }, [`${ROOT}/beta.md`, `${ROOT}/delta.md`])
+    await boot(page)
+    await openThreeDocs(page)
+    await openDoc(page, `${ROOT}/delta.md`)
+    const strip = page.locator('.tabs-container')
+    const order = () => expect.poll(async () => (await tabNames(page)).names)
+    await order().toEqual(['beta.md', 'delta.md', 'alpha.md', 'gamma.md'])
+    const drag = async (source: string, target: string, fraction: number) => {
+      const from = await strip.locator('li', { hasText: source }).boundingBox()
+      const to = await strip.locator('li', { hasText: target }).boundingBox()
+      if (!from || !to) throw new Error('Both tabs must have a bounding box')
+      await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(to.x + to.width * fraction, to.y + to.height / 2, { steps: 12 })
+      await page.mouse.up()
+    }
+
+    await drag('delta.md', 'beta.md', 0.2)
+    await order().toEqual(['delta.md', 'beta.md', 'alpha.md', 'gamma.md'])
+    await expect(strip.locator('li.active')).toContainText('delta.md')
+    await drag('beta.md', 'gamma.md', 0.8)
+    await order().toEqual(['delta.md', 'beta.md', 'alpha.md', 'gamma.md'])
+    await expect(strip.locator('li.active')).toContainText('delta.md')
+
+    await drag('alpha.md', 'gamma.md', 0.8)
+    await order().toEqual(['delta.md', 'beta.md', 'gamma.md', 'alpha.md'])
+    await expect(strip.locator('li.active')).toContainText('delta.md')
+
+    const from = await strip.locator('li', { hasText: 'alpha.md' }).boundingBox()
+    const to = await strip.locator('li', { hasText: 'gamma.md' }).boundingBox()
+    if (!from || !to) throw new Error('Both tabs must have a bounding box')
+    await page.mouse.move(from.x + 16, from.y + from.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(to.x + to.width * 0.2, to.y + to.height / 2, { steps: 12 })
+    await expect(strip.locator('.gu-mirror')).toHaveCount(1)
+    await page.evaluate((path) => {
+      const app = (document.querySelector('#app') as any).__vue_app__
+      const tabs = app.config.globalProperties.$pinia.state.value.editor.tabs
+      const target = tabs.find((tab: any) => tab.pathname === path)
+      target.pathname = path.replace('gamma.md', 'renamed.md')
+      target.filename = 'renamed.md'
+    }, `${ROOT}/gamma.md`)
+    await expect(strip.locator('.gu-mirror')).toHaveCount(0)
+    await page.mouse.up()
+    await order().toEqual(['delta.md', 'beta.md', 'renamed.md', 'alpha.md'])
+    await expect(strip.locator('li.active')).toContainText('delta.md')
   })
 
   test('the welcome block recovers when the last tab closes mid-run', async ({ page }) => {

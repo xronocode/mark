@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { listenEditorEvent } from '../ipc/contract/listener'
 import bus from '../bus'
 import { usePreferencesStore } from './preferences'
 
@@ -9,6 +10,7 @@ const sideBarWidth = typeof +width === 'number' ? Math.max(+width, 220) : 280
 // computed as `EDITOR_IDEAL_CONTENT_WIDTH + (showSideBar ? sideBarWidth : 0)`.
 // Tuned for ~80-char prose lines plus chrome and scrollbar breathing room.
 const EDITOR_IDEAL_CONTENT_WIDTH = 820
+const pendingTabVisibilityChanges = new WeakMap()
 
 async function requestWindowResize (state) {
   const sidebarPart = state.showSideBar ? state.sideBarWidth : 0
@@ -32,6 +34,8 @@ async function requestWindowResize (state) {
 export const useLayoutStore = defineStore('layout', {
   state: () => ({
     rightColumn: 'files',
+    // Local to this editor window. Only explicit Files reveal resets it.
+    sideBarPane: 'files',
     showSideBar: false,
     showTabBar: false,
     sideBarWidth
@@ -53,6 +57,26 @@ export const useLayoutStore = defineStore('layout', {
       Object.assign(this, layout)
     },
     TOGGLE_LAYOUT_ENTRY(entryName) {
+      if (entryName === 'showTabBar') {
+        const previous = pendingTabVisibilityChanges.get(this) || Promise.resolve()
+        const change = previous.then(async () => {
+          const value = !this.showTabBar
+          const prefs = usePreferencesStore()
+          const saved = await prefs.SET_SINGLE_PREFERENCE({
+            type: 'tabBarVisibility',
+            value
+          })
+          if (saved !== false) this.showTabBar = prefs.tabBarVisibility
+          return saved
+        })
+        const pending = change.finally(() => {
+          if (pendingTabVisibilityChanges.get(this) === pending) {
+            pendingTabVisibilityChanges.delete(this)
+          }
+        })
+        pendingTabVisibilityChanges.set(this, pending)
+        return pending
+      }
       this[entryName] = !this[entryName]
       if (entryName === 'showSideBar') {
         const preferencesStore = usePreferencesStore()
@@ -83,8 +107,15 @@ export const useLayoutStore = defineStore('layout', {
      * stays inline here.
      */
     LISTEN_FOR_LAYOUT() {
+      if (window.__TAURI_INTERNALS__) {
+        void listenEditorEvent('mt::toggle-tabbar-menu-invoked', () => {
+          void this.TOGGLE_LAYOUT_ENTRY('showTabBar')
+        })
+          .catch((error) => console.warn('[layout] tab visibility menu listener failed', error))
+      }
       bus.on('view:toggle-layout-entry', (entryName) => {
-        this.TOGGLE_LAYOUT_ENTRY(entryName)
+        const change = this.TOGGLE_LAYOUT_ENTRY(entryName)
+        if (entryName === 'showTabBar') return change
         // mt::view-layout-changed persists layout state via the v1-compat
         // mt_view_layout_changed Rust command (m_v1_compat.rs). We stay on
         // the ipcRenderer shim because the backend command lives in the
@@ -100,10 +131,9 @@ export const useLayoutStore = defineStore('layout', {
 
     DISPATCH_LAYOUT_MENU_ITEMS() {
       const { windowId } = window.marktext.env
-      const { showTabBar, showSideBar } = this
+      const { showSideBar } = this
       // Same as above — legacy ipcRenderer.send to mt_view_layout_changed.
       window.electron.ipcRenderer.send('mt::view-layout-changed', windowId, {
-        showTabBar,
         showSideBar
       })
     },

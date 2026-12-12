@@ -13,14 +13,506 @@
   "sealSha": null,
   "releaseAuthorization": null,
   "items": {
-    "userFacing": [],
-    "operational": [],
+    "userFacing": [
+      {
+        "id": "C-EDITOR-MULTIWINDOW-REBASED",
+        "summary": "Open a second editor window in the same running app, with drafts preserved through window close, app quit and macOS Restart, Log Out and Shut Down.",
+        "state": "queued",
+        "commits": [
+          "82ce285551f4f9d10f99d217940392712f064009"
+        ],
+        "pullRequest": {
+          "number": 419,
+          "headSha": "82ce285551f4f9d10f99d217940392712f064009",
+          "mergeSha": null,
+          "checksEvidence": "https://github.com/xronocode/mark/pull/419/checks"
+        },
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "cargo test",
+              "result": "883 passed, 0 failed, 3 ignored.",
+              "date": "2026-12-11",
+              "build": "10240ab32bc1cd9812092f517e4765067da64f95",
+              "evidence": "Local run on the product tree"
+            },
+            {
+              "command": "npm run test:coverage",
+              "result": "7443 passed, 0 failed, 3 todo across 470 files; coverage thresholds passed.",
+              "date": "2026-12-11",
+              "build": "10240ab32bc1cd9812092f517e4765067da64f95",
+              "evidence": "Local run on the product tree"
+            },
+            {
+              "command": "npm run build && npm run test:e2e",
+              "result": "627 passed, 0 failed, 7 skipped (Chromium).",
+              "date": "2026-12-11",
+              "build": "10240ab32bc1cd9812092f517e4765067da64f95",
+              "evidence": "Local run on the product tree"
+            },
+            {
+              "command": "grace lint --assertions current; final assertions with --run-commands for C-FS-ATOMIC-DOCUMENT-WRITE, C-EDITOR-MULTIWINDOW-REBASED, C-SIDEBAR-FILES-RECENTS",
+              "result": "0 errors in each run.",
+              "date": "2026-12-12",
+              "build": "82ce285551f4f9d10f99d217940392712f064009",
+              "evidence": "Local run on the PR head"
+            }
+          ],
+          "manual": [
+            {
+              "scenario": "macOS installed-app matrix of 34 native scenarios on an instrumented build of the product tree in a macOS 26 virtual machine.",
+              "result": "32 of 34 passed in the full run. macos-shared-workspace-retirement-gated passed 3 of 3 on rerun. macos-pinned-primary-close-save crashed inside WebKit while the closed window was torn down (3 of 91 runs; 0 of 76 on the previous candidate); the document was saved before the crash. Recorded as a known issue for after 2.9.2 by owner decision.",
+              "date": "2026-12-12",
+              "build": "Mark D4 Acceptance debug build from source 10240ab32bc1cd9812092f517e4765067da64f95",
+              "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
+            },
+            {
+              "scenario": "Windows installed-app harness of 29 behaviours on the NSIS package.",
+              "result": "Passed; the uninstall step exited 0.",
+              "date": "2026-12-12",
+              "build": "Mark QA r3 2.9.1 from source tree e2ada596775cbad3bb8ea3e17387218ab8ee121b (commits 10240ab32 and 82ce28555); bundle com.xronocode.mark.qa.r3; installer SHA-256 522ae3e657e023c006495595ea410d1a7a017ad16e381961c164c01f637e3670",
+              "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
+            },
+            {
+              "scenario": "Linux installed package under Xvfb: edit and save an existing file and create a new one through Save As on ext4, vfat, exFAT and a Windows drive mounted in WSL; save a file owned by another user; quit with an unsaved draft.",
+              "result": "All saves wrote the expected content; ext4 kept user.* attributes; the foreign-owner save was refused with the incompatible-destination message and the file was unchanged; Quit asked about the draft and Discard quit.",
+              "date": "2026-12-12",
+              "build": "Mark QA r3 2.9.1 from source tree e2ada596775cbad3bb8ea3e17387218ab8ee121b (commits 10240ab32 and 82ce28555); bundle com.xronocode.mark.qa.r3",
+              "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
+            },
+            {
+              "scenario": "macOS Restart and Log Out with an unsaved draft (Discard), and Shut Down with no drafts, in the virtual machine.",
+              "result": "Mark held the system action until the answer, then approved it; the machine restarted, the session ended and the machine shut down.",
+              "date": "2026-12-12",
+              "build": "Mark QA r3 2.9.1 from source tree e2ada596775cbad3bb8ea3e17387218ab8ee121b (commits 10240ab32 and 82ce28555); bundle com.xronocode.mark.qa.r3",
+              "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
+            }
+          ],
+          "intentionallyUnverified": [
+            {
+              "section": "manual",
+              "scenario": "Typed edits in the macOS existing-file save check",
+              "reason": "The virtual-machine driver does not deliver typed text to the editor; the check proves the write path and attribute preservation, and typed edits are covered on Linux and Windows."
+            },
+            {
+              "section": "manual",
+              "scenario": "Creating a new file through Save As with the installed Windows package",
+              "reason": "The Windows input driver does not open the save dialog; new-file creation on Windows is covered by the installed-app harness and the Rust volume tests."
+            },
+            {
+              "section": "manual",
+              "scenario": "Owner acceptance on the train build",
+              "reason": "Reserved for the consolidated acceptance protocol on the dispatch build."
+            }
+          ]
+        }
+      },
+      {
+        "id": "C-FS-ATOMIC-DOCUMENT-WRITE",
+        "summary": "Replace a saved document in one step, keep the previous file if the save fails, and report the save only after the system confirms it; fall back safely on exFAT and FAT32 and refuse destinations that cannot keep the owner or links.",
+        "state": "queued",
+        "commits": [
+          "82ce285551f4f9d10f99d217940392712f064009"
+        ],
+        "pullRequest": {
+          "number": 419,
+          "headSha": "82ce285551f4f9d10f99d217940392712f064009",
+          "mergeSha": null,
+          "checksEvidence": "https://github.com/xronocode/mark/pull/419/checks"
+        },
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "cargo test",
+              "result": "883 passed, 0 failed, 3 ignored.",
+              "date": "2026-12-11",
+              "build": "10240ab32bc1cd9812092f517e4765067da64f95",
+              "evidence": "Local run on the product tree"
+            },
+            {
+              "command": "npm run test:coverage",
+              "result": "7443 passed, 0 failed, 3 todo across 470 files; coverage thresholds passed.",
+              "date": "2026-12-11",
+              "build": "10240ab32bc1cd9812092f517e4765067da64f95",
+              "evidence": "Local run on the product tree"
+            },
+            {
+              "command": "npm run build && npm run test:e2e",
+              "result": "627 passed, 0 failed, 7 skipped (Chromium).",
+              "date": "2026-12-11",
+              "build": "10240ab32bc1cd9812092f517e4765067da64f95",
+              "evidence": "Local run on the product tree"
+            },
+            {
+              "command": "grace lint --assertions current; final assertions with --run-commands for C-FS-ATOMIC-DOCUMENT-WRITE, C-EDITOR-MULTIWINDOW-REBASED, C-SIDEBAR-FILES-RECENTS",
+              "result": "0 errors in each run.",
+              "date": "2026-12-12",
+              "build": "82ce285551f4f9d10f99d217940392712f064009",
+              "evidence": "Local run on the PR head"
+            }
+          ],
+          "manual": [
+            {
+              "scenario": "macOS installed-app matrix of 34 native scenarios on an instrumented build of the product tree in a macOS 26 virtual machine.",
+              "result": "32 of 34 passed in the full run. macos-shared-workspace-retirement-gated passed 3 of 3 on rerun. macos-pinned-primary-close-save crashed inside WebKit while the closed window was torn down (3 of 91 runs; 0 of 76 on the previous candidate); the document was saved before the crash. Recorded as a known issue for after 2.9.2 by owner decision.",
+              "date": "2026-12-12",
+              "build": "Mark D4 Acceptance debug build from source 10240ab32bc1cd9812092f517e4765067da64f95",
+              "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
+            },
+            {
+              "scenario": "Windows installed-app harness of 29 behaviours on the NSIS package.",
+              "result": "Passed; the uninstall step exited 0.",
+              "date": "2026-12-12",
+              "build": "Mark QA r3 2.9.1 from source tree e2ada596775cbad3bb8ea3e17387218ab8ee121b (commits 10240ab32 and 82ce28555); bundle com.xronocode.mark.qa.r3; installer SHA-256 522ae3e657e023c006495595ea410d1a7a017ad16e381961c164c01f637e3670",
+              "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
+            },
+            {
+              "scenario": "Linux installed package under Xvfb: edit and save an existing file and create a new one through Save As on ext4, vfat, exFAT and a Windows drive mounted in WSL; save a file owned by another user; quit with an unsaved draft.",
+              "result": "All saves wrote the expected content; ext4 kept user.* attributes; the foreign-owner save was refused with the incompatible-destination message and the file was unchanged; Quit asked about the draft and Discard quit.",
+              "date": "2026-12-12",
+              "build": "Mark QA r3 2.9.1 from source tree e2ada596775cbad3bb8ea3e17387218ab8ee121b (commits 10240ab32 and 82ce28555); bundle com.xronocode.mark.qa.r3",
+              "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
+            },
+            {
+              "scenario": "Save an existing file with a Finder tag and an extended attribute, and create a new file through Save As, on APFS, exFAT and FAT32 volumes in the macOS virtual machine; replace a file that another window owns.",
+              "result": "The save wrote the file and kept the tag and the attribute on all three; new files were created (exFAT through the exclusive-reservation fallback); replacing the other window's file was refused and the file was unchanged.",
+              "date": "2026-12-12",
+              "build": "Mark QA r3 2.9.1 from source tree e2ada596775cbad3bb8ea3e17387218ab8ee121b (commits 10240ab32 and 82ce28555); bundle com.xronocode.mark.qa.r3",
+              "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
+            },
+            {
+              "scenario": "Edit and save an existing file on exFAT, FAT32 and NTFS volumes with the installed Windows package, including the first launch after installation.",
+              "result": "All three saved the edited content.",
+              "date": "2026-12-12",
+              "build": "Mark QA r3 2.9.1 from source tree e2ada596775cbad3bb8ea3e17387218ab8ee121b (commits 10240ab32 and 82ce28555); bundle com.xronocode.mark.qa.r3",
+              "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
+            }
+          ],
+          "intentionallyUnverified": [
+            {
+              "section": "manual",
+              "scenario": "Typed edits in the macOS existing-file save check",
+              "reason": "The virtual-machine driver does not deliver typed text to the editor; the check proves the write path and attribute preservation, and typed edits are covered on Linux and Windows."
+            },
+            {
+              "section": "manual",
+              "scenario": "Creating a new file through Save As with the installed Windows package",
+              "reason": "The Windows input driver does not open the save dialog; new-file creation on Windows is covered by the installed-app harness and the Rust volume tests."
+            },
+            {
+              "section": "manual",
+              "scenario": "Owner acceptance on the train build",
+              "reason": "Reserved for the consolidated acceptance protocol on the dispatch build."
+            }
+          ]
+        }
+      },
+      {
+        "id": "C-SIDEBAR-FILES-RECENTS",
+        "summary": "Give the sidebar separate Files, Recent and Pinned views, keep the file tree in place, and keep open documents reachable when the tab bar is hidden.",
+        "state": "queued",
+        "commits": [
+          "82ce285551f4f9d10f99d217940392712f064009"
+        ],
+        "pullRequest": {
+          "number": 419,
+          "headSha": "82ce285551f4f9d10f99d217940392712f064009",
+          "mergeSha": null,
+          "checksEvidence": "https://github.com/xronocode/mark/pull/419/checks"
+        },
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "cargo test",
+              "result": "883 passed, 0 failed, 3 ignored.",
+              "date": "2026-12-11",
+              "build": "10240ab32bc1cd9812092f517e4765067da64f95",
+              "evidence": "Local run on the product tree"
+            },
+            {
+              "command": "npm run test:coverage",
+              "result": "7443 passed, 0 failed, 3 todo across 470 files; coverage thresholds passed.",
+              "date": "2026-12-11",
+              "build": "10240ab32bc1cd9812092f517e4765067da64f95",
+              "evidence": "Local run on the product tree"
+            },
+            {
+              "command": "npm run build && npm run test:e2e",
+              "result": "627 passed, 0 failed, 7 skipped (Chromium).",
+              "date": "2026-12-11",
+              "build": "10240ab32bc1cd9812092f517e4765067da64f95",
+              "evidence": "Local run on the product tree"
+            },
+            {
+              "command": "grace lint --assertions current; final assertions with --run-commands for C-FS-ATOMIC-DOCUMENT-WRITE, C-EDITOR-MULTIWINDOW-REBASED, C-SIDEBAR-FILES-RECENTS",
+              "result": "0 errors in each run.",
+              "date": "2026-12-12",
+              "build": "82ce285551f4f9d10f99d217940392712f064009",
+              "evidence": "Local run on the PR head"
+            }
+          ],
+          "manual": [
+            {
+              "scenario": "macOS installed-app matrix of 34 native scenarios on an instrumented build of the product tree in a macOS 26 virtual machine.",
+              "result": "32 of 34 passed in the full run. macos-shared-workspace-retirement-gated passed 3 of 3 on rerun. macos-pinned-primary-close-save crashed inside WebKit while the closed window was torn down (3 of 91 runs; 0 of 76 on the previous candidate); the document was saved before the crash. Recorded as a known issue for after 2.9.2 by owner decision.",
+              "date": "2026-12-12",
+              "build": "Mark D4 Acceptance debug build from source 10240ab32bc1cd9812092f517e4765067da64f95",
+              "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
+            },
+            {
+              "scenario": "Windows installed-app harness of 29 behaviours on the NSIS package.",
+              "result": "Passed; the uninstall step exited 0.",
+              "date": "2026-12-12",
+              "build": "Mark QA r3 2.9.1 from source tree e2ada596775cbad3bb8ea3e17387218ab8ee121b (commits 10240ab32 and 82ce28555); bundle com.xronocode.mark.qa.r3; installer SHA-256 522ae3e657e023c006495595ea410d1a7a017ad16e381961c164c01f637e3670",
+              "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
+            },
+            {
+              "scenario": "Linux installed package under Xvfb: edit and save an existing file and create a new one through Save As on ext4, vfat, exFAT and a Windows drive mounted in WSL; save a file owned by another user; quit with an unsaved draft.",
+              "result": "All saves wrote the expected content; ext4 kept user.* attributes; the foreign-owner save was refused with the incompatible-destination message and the file was unchanged; Quit asked about the draft and Discard quit.",
+              "date": "2026-12-12",
+              "build": "Mark QA r3 2.9.1 from source tree e2ada596775cbad3bb8ea3e17387218ab8ee121b (commits 10240ab32 and 82ce28555); bundle com.xronocode.mark.qa.r3",
+              "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
+            },
+            {
+              "scenario": "Open the context menu of an unsaved tab.",
+              "result": "The unavailable pin item reads 'Add to Pinned (save the document first)'.",
+              "date": "2026-12-12",
+              "build": "Mark QA r3 2.9.1 from source tree e2ada596775cbad3bb8ea3e17387218ab8ee121b (commits 10240ab32 and 82ce28555); bundle com.xronocode.mark.qa.r3",
+              "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
+            }
+          ],
+          "intentionallyUnverified": [
+            {
+              "section": "manual",
+              "scenario": "Typed edits in the macOS existing-file save check",
+              "reason": "The virtual-machine driver does not deliver typed text to the editor; the check proves the write path and attribute preservation, and typed edits are covered on Linux and Windows."
+            },
+            {
+              "section": "manual",
+              "scenario": "Creating a new file through Save As with the installed Windows package",
+              "reason": "The Windows input driver does not open the save dialog; new-file creation on Windows is covered by the installed-app harness and the Rust volume tests."
+            },
+            {
+              "section": "manual",
+              "scenario": "Owner acceptance on the train build",
+              "reason": "Reserved for the consolidated acceptance protocol on the dispatch build."
+            }
+          ]
+        }
+      }
+    ],
+    "operational": [
+      {
+        "id": "OPS-DEPENDABOT-412",
+        "summary": "Update DOMPurify from 3.4.18 to 3.5.0.",
+        "commits": [
+          "fa4b83e87146232c49b0f213ed97638ed17c6e5a"
+        ],
+        "pullRequest": "https://github.com/xronocode/mark/pull/412",
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "GitHub Actions required checks",
+              "result": "All four required checks passed. The second test attempt passed the Linux backend job after a Retry-After timing failure in the first attempt.",
+              "date": "2026-12-06",
+              "build": "881f16f489c9dbb81b61f8464b9c1f1cfcfb539e",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/47647561158/attempts/2"
+            }
+          ],
+          "manual": [],
+          "intentionallyUnverified": [
+            {
+              "section": "manual",
+              "scenario": "Manual rendering in the packaged Mark candidate.",
+              "reason": "This is an operational dependency update. Installed smoke evidence will come from the combined candidate."
+            }
+          ]
+        }
+      },
+      {
+        "id": "OPS-DEPENDABOT-387",
+        "summary": "Update Element Plus to 2.14.9, iso-639-1 to 3.1.7, Vue I18n to 11.4.24, and Vitest and its V8 coverage provider to 5.1.2.",
+        "commits": [
+          "341aa4b0cc47966f75ac5fc242ba7ace1c4d9100"
+        ],
+        "pullRequest": "https://github.com/xronocode/mark/pull/387",
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "GitHub Actions required checks",
+              "result": "All four required checks passed before merge, including status check for the renderer E2E workflow.",
+              "date": "2026-12-06",
+              "build": "7ea9821edf5792e5970104d3a338c26c70fc177f",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/47696996956/job/146253473308"
+            }
+          ],
+          "manual": [],
+          "intentionallyUnverified": [
+            {
+              "section": "manual",
+              "scenario": "Manual rendering in the packaged Mark candidate.",
+              "reason": "This is an operational dependency update. Installed smoke evidence will come from the combined candidate."
+            }
+          ]
+        }
+      },
+      {
+        "id": "OPS-RELOAD-CHECKPOINT",
+        "summary": "Reuse one saved document checkpoint check across external reload paths.",
+        "commits": [
+          "19b909e95044e60baa57105be908ba4142000e7f"
+        ],
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "node node_modules/vitest/vitest.mjs run tests/renderer/store/live-reload.test.js",
+              "result": "All 74 tests passed. The three runtime files and the test file match the reviewed PR head at the port commit.",
+              "date": "2026-12-07",
+              "build": "027251b871c055639f09e4fb34f40bd7cff3c011",
+              "evidence": "tests/renderer/store/live-reload.test.js"
+            }
+          ],
+          "manual": [],
+          "intentionallyUnverified": [
+            {
+              "section": "manual",
+              "scenario": "Reload an externally changed document in the final installed candidate.",
+              "reason": "The exact installed candidate will be tested as part of the combined acceptance matrix."
+            }
+          ]
+        }
+      },
+      {
+        "id": "OPS-DEPENDABOT-398",
+        "summary": "Update cross-spawn from 7.0.6 to 7.1.2.",
+        "commits": [
+          "213e9394cfc079cd19b0d5cdc60863198408ba0a"
+        ],
+        "pullRequest": "https://github.com/xronocode/mark/pull/398",
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "GitHub Actions required checks",
+              "result": "All four required checks passed on the updated PR head, including the macOS renderer E2E workflow.",
+              "date": "2026-12-06",
+              "build": "ce6edb2144bbbcad0a0a14fd77e3a1470c0d69cf",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/47703859501/job/146264947287"
+            }
+          ],
+          "manual": [],
+          "intentionallyUnverified": [
+            {
+              "section": "manual",
+              "scenario": "Exercise command launch in the packaged Mark candidate.",
+              "reason": "Installed smoke will use the combined candidate."
+            }
+          ]
+        }
+      },
+      {
+        "id": "OPS-DEPENDABOT-386",
+        "summary": "Update clap, ignore, url, and their lockfile dependencies.",
+        "commits": [
+          "1c7f6c4bb38c9db70e1dc10d2213ee2630f09f90"
+        ],
+        "pullRequest": "https://github.com/xronocode/mark/pull/386",
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "GitHub Actions required checks",
+              "result": "All four required checks passed on the source PR. The Cargo.lock patch in the standalone commit matches the source PR.",
+              "date": "2026-12-04",
+              "build": "47d47779a9189674ee2b9ac906821457886e55d7",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/47365184121/job/145179827976"
+            }
+          ],
+          "manual": [],
+          "intentionallyUnverified": [
+            {
+              "section": "manual",
+              "scenario": "Exercise the packaged candidate with the combined dependency set.",
+              "reason": "Installed smoke will use the final candidate."
+            }
+          ]
+        }
+      },
+      {
+        "id": "OPS-DEPENDABOT-385",
+        "summary": "Update the stats gateway Wrangler tool from 4.166.0 to 4.169.0.",
+        "commits": [
+          "1194154dc0e6ce178371a2864fcfaf68811b7a8e"
+        ],
+        "pullRequest": "https://github.com/xronocode/mark/pull/385",
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "GitHub Actions required checks and local stats-gateway Vitest suites",
+              "result": "All four required checks passed on the updated head. Both locked installs passed and 70 local gateway tests passed.",
+              "date": "2026-12-06",
+              "build": "c7374ca2a39b8af229c9671bb326af2273dffdd5",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/47707490684/job/146278002470"
+            }
+          ],
+          "manual": [],
+          "intentionallyUnverified": [
+            {
+              "section": "manual",
+              "scenario": "Deploy the stats gateway to its production environment.",
+              "reason": "This updates the locked tooling. Gateway deployment follows its own owner-authorized workflow."
+            }
+          ]
+        }
+      }
+    ],
     "notPresent": []
   },
   "commitAccounting": {
     "fromExclusive": "e7b0597cf0ecbad09ac1791847d0bbd176b18280",
     "throughInclusive": null,
-    "entries": []
+    "entries": [
+      {
+        "sha": "fa4b83e87146232c49b0f213ed97638ed17c6e5a",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-DEPENDABOT-412"
+        ]
+      },
+      {
+        "sha": "341aa4b0cc47966f75ac5fc242ba7ace1c4d9100",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-DEPENDABOT-387"
+        ]
+      },
+      {
+        "sha": "19b909e95044e60baa57105be908ba4142000e7f",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-RELOAD-CHECKPOINT"
+        ]
+      },
+      {
+        "sha": "213e9394cfc079cd19b0d5cdc60863198408ba0a",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-DEPENDABOT-398"
+        ]
+      },
+      {
+        "sha": "1c7f6c4bb38c9db70e1dc10d2213ee2630f09f90",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-DEPENDABOT-386"
+        ]
+      },
+      {
+        "sha": "1194154dc0e6ce178371a2864fcfaf68811b7a8e",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-DEPENDABOT-385"
+        ]
+      }
+    ]
   },
   "requiredChecks": [
     {

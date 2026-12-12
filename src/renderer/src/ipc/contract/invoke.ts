@@ -73,6 +73,11 @@ function mapInvokeError(cmd: string, raw: unknown): IpcError {
   if (/missing\s+field|invalid\s+type|expected\s+/i.test(message)) {
     return new IpcError(IpcErrorCode.VALIDATION, message, cmd, raw)
   }
+  // A backend command that rejects with its own stable code (for example
+  // MT_DOCUMENT_WRITE_FAILED) is a reported failure, not a missing command.
+  if (/^MT_[A-Z0-9_]+$/.test(message.trim())) {
+    return new IpcError(IpcErrorCode.BACKEND, message, cmd, raw)
+  }
   // Unknown channel / handler-not-registered surfaces as a different shape;
   // V-M-013-A treats UNKNOWN_CHANNEL as the listener-side error and reuses
   // UNKNOWN_COMMAND for the invoke side.
@@ -126,7 +131,7 @@ export async function ipcInvoke<C extends CommandName>(
   } catch (raw) {
     const err = mapInvokeError(command, raw)
     const ms = Math.round(performance.now() - start)
-    logInvokeResolved(command, ms, false, err.code)
+    logInvokeResolved(command, ms, false, err.code === IpcErrorCode.BACKEND ? `${err.code} reason=${err.message}` : err.code)
     throw err
   } finally {
     if (timeoutHandle !== null) clearTimeout(timeoutHandle)

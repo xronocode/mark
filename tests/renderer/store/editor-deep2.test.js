@@ -23,7 +23,7 @@
  *   - _subscribeFileWatch / _unsubscribeFileWatch
  *   - APPLY_FILE_CHANGE auto-reload branches
  *   - SELECTION_CHANGE affiliation cleanup
- *   - LISTEN_FOR_CLOSE
+ *   - APPLY_WINDOW_CLOSE
  *   - loadChange edge cases
  */
 
@@ -206,6 +206,59 @@ describe('store/editor — deep coverage (wave 2)', () => {
     notice = (await import('@/services/notification')).default
   })
 
+  describe('REJECT_UNCONFIRMED_OPEN', () => {
+    it('keeps the edited buffer as a draft without its old pathname or native ticket', () => {
+      const tab = makeTab({
+        pathname: '/scope/draft.md', markdown: '# User input', isSaved: false, nativeOpenTicket: 'expired'
+      })
+      editor.tabs = [tab]
+      editor.currentFile = editor.tabs[0]
+      const unwatch = vi.spyOn(editor, '_unsubscribeFileWatch')
+      editor.REJECT_UNCONFIRMED_OPEN('expired')
+
+      expect(editor.currentFile).toMatchObject({
+        id: tab.id, markdown: '# User input', pathname: '', isSaved: false, requiresExplicitSave: true
+      })
+      expect(editor.currentFile.nativeOpenTicket).toBeUndefined()
+      expect(unwatch).toHaveBeenCalledExactlyOnceWith('/scope/draft.md')
+    })
+
+    it('preserves the active document directory when a background delivery expires', () => {
+      const active = makeTab({ id: 'active', pathname: '/scope/active.md' })
+      const draft = makeTab({
+        id: 'background', pathname: '/other/draft.md', markdown: '# User input',
+        isSaved: false, nativeOpenTicket: 'expired'
+      })
+      editor.tabs = [active, draft]
+      editor.currentFile = editor.tabs[0]
+      const previousDirectory = window.DIRNAME
+      window.DIRNAME = '/scope'
+      try {
+        editor.REJECT_UNCONFIRMED_OPEN('expired')
+
+        expect(editor.currentFile).toMatchObject(active)
+        expect(window.DIRNAME).toBe('/scope')
+        expect(editor.tabs[1]).toMatchObject({
+          id: draft.id, markdown: '# User input', pathname: '', isSaved: false, requiresExplicitSave: true
+        })
+        expect(editor.tabs[1].nativeOpenTicket).toBeUndefined()
+      } finally {
+        window.DIRNAME = previousDirectory
+      }
+    })
+
+    it('leaves the replacement ticket alone and closes only a matching unchanged tab', () => {
+      const tab = makeTab({ pathname: '/scope/retry.md', isSaved: true, nativeOpenTicket: 'retry' })
+      editor.tabs = [tab]
+      const close = vi.spyOn(editor, 'FORCE_CLOSE_TAB').mockImplementation(() => {})
+      editor.REJECT_UNCONFIRMED_OPEN('expired')
+      expect(close).not.toHaveBeenCalled()
+      expect(editor.tabs[0].nativeOpenTicket).toBe('retry')
+      editor.REJECT_UNCONFIRMED_OPEN('retry')
+      expect(close).toHaveBeenCalledExactlyOnceWith(tab, undefined, undefined, { recordHistory: false })
+    })
+  })
+
   // ─── FORMAT_LINK_CLICK ──────────────────────────────────────────
 
   describe('FORMAT_LINK_CLICK', () => {
@@ -346,6 +399,32 @@ describe('store/editor — deep coverage (wave 2)', () => {
       expect(window.fileUtils.move).toHaveBeenCalledWith('/tmp/old.md', '/tmp/new.md')
     })
 
+    it('retires the old watcher and delivers edits to the renamed tab', async () => {
+      const pathname = '/tmp/title-rename/old.md'
+      const destination = '/tmp/title-rename/new.md'
+      const tab = makeTab({ id: 'watched-title', pathname, filename: 'old.md', markdown: 'before rename' })
+      editor.tabs = [tab]
+      editor.currentFile = tab
+      editor.updateTabIdToIndex()
+      editor._subscribeFileWatch(pathname)
+      const oldDispose = await __ipcWatchMock.subscribe.mock.results[0].value
+      const oldCallback = __ipcWatchMock.subscribe.mock.calls[0][1]
+      const applyChange = vi.spyOn(editor, 'APPLY_FILE_CHANGE')
+      __ipcFsMock.read.mockResolvedValue('external edit after rename')
+
+      await editor.RENAME('new.md')
+
+      expect(editor.tabs[0].pathname).toBe(destination)
+      expect(oldDispose).toHaveBeenCalledOnce()
+      const nextCallback = __ipcWatchMock.subscribe.mock.calls[1][1]
+      await oldCallback({ kind: 'modify', paths: [pathname] })
+      await nextCallback({ kind: 'modify', paths: [destination] })
+      expect(applyChange).toHaveBeenCalledExactlyOnceWith('change', { pathname: destination })
+      await vi.waitFor(() => expect(editor.tabs[0].markdown).toBe('external edit after rename'))
+      expect(editor.tabs[0].id).toBe('watched-title')
+      expect(__ipcFsMock.read).toHaveBeenCalledExactlyOnceWith(destination)
+    })
+
     it('does nothing when newFilename equals current filename', async () => {
       editor.currentFile = makeTab({ id: 't1', pathname: '/tmp/same.md', filename: 'same.md' })
       await editor.RENAME('same.md')
@@ -445,6 +524,16 @@ describe('store/editor — deep coverage (wave 2)', () => {
       editor.updateTabIdToIndex()
       editor.EXCHANGE_TABS_BY_ID({ fromId: 'missing', toId: 'a' })
       expect(editor.tabs.map(t => t.id)).toEqual(['a', 'b'])
+    })
+
+    it('leaves the active tab and order intact when a move-to-end source has closed', () => {
+      editor.tabs = [makeTab({ id: 'a' }), makeTab({ id: 'b' })]
+      editor.updateTabIdToIndex()
+      editor.currentFile = editor.tabs[1]
+      const active = editor.currentFile
+      expect(editor.EXCHANGE_TABS_BY_ID({ fromId: 'closed', toId: '' })).toBe(false)
+      expect(editor.tabs.map(t => t.id)).toEqual(['a', 'b'])
+      expect(editor.currentFile).toBe(active)
     })
 
     it('does nothing when toId not found', async () => {
@@ -771,26 +860,12 @@ describe('store/editor — deep coverage (wave 2)', () => {
     })
   })
 
-  // ─── LISTEN_FOR_CLOSE ──────────────────────────────────────────
+  // ─── APPLY_WINDOW_CLOSE ──────────────────────────────────────────
 
-  describe('LISTEN_FOR_CLOSE', () => {
-    it('registers mt::ask-for-close IPC listener', async () => {
-      editor.LISTEN_FOR_CLOSE()
-      expect(window.electron.ipcRenderer.on).toHaveBeenCalledWith(
-        'mt::ask-for-close',
-        expect.any(Function)
-      )
-    })
-
+  describe('APPLY_WINDOW_CLOSE', () => {
     it('sends mt::close-window when all tabs saved', async () => {
       editor.tabs = [makeTab({ id: 'a', isSaved: true })]
-      editor.LISTEN_FOR_CLOSE()
-
-      const handler = window.electron.ipcRenderer.on.mock.calls.find(
-        c => c[0] === 'mt::ask-for-close'
-      )[1]
-
-      await handler()
+      await editor.APPLY_WINDOW_CLOSE()
       expect((await import('@tauri-apps/api/core')).invoke).toHaveBeenCalledWith('mt_close_window')
     })
   })
@@ -841,6 +916,28 @@ describe('store/editor — deep coverage (wave 2)', () => {
       await editor.MOVE_FILE_TO()
       expect(open).toHaveBeenCalledWith({ directory: true, multiple: false })
       expect(window.fileUtils.move).toHaveBeenCalledWith('/tmp/file.md', '/new/folder/file.md')
+    })
+
+    it('subscribes in the destination directory after moving a watched file', async () => {
+      const { open } = await import('@tauri-apps/plugin-dialog')
+      open.mockResolvedValueOnce('/tmp/move-destination')
+      const pathname = '/tmp/move-source/watched.md'
+      const destination = '/tmp/move-destination/watched.md'
+      const tab = makeTab({ id: 'watched-move', pathname, filename: 'watched.md' })
+      editor.currentFile = tab
+      editor.tabs = [tab]
+      editor.updateTabIdToIndex()
+      editor._subscribeFileWatch(pathname)
+      const oldDispose = await __ipcWatchMock.subscribe.mock.results[0].value
+      const applyChange = vi.spyOn(editor, 'APPLY_FILE_CHANGE').mockImplementation(() => {})
+
+      await editor.MOVE_FILE_TO()
+
+      expect(editor.tabs[0].pathname).toBe(destination)
+      expect(oldDispose).toHaveBeenCalledOnce()
+      expect(__ipcWatchMock.subscribe.mock.calls[1][0]).toBe('/tmp/move-destination')
+      await __ipcWatchMock.subscribe.mock.calls[1][1]({ kind: 'modify', paths: [destination] })
+      expect(applyChange).toHaveBeenCalledExactlyOnceWith('change', { pathname: destination })
     })
 
     it('returns early when no id', async () => {
@@ -989,6 +1086,38 @@ describe('store/editor — deep coverage (wave 2)', () => {
       errSpy.mockRestore()
     })
 
+    it('does not mark a clean tab deleted when a Windows replacement reports remove then create', async () => {
+      const pathname = '/tmp/replaced/file.md'
+      __projectStub.projectTrees = []
+      editor.tabs = [makeTab({ pathname })]
+      const apply = vi.spyOn(editor, 'APPLY_FILE_CHANGE').mockImplementation(() => {})
+      editor._subscribeFileWatch(pathname)
+      const onEvent = __ipcWatchMock.subscribe.mock.calls.at(-1)[1]
+      __ipcFsMock.stat.mockResolvedValueOnce({ isFile: true })
+
+      const removal = onEvent({ kind: 'remove', paths: [pathname] })
+      onEvent({ kind: 'create', paths: [pathname] })
+      await removal
+
+      expect(apply.mock.calls).toEqual([['change', { pathname }]])
+      apply.mockRestore()
+    })
+
+    it('reloads a replacement still present after a standalone removal notification', async () => {
+      const pathname = '/tmp/replaced-remove-only/file.md'
+      __projectStub.projectTrees = []
+      editor.tabs = [makeTab({ pathname })]
+      const apply = vi.spyOn(editor, 'APPLY_FILE_CHANGE').mockImplementation(() => {})
+      editor._subscribeFileWatch(pathname)
+      const onEvent = __ipcWatchMock.subscribe.mock.calls.at(-1)[1]
+      __ipcFsMock.stat.mockResolvedValueOnce({ isFile: true })
+
+      await onEvent({ kind: 'remove', paths: [pathname] })
+
+      expect(apply).toHaveBeenCalledExactlyOnceWith('change', { pathname })
+      apply.mockRestore()
+    })
+
     it('routes watcher events: modify→change, remove→unlink, others filtered', async () => {
       __projectStub.projectTrees = []
       __ipcWatchMock.subscribe.mockResolvedValueOnce(vi.fn())
@@ -1015,9 +1144,10 @@ describe('store/editor — deep coverage (wave 2)', () => {
       handler({ kind: 'modify', paths: ['/tmp/events/file.md'] })
       expect(applySpy).toHaveBeenCalledWith('change', { pathname: '/tmp/events/file.md' })
 
-      // Matching basename + remove.
+      // A confirmed missing file still marks the tab deleted.
       applySpy.mockClear()
-      handler({ kind: 'remove', paths: ['/tmp/events/file.md'] })
+      __ipcFsMock.stat.mockRejectedValueOnce({ code: 'MT_FS_NOT_FOUND' })
+      await handler({ kind: 'remove', paths: ['/tmp/events/file.md'] })
       expect(applySpy).toHaveBeenCalledWith('unlink', { pathname: '/tmp/events/file.md' })
 
       // FIX-024 round 4: create routes through 'change' too — a restored

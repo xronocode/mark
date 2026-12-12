@@ -3,7 +3,7 @@
     <div class="welcome-content">
       <div class="brand">
         <img class="brand-icon" :src="brandLogo" alt="" draggable="false" />
-        <span class="brand-name">Mark</span>
+        <h1 class="brand-name welcome-heading" tabindex="-1">Mark</h1>
       </div>
       <div class="tagline">
         {{ t('recent.taglineLead') }}
@@ -49,7 +49,7 @@
               class="row-button"
               role="button"
               tabindex="0"
-              :title="entry.pathname"
+              :title="displayPath(entry.pathname)"
               @click="reopenClosedEntry(entry)"
               @keydown.enter.prevent="reopenClosedEntry(entry)"
             >
@@ -213,7 +213,8 @@
 //            delegates to util/clipboardOpen (no routing here).
 //   DEPENDS: store/editor (incl. coldStartSession), store/project,
 //            store/recentlyClosed, services/notification, ipc/runtime
-//            (ipcRecent, ipcFs, ipcPrefs), util/pathDisplay, util/relativeTime,
+//            (ipcRecent, ipcFs, ipcPrefs), ipc/runtime/fs (isMissingPathError),
+//            util/pathDisplay, util/relativeTime,
 //            util/agentPrompt, util/clipboardPath (isEditableTarget),
 //            util/clipboardOpen (dynamic, on ⌘V), util (isOsx,
 //            isWindows), i18n, bus ('mt::native-drag' from
@@ -232,12 +233,13 @@
 //   restoreSession - FIX-009: restores the FROZEN offer payload (RESTORE_SESSION { from }); an empty result raises the localized notice.
 //   showRecentlyClosed / recentlyClosedCount / recentlyClosedEntries - FIX-009 current-run recovery block gates and data (store/recentlyClosed).
 //   reopenNewestClosed / reopenClosedEntry / reopenAllClosed - FIX-009 recovery actions delegating to the store.
-//   isMissingPathError - stat rejection → "path is gone" (IpcError cause.code, message fallback)
 //   onNativeDrag - welcome drop-zone highlight driven by the native drag-drop bridge
 //   onPasteKeyDown - C-52 plain ⌘V/Ctrl+V → util/clipboardOpen resolver (ignored in text inputs; editor paste untouched)
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - FIX-292-VERBATIM-PATH-DISPLAY: show Windows paths without the \\?\ verbatim prefix.
+//   - 2026-12-03 C-SIDEBAR-FILES-RECENTS T-020: Welcome undo uses a persisted history receipt and refreshes from committed state.
 //   LAST_CHANGE: v2.2.1 - 2026-10-22 FIX-009 acceptance follow-up: the
 //     tab count moved INTO the row title (recent.lastSessionWithCount,
 //     «Last session (N)»), replacing the separate plural label on the
@@ -311,9 +313,10 @@ import { useProjectStore } from '@/store/project'
 import { useRecentlyClosedStore } from '@/store/recentlyClosed'
 import notice from '@/services/notification'
 import { ipcRecent, ipcFs, ipcPrefs } from '@/ipc/runtime'
+import { isMissingPathError } from '@/ipc/runtime/fs'
 import { isOsx, isWindows } from '@/util'
 import { isEditableTarget } from '@/util/editableTarget'
-import { shortenMiddle, pathBasename, pathDirname } from '@/util/pathDisplay'
+import { shortenMiddle, pathBasename, pathDirname, displayPath } from '@/util/pathDisplay'
 import { formatRelativeTime } from '@/util/relativeTime'
 import { getAgentPrompt } from '@/util/agentPrompt'
 import { getRunningVersion, LAST_UPDATE_AT_KEY } from '@/whatsNew/gate'
@@ -329,12 +332,6 @@ const MAX_RECENT_FILES_SHOWN = 5
 const MAX_RECENT_FOLDERS_SHOWN = 3
 const TOAST_MS = 5000
 const WHATS_NEW_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
-// Sent by the backend when a stat'd path no longer exists (m013b
-// error.rs MT_FS_NOT_FOUND / io NotFound message). Anything else
-// (degraded IPC, permissions) keeps the row without a timestamp.
-const MISSING_CODE = 'MT_FS_NOT_FOUND'
-const MISSING_RE = /MT_FS_NOT_FOUND|No such file/i
-
 const editorStore = useEditorStore()
 const projectStore = useProjectStore()
 const recentlyClosedStore = useRecentlyClosedStore()
@@ -361,7 +358,8 @@ const shortcutReopen = isOsx ? '⇧⌘T' : 'Ctrl+Shift+T'
 const basename = pathBasename
 const dirname = pathDirname
 
-const tilde = (dir) => {
+const tilde = (rawDir) => {
+  const dir = displayPath(rawDir)
   if (_homeDir && dir.startsWith(_homeDir)) return '~' + dir.substring(_homeDir.length)
   return dir
 }
@@ -378,17 +376,6 @@ const makeRow = (path, stat) => ({
 // END_BLOCK_MAKE_ROW
 
 // START_BLOCK_HYDRATE_LISTS
-// ipcInvoke maps a Tauri rejection to an IpcError whose `cause` is the
-// backend's structured error ({ code, message }) and whose message is
-// "[object Object]" — so the code is the signal (same convention as
-// store/project.js); the message match stays as a fallback for plain
-// string rejections.
-const isMissingPathError = (e) => {
-  if (e?.cause?.code === MISSING_CODE || e?.code === MISSING_CODE) return true
-  const msg = String(e?.cause?.message || e?.message || e || '')
-  return MISSING_RE.test(msg)
-}
-
 // stat every candidate in parallel; rows whose stat reports the path
 // is gone drop off silently, other stat failures keep the row without a
 // timestamp (degraded environments must not wipe the recent list).
@@ -403,8 +390,16 @@ const statRows = async (paths, max) => {
     .map((x) => makeRow(x.path, x.stat))
 }
 
-const hydrateFiles = async (paths) => {
-  recentFiles.value = await statRows(paths, MAX_RECENT_FILES_SHOWN)
+let historyGeneration = 0
+const refreshFiles = async () => {
+  const generation = ++historyGeneration
+  try {
+    const paths = await editorStore.GET_RECENT_FILES()
+    const rows = await statRows((paths || []).slice(0, 10), MAX_RECENT_FILES_SHOWN)
+    if (generation === historyGeneration) recentFiles.value = rows
+  } catch (error) {
+    console.warn('[Recent][refreshFiles][BLOCK_RECENT_READ_FAILED]', error)
+  }
 }
 
 const hydrateFolders = async (paths) => {
@@ -437,20 +432,16 @@ onMounted(async () => {
     const { homeDir } = await import('@tauri-apps/api/path')
     _homeDir = (await homeDir()).replace(/\/+$/, '')
   } catch { /* dev/test fallback */ }
-  const [recent, folders] = await Promise.all([
-    editorStore.GET_RECENT_FILES(),
-    projectStore.GET_RECENT_FOLDERS()
-  ])
   await Promise.all([
-    hydrateFiles((recent || []).slice(0, 10)),
-    // The store keeps ≤5 folders; stat them all so a missing one does
-    // not hide a live 4th/5th folder from the three visible rows.
-    hydrateFolders(folders || [])
+    refreshFiles(),
+    // Stat all stored folders so a missing one cannot hide a live row.
+    Promise.resolve(projectStore.GET_RECENT_FOLDERS()).then((folders) => hydrateFolders(folders || []))
   ])
   checkWhatsNew()
 })
 
 bus.on('mt::native-drag', onNativeDrag)
+const stopHistoryListener = window.electron.ipcRenderer.on('mt::recent::changed', refreshFiles)
 
 // ── paste opens the clipboard folder/file (C-52 R-2) ──────────────
 
@@ -481,6 +472,8 @@ window.addEventListener('keydown', onPasteKeyDown)
 onBeforeUnmount(() => {
   if (_toastTimer) clearTimeout(_toastTimer)
   bus.off('mt::native-drag', onNativeDrag)
+  historyGeneration++
+  stopHistoryListener?.()
   window.removeEventListener('keydown', onPasteKeyDown)
 })
 
@@ -584,18 +577,8 @@ const showToast = (payload) => {
 // END_BLOCK_SHOW_TOAST
 
 // START_BLOCK_REMOVE_RECENT
-// Removing only edits the recent list — the file/folder stays on disk.
-// The M-017 remove command returns the persisted old index (null when
-// the path was not stored); the undo insert puts the entry back exactly
-// there so the order is restored, and skips the insert when nothing was
-// removed from storage.
-//
-// Guard audit fe f-020: a rejected write never presents the removal
-// (the C-PREFS-WRITE-TRUTH rollback shape) — the in-memory splice is
-// restored, the removed-toast with its Undo offer never appears, and
-// exactly one localized warning names the failed history update next to
-// the existing console marker. The same warning covers a refused undo:
-// the visible list is restored but the stored list was not.
+// Show Undo only for an actual persisted removal. The receipt preserves
+// its timestamp and is invalid after a concurrent Clear recent.
 const notifyHistoryWriteFailure = () => {
   notice.notify({
     source: 'recent',
@@ -606,27 +589,18 @@ const notifyHistoryWriteFailure = () => {
 }
 
 const removeRecentFile = async (entry) => {
-  const index = recentFiles.value.findIndex((f) => f.path === entry.path)
-  if (index < 0) return
-  const snapshot = [...recentFiles.value]
-  recentFiles.value.splice(index, 1)
-  let persistedIndex = null
+  if (!recentFiles.value.some((file) => file.path === entry.path)) return
   try {
-    const removedAt = await ipcRecent.remove(entry.path)
-    if (typeof removedAt === 'number') persistedIndex = removedAt
-  } catch (e) {
-    console.warn('[Recent][removeRecentFile][BLOCK_RECENT_REMOVED] persisted=false', e)
-    recentFiles.value = snapshot
+    const receipt = await ipcRecent.removeWithReceipt(entry.path)
+    historyGeneration++
+    recentFiles.value = recentFiles.value.filter((file) => file.path !== entry.path)
+    if (receipt) showToast({ kind: 'file', name: entry.name, receipt })
+    // The native history event can arrive before the removal response.
+    void refreshFiles()
+  } catch (error) {
+    console.warn('[Recent][removeRecentFile][BLOCK_RECENT_REMOVED] persisted=false', error)
     notifyHistoryWriteFailure()
-    return
   }
-  showToast({
-    kind: 'file',
-    name: entry.name,
-    path: entry.path,
-    index: persistedIndex,
-    snapshot
-  })
 }
 
 // Folders: the store keeps up to 5 while the screen shows ≤3 live ones,
@@ -664,10 +638,9 @@ const undoRemove = async () => {
   if (_toastTimer) clearTimeout(_toastTimer)
   toast.value = null
   if (entry.kind === 'file') {
-    recentFiles.value = entry.snapshot
-    if (typeof entry.index !== 'number') return
     try {
-      await ipcRecent.insert(entry.path, entry.index)
+      await ipcRecent.restore(entry.receipt)
+      await refreshFiles()
     } catch (e) {
       console.warn('[Recent][undoRemove][BLOCK_RECENT_UNDONE] persisted=false', e)
       notifyHistoryWriteFailure()
@@ -819,6 +792,7 @@ function onNativeDrag(event) {
 }
 
 .brand-name {
+  margin: 0;
   font-size: 40px;
   font-weight: 800;
   letter-spacing: -0.02em;

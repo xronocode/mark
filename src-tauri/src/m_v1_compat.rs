@@ -34,10 +34,11 @@
 //   mt_cmd_open_folder - Pick a folder through the native File command.
 //   is_markdown - Classify supported Markdown filenames.
 //   mt_open_file - Open a file from the renderer compatibility payload.
+//   mt_reopen_closed_files - Reopen files in order and select the final owner after native adoption.
 //   mt_cmd_open_file - Pick and open a file through the native File command.
 //   build_open_new_tab_payload - Read a file into the legacy document payload.
 //   emit_open_new_tab - Emit a default-mode document-open event.
-//   emit_open_new_tab_ext - Emit a document-open event carrying preview/watch/diff flags.
+//   emit_external_open - Deliver a Finder or CLI open to its registered editor.
 //   merge_user_preference_inner - Persist compatibility preference updates.
 //   mt_set_user_preference - Apply renderer preference changes through the shared store.
 //   mt_set_user_data - Persist compatibility user-data keys.
@@ -51,9 +52,20 @@
 //   parse_restored_open_format - allowlisted validated pending format options.
 //   emit_open_new_tab_with_options - shared strict open with visible refusal.
 //   parse_open_file_args - Normalize supported compatibility file-open argument shapes.
+//   OpenedDocument - Address and ownership ticket for a delivered document.
+//   restore_saved_document - Open a native validated session entry and await its actual owner.
+//   open_external_batch_entry - Await a CLI batch entry without changing selection.
+//   select_restored_document - Select an acknowledged document in its actual owning editor.
+//   focus_opened_editor - Raise the addressed live editor.
+//   mt_cmd_new_editor_window - Create an independent Welcome editor window.
 // END_MODULE_MAP
 //
 // CHANGE_SUMMARY:
+//   - C-SIDEBAR-FILES-RECENTS: view-layout channel persists only allowlisted layout keys (protects pinnedFiles).
+//   - C-EDITOR-TAB-STRIP-DEFAULT: bootstrap uses the same stored visibility choice as the native View menu.
+//   - C-COLD-OPEN-POSITION-SNAPSHOT: attach one authorized position during primary startup.
+//   - C-EDITOR-MULTIWINDOW: send a numbered preference snapshot to legacy listeners.
+//   - C-EDITOR-MULTIWINDOW T-003: track delivered tickets and notify their owner on expiry.
 //   - 2026-11-15 C-SETTINGS-WINDOW-RESTORE: unminimize and show existing
 //     Settings before focus; preserve identity, section routing and best-effort activation.//   - 2026-11-15 C-BOOKMARK-PERSISTENCE-DURABILITY: folder grants preserve
 //     current access while queuing explicit bookmark persistence failures.
@@ -125,10 +137,10 @@ use crate::PendingOpens;
 /// forever (F-EDITOR-BOOTSTRAP-EVENT).
 ///
 /// Config fields read from the migrated PrefsStore (set by F-PREFS-MIGRATE-V1).
-/// Defaults match v1.2.3 schema defaults so a fresh install also boots cleanly.
+/// The tab strip defaults on for profiles without a valid canonical choice.
 ///
 /// M-025.1 untitled-suppression (smoke 2026-05-11): `addBlankTab` is now
-/// driven by `PendingOpens.had_initial_opens`. If any path was enqueued
+/// driven by the requesting editor’s `PendingOpens` queue. If any path was enqueued
 /// or direct-emitted (Finder double-click, CLI args, drag-onto-Dock),
 /// addBlankTab=false so the renderer does NOT create a spurious
 /// Untitled-1 alongside the opened file. Plain launches (no pending
@@ -154,10 +166,7 @@ pub async fn mt_request_keybindings(
         .get("sideBarVisibility")
         .and_then(|v| v.as_bool())
         .unwrap_or(true);
-    let tab_bar_visibility = prefs
-        .get("tabBarVisibility")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
+    let tab_bar_visibility = prefs.startup_tab_bar_visibility();
     let source_code_mode_enabled = prefs
         .get("sourceCodeModeEnabled")
         .and_then(|v| v.as_bool())
@@ -167,10 +176,10 @@ pub async fn mt_request_keybindings(
         .and_then(|v| v.as_str().map(|s| s.to_string()))
         .unwrap_or_else(|| "default".to_string());
 
-    let had_opens = pending
-        .had_initial_opens
-        .load(std::sync::atomic::Ordering::SeqCst);
-    let add_blank_tab = !had_opens;
+    let editor = app.state::<crate::m001_editor_windows::EditorWindows>()
+        .target(window.label()).ok_or("MT_EDITOR_UNAVAILABLE")?;
+    let had_opens = pending.had_initial_opens(&editor);
+    let add_blank_tab = !had_opens && !pending.explicit_new_editor;
     // M-025.2: same `!had_opens` expression — when the app was cold-
     // launched via Finder / CLI with a path, hide the sidebar; otherwise
     // honor the user's persisted pref.
@@ -178,6 +187,7 @@ pub async fn mt_request_keybindings(
 
     let config = json!({
         "addBlankTab": add_blank_tab,
+        "nativeSessionRole": if editor.label() == "main" { "primary" } else { "secondary" },
         "markdownList": [],
         "lineEnding": line_ending,
         "sideBarVisibility": side_bar_visibility,
@@ -189,18 +199,14 @@ pub async fn mt_request_keybindings(
         "[v1_compat][bootstrap_editor][BLOCK_EMIT add_blank_tab={add_blank_tab} had_initial_opens={had_opens} side_bar={side_bar_visibility} side_bar_pref={side_bar_visibility_pref} side_bar_overridden={had_opens} tab_bar={tab_bar_visibility} source_code={source_code_mode_enabled} line_ending={line_ending}]"
     );
 
-    // Use AppHandle::emit so the event reaches every listener; window
-    // label "main" is the standard Mark window per tauri.conf.json.
-    let _ = window.label();
-    let _ = app.webview_windows();
-    if let Err(e) = window.emit("mt::bootstrap-editor", &config) {
-        safe_eprintln!(
-            "[v1_compat][bootstrap_editor][BLOCK_EMIT_FAILED err={e}]"
-        );
-        return Err(e.to_string());
+    match editor.emit_to_registered(&app, "mt::bootstrap-editor", &config) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err("MT_EDITOR_UNAVAILABLE".to_string()),
+        Err(error) => {
+            safe_eprintln!("[v1_compat][bootstrap_editor][BLOCK_EMIT_FAILED err={error}]");
+            Err(error.to_string())
+        }
     }
-
-    Ok(())
 }
 
 /// Path B-clean W3: opens the OS folder picker and RETURNS the chosen
@@ -227,11 +233,34 @@ pub async fn mt_request_keybindings(
 /// cannot leak. It panics off the main thread (see m001_save_close
 /// note), hence run_on_main_thread + a channel back to the async
 /// command.
+fn grant_picked_path(
+    app: &tauri::AppHandle,
+    owner: &crate::m001_editor_windows::EditorTarget,
+    path: &std::path::Path,
+    kind: crate::m013b::state::GrantKind,
+) -> Result<(), String> {
+    let security = app.state::<crate::m013b::SecurityCtx>();
+    security.grant(owner, path, kind, None).map_err(|error| error.message)?;
+    let requested = path.to_string_lossy();
+    if let Err(error) = crate::m047_bookmarks::remember(&requested) {
+        crate::m047_bookmarks::report_persistence_failure(&error);
+    } else {
+        let access = crate::m047_bookmarks::ensure_access(&requested);
+        if access.is_scoped() && std::path::Path::new(access.as_str()) == path {
+            security.grant(owner, path, kind, Some(access)).map_err(|error| error.message)?;
+        }
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn mt_pick_folder(
     app: tauri::AppHandle,
     default_path: Option<String>,
+    window: tauri::WebviewWindow,
 ) -> Result<Option<String>, String> {
+    let owner = app.state::<crate::m001_editor_windows::EditorWindows>()
+        .target(window.label()).ok_or("The editor window is unavailable")?;
     safe_eprintln!("[m_fs_ops][open_folder][BLOCK_PICK_SYNC_MAIN begin]");
     let (tx, rx) = std::sync::mpsc::sync_channel::<Option<std::path::PathBuf>>(1);
     let dir = default_path.clone();
@@ -250,12 +279,8 @@ pub async fn mt_pick_folder(
         .map_err(|e| format!("join: {e}"))??;
     let path = match chosen {
         Some(p) => {
-            let s = p.to_string_lossy().to_string();
-            // C-15 T-M3: folder grant moment — bookmark for sandbox re-access.
-            if let Err(error) = crate::m047_bookmarks::remember(&s) {
-                crate::m047_bookmarks::report_persistence_failure(&error);
-            }
-            s
+            grant_picked_path(&app, &owner, &p, crate::m013b::state::GrantKind::Tree)?;
+            p.to_string_lossy().into_owned()
         }
         None => {
             safe_eprintln!("[m_fs_ops][open_folder][BLOCK_USER_CANCELLED]");
@@ -275,7 +300,13 @@ pub async fn mt_pick_folder(
 /// same leak reason as mt_pick_folder (the async sheet-modal future could
 /// wedge the app when it never completed).
 #[tauri::command]
-pub async fn mt_grant_folder_access(app: tauri::AppHandle, dir: String) -> Result<Option<String>, String> {
+pub async fn mt_grant_folder_access(
+    app: tauri::AppHandle,
+    dir: String,
+    window: tauri::WebviewWindow,
+) -> Result<Option<String>, String> {
+    let owner = app.state::<crate::m001_editor_windows::EditorWindows>()
+        .target(window.label()).ok_or("The editor window is unavailable")?;
     let (tx, rx) = std::sync::mpsc::sync_channel::<Option<std::path::PathBuf>>(1);
     let start = dir.clone();
     app.run_on_main_thread(move || {
@@ -292,11 +323,8 @@ pub async fn mt_grant_folder_access(app: tauri::AppHandle, dir: String) -> Resul
         .map_err(|e| format!("join: {e}"))??;
     match chosen {
         Some(p) => {
-            let s = p.to_string_lossy().to_string();
-            if let Err(error) = crate::m047_bookmarks::remember(&s) {
-                crate::m047_bookmarks::report_persistence_failure(&error);
-            }
-            crate::m047_bookmarks::ensure_access(&s);
+            grant_picked_path(&app, &owner, &p, crate::m013b::state::GrantKind::Tree)?;
+            let s = p.to_string_lossy().into_owned();
             safe_eprintln!("[m_fs_ops][grant_folder][BLOCK_GRANTED path={s}]");
             Ok(Some(s))
         }
@@ -311,20 +339,36 @@ pub async fn mt_grant_folder_access(app: tauri::AppHandle, dir: String) -> Resul
 /// Frontend calls this AFTER ADD_PROJECT creates the tree root, so
 /// events always find an owning root in _processTreeEvent.
 #[tauri::command]
-pub fn mt_walk_project(path: String, app: tauri::AppHandle) -> Result<(), String> {
-    // C-MULTI-SOURCE-WORKSPACE fix wave: STARTED marker — the cloud-picker
-    // investigation had to prove a negative (no walk thread, no COMPLETE
-    // marker); an explicit start line makes "invoke never arrived" vs
-    // "walk hung" distinguishable in one log read.
+pub fn mt_walk_project(
+    path: String,
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    sec: tauri::State<'_, crate::m013b::SecurityCtx>,
+) -> Result<(), String> {
+    use std::sync::atomic::Ordering;
+    let owner = app.state::<crate::m001_editor_windows::EditorWindows>()
+        .target(window.label()).ok_or("The editor window is unavailable")?;
+    let access = sec.workspace_access(&owner, &path, false, "mt::walk-project")
+        .map_err(|error| error.message)?;
+    let lease = sec.begin_walk(&owner, &access.path).ok_or("The editor window is unavailable")?;
     safe_eprintln!("[m_fs_ops][walk_project][BLOCK_WALK_STARTED path={path}]");
-    let walk_path = std::path::PathBuf::from(&path);
     std::thread::spawn(move || {
-        if let Err(e) = walk_and_emit_app(&walk_path, &app) {
-            safe_eprintln!("[m_fs_ops][walk_project][BLOCK_WALK_FAILED path={path} err={e}]");
+        let is_current = || lease.load(Ordering::Acquire);
+        let emit = |payload| {
+            if is_current() {
+                if let Err(error) = owner.emit_private(&app, "mt::update-object-tree", payload) {
+                    safe_eprintln!("[m_fs_ops][walk_project][BLOCK_EMIT_FAILED err={error}]");
+                }
+            }
+        };
+        if let Err(error) = walk_and_emit_inner(&access.path, is_current, emit) {
+            safe_eprintln!("[m_fs_ops][walk_project][BLOCK_WALK_FAILED path={path} err={error}]");
         }
+        app.state::<crate::m013b::SecurityCtx>().finish_walk(&owner, &access.path, &lease);
     });
     Ok(())
 }
+
 
 /// Path B-clean W4: file.quit menu command target. Renderer's
 /// `commands/index.js` "file.quit" entry now invokes this. Pre-W4
@@ -334,38 +378,40 @@ pub fn mt_walk_project(path: String, app: tauri::AppHandle) -> Result<(), String
 /// fires `WindowEvent::CloseRequested` for every window before
 /// `app.exit()` returns.
 #[tauri::command]
-pub async fn mt_app_quit(app: tauri::AppHandle) -> Result<(), String> {
-    safe_eprintln!("[m_app][quit][BLOCK_REQUESTED]");
-    let state = tauri::Manager::state::<crate::PendingOpens>(&app);
-    state.quit_approved.store(true, std::sync::atomic::Ordering::SeqCst);
-    app.exit(0);
-    Ok(())
+pub async fn mt_app_quit(app: tauri::AppHandle) -> Result<bool, String> {
+    crate::m001_save_close::run_application_quit(app).await
 }
 
-/// Real unwatch for `mt::close-project-root` (C-2 closed the
-/// F-WATCH-WIRE-PROJECT TODO): drops every WatchRegistry subscription
-/// registered for `pathname` (raw + canonical key forms). This is
-/// defense-in-depth — the renderer already unsubscribes via
-/// mt::watch::unsubscribe on CLOSE_PROJECT — so a lost renderer-side
-/// dispose (crash, missed promise) cannot leak a live notify watcher
-/// for the rest of the session.
+/// Unwatch the requesting editor's subscriptions for a closed root.
 #[tauri::command]
 pub async fn mt_close_project_root(
     pathname: String,
     registry: tauri::State<'_, crate::m013b::WatchRegistry>,
+    editors: tauri::State<'_, crate::m001_editor_windows::EditorWindows>,
+    sec: tauri::State<'_, crate::m013b::SecurityCtx>,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let owner = editors.target(window.label()).ok_or("The editor window is unavailable")?;
     safe_eprintln!("[m_fs_ops][close_project_root][BLOCK_RECEIVED path={pathname}]");
-    let removed = close_project_root(&pathname, &registry);
+    let path = std::path::Path::new(&pathname);
+    sec.stop_walk(&owner, path);
+    let removed = registry.remove_by_path(&owner, path);
     safe_eprintln!(
         "[m_fs_ops][close_project_root][BLOCK_UNREGISTERED path={pathname} watchers={removed}]"
     );
     Ok(())
 }
 
-/// Testable core of mt_close_project_root: drop every watcher registered
-/// for `pathname`. Returns how many were removed (0 = nothing watched).
-fn close_project_root(pathname: &str, registry: &crate::m013b::WatchRegistry) -> usize {
-    registry.remove_by_path(std::path::Path::new(pathname))
+#[tauri::command]
+pub async fn mt_cmd_new_editor_window(app: tauri::AppHandle) -> Result<(), String> {
+    if app.state::<crate::m001_save_close::AppQuit>().is_active() {
+        return Err("MT_EDITOR_QUIT_BUSY".into());
+    }
+    let target = crate::m001_editor_windows::create_editor_window(app.clone(), None, true).await?;
+    if let Some(window) = app.get_webview_window(target.label()) {
+        let _ = window.set_focus();
+    }
+    Ok(())
 }
 
 /// Legacy v1 channels — kept as thin shims around mt_pick_folder for
@@ -373,8 +419,11 @@ fn close_project_root(pathname: &str, registry: &crate::m013b::WatchRegistry) ->
 /// emit-event-then-listen pattern. Will be removed in W6 (delete shim).
 /// They simply forward to the new command without emitting.
 #[tauri::command]
-pub async fn mt_cmd_open_folder(app: tauri::AppHandle) -> Result<Option<String>, String> {
-    mt_pick_folder(app, None).await
+pub async fn mt_cmd_open_folder(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<Option<String>, String> {
+    mt_pick_folder(app, None, window).await
 }
 
 const MARKDOWN_EXTS: &[&str] = &[
@@ -394,18 +443,6 @@ pub(crate) fn is_markdown(name: &str) -> bool {
 /// emit `{type:"addDir", change:{pathname, name}}`. Skips hidden
 /// entries (names starting with ".") so .git / .DS_Store don't pollute
 /// the sidebar tree.
-fn walk_and_emit_app(root: &std::path::Path, app: &tauri::AppHandle) -> std::io::Result<()> {
-    walk_and_emit_inner(root, |payload| {
-        let _ = app.emit("mt::update-object-tree", payload);
-    })
-}
-
-fn walk_and_emit(root: &std::path::Path, window: &tauri::Window) -> std::io::Result<()> {
-    walk_and_emit_inner(root, |payload| {
-        let _ = window.emit("mt::update-object-tree", payload);
-    })
-}
-
 const SKIP_DIRS: &[&str] = &[
     "node_modules", "target", "dist", "build", ".output", "__pycache__",
     "vendor", "Pods", ".next", ".nuxt", "out",
@@ -417,10 +454,15 @@ fn should_skip_dir(name: &str) -> bool {
 
 fn walk_and_emit_inner(
     root: &std::path::Path,
+    is_current: impl Fn() -> bool,
     mut emit: impl FnMut(serde_json::Value),
 ) -> std::io::Result<()> {
     let mut stack: Vec<std::path::PathBuf> = vec![root.to_path_buf()];
     while let Some(current) = stack.pop() {
+        if !is_current() {
+            return Ok(());
+        }
+
         let entries = match std::fs::read_dir(&current) {
             Ok(it) => it,
             Err(e) => {
@@ -432,6 +474,10 @@ fn walk_and_emit_inner(
             }
         };
         for entry in entries.flatten() {
+            if !is_current() {
+                return Ok(());
+            }
+
             let name_os = entry.file_name();
             let name = match name_os.to_str() {
                 Some(s) => s.to_string(),
@@ -504,19 +550,31 @@ pub async fn mt_open_file(
         }
     };
 
+    let app = window.app_handle();
+    let pinned = open_file_options(&args).and_then(|options| options.get("source"))
+        .and_then(Value::as_str) == Some("pinned");
+    if pinned && !app.state::<crate::m005_prefs::PrefsState>().contains_pinned_path(&pathname) {
+        return Err("MT_DOCUMENT_PATH_DENIED".into());
+    }
     let restored = parse_restored_open_format(&args)?;
-    emit_open_new_tab_with_options(&window, &pathname, false, false, false, restored)
+    emit_open_new_tab_with_options(app, window.label(), &pathname, OpenOptions {
+        restored,
+        pinned,
+        ..Default::default()
+    }).map(drop)
+}
 
+fn open_file_options(args: &Value) -> Option<&Value> {
+    match args {
+        Value::Array(values) => values.get(1),
+        Value::Object(object) => object.get("options").or_else(|| object.get("args").and_then(Value::as_array).and_then(|values| values.get(1))),
+        _ => None,
+    }
 }
 
 /// Relay only validated format choices, never arbitrary session text or saved proof.
 fn parse_restored_open_format(args: &Value) -> Result<Option<Value>, String> {
-    let options = match args {
-        Value::Array(values) => values.get(1),
-        Value::Object(object) => object.get("options").or_else(|| object.get("args").and_then(Value::as_array).and_then(|values| values.get(1))),
-        _ => None,
-    };
-    let Some(value) = options.and_then(|options| options.get("restoredFormat")) else { return Ok(None); };
+    let Some(value) = open_file_options(args).and_then(|options| options.get("restoredFormat")) else { return Ok(None); };
     let format: crate::m014_encoding::DocumentFormat = serde_json::from_value(value.get("format").cloned().ok_or("MT_ENC_INVALID_POLICY")?)
         .map_err(|_| "MT_ENC_INVALID_POLICY")?;
     crate::m014_encoding::validate_document_format(&format)?;
@@ -530,7 +588,11 @@ fn parse_restored_open_format(args: &Value) -> Result<Option<Value>, String> {
 /// as mt_open_file (sidebar click) and the drag-drop bridge.
 #[tauri::command]
 pub async fn mt_cmd_open_file(window: tauri::Window) -> Result<(), String> {
+    let app = window.app_handle();
+    let owner = app.state::<crate::m001_editor_windows::EditorWindows>()
+        .ready_target(window.label()).ok_or("MT_EDITOR_UNAVAILABLE")?;
     let chosen = rfd::AsyncFileDialog::new()
+        .set_parent(&window)
         .set_title("Open Markdown File")
         .add_filter(
             "Markdown",
@@ -538,17 +600,16 @@ pub async fn mt_cmd_open_file(window: tauri::Window) -> Result<(), String> {
         )
         .pick_file()
         .await;
-    let path = match chosen {
-        Some(handle) => handle.path().to_string_lossy().to_string(),
-        None => {
-            safe_eprintln!("[v1_compat][open_file][BLOCK_USER_CANCELLED]");
-            return Ok(());
-        }
+    let Some(handle) = chosen else {
+        safe_eprintln!("[v1_compat][open_file][BLOCK_USER_CANCELLED]");
+        focus_opened_editor(app, &owner);
+        return Ok(());
     };
+    let path = handle.path().to_str().ok_or("MT_DOCUMENT_INVALID_PATH")?;
     safe_eprintln!("[v1_compat][open_file][BLOCK_PICKED path={path}]");
-    // M-022: picker is an explicit "I want to edit this" gesture →
-    // preview_mode=false.
-    emit_open_new_tab(&window, &path, false)
+    emit_open_new_tab_with_options(app, owner.label(), path, OpenOptions {
+        picker: Some(&owner), ..Default::default()
+    }).map(drop)
 }
 
 /// Build the IMarkdownDocumentRaw JSON payload for a given file path.
@@ -567,10 +628,9 @@ pub(crate) fn build_open_new_tab_payload(
     preview_mode: bool,
 ) -> Result<Value, String> {
     use std::io::Read;
-    let resolved = crate::m047_bookmarks::ensure_access(pathname);
-    let initial_metadata = std::fs::metadata(&resolved).map_err(|_| "MT_OPEN_READ_FAILED")?;
+    let initial_metadata = std::fs::metadata(pathname).map_err(|_| "MT_OPEN_READ_FAILED")?;
     if !initial_metadata.is_file() { return Err("MT_OPEN_NOT_REGULAR".into()); }
-    let file = std::fs::File::open(resolved).map_err(|_| "MT_OPEN_READ_FAILED")?;
+    let file = std::fs::File::open(pathname).map_err(|_| "MT_OPEN_READ_FAILED")?;
     let metadata = file.metadata().map_err(|_| "MT_OPEN_READ_FAILED")?;
     if !metadata.is_file() { return Err("MT_OPEN_NOT_REGULAR".into()); }
     let limit = crate::m013b::fs::MAX_READ_BYTES;
@@ -598,60 +658,329 @@ pub(crate) fn build_open_new_tab_payload(
     }))
 }
 
-/// Shared body: read file at `path` and emit mt::open-new-tab with a
-/// IMarkdownDocumentRaw payload. Used by mt_cmd_open_file (picker),
-/// mt_open_file (sidebar click), main.rs setup (CLI args / `open -a`
-/// Apple Events), and (in future) recents wiring.
-///
-/// Generic over the Emitter trait so callers can pass either `tauri::Window`
-/// (the legacy command-handler param type) or `tauri::WebviewWindow`
-/// (the newer window builder return type used by main.rs setup).
-///
-/// `preview_mode` (M-022): pass `true` for Finder/CLI-launched files so
-/// the new tab lands in preview view; pass `false` for sidebar clicks /
-/// picker invocations where the user is actively editing.
-pub(crate) fn emit_open_new_tab<E: tauri::Emitter<tauri::Wry>>(
-    emitter: &E,
+/// Deliver an already authorized native open to a registered editor.
+pub(crate) fn emit_open_new_tab(
+    app: &tauri::AppHandle,
+    label: &str,
     pathname: &str,
     preview_mode: bool,
 ) -> Result<(), String> {
-    emit_open_new_tab_ext(emitter, pathname, preview_mode, false, false)
+    emit_open_new_tab_with_options(app, label, pathname, OpenOptions {
+        preview: preview_mode,
+        ..Default::default()
+    }).map(drop)
 }
 
-pub(crate) fn emit_open_new_tab_ext<E: tauri::Emitter<tauri::Wry>>(
-    emitter: &E,
-    pathname: &str,
-    preview_mode: bool,
-    watch_mode: bool,
-    diff_mode: bool,
+pub(crate) fn emit_external_open(
+    app: &tauri::AppHandle,
+    editor: &crate::m001_editor_windows::EditorTarget,
+    request: &crate::LaunchOpen,
+    include_startup_position: bool,
 ) -> Result<(), String> {
-    emit_open_new_tab_with_options(emitter, pathname, preview_mode, watch_mode, diff_mode, None)
+    emit_open_new_tab_with_options(app, editor.label(), &request.path, OpenOptions {
+        preview: request.preview,
+        watch: request.watch,
+        diff: request.diff,
+        external: Some((editor, request)),
+        include_startup_position,
+        ..Default::default()
+    }).map(drop)
 }
 
-fn emit_open_new_tab_with_options<E: tauri::Emitter<tauri::Wry>>(
-    emitter: &E, pathname: &str, preview_mode: bool, watch_mode: bool, diff_mode: bool,
+#[derive(Default)]
+struct OpenOptions<'a> {
+    include_startup_position: bool,
+    preview: bool,
+    watch: bool,
+    diff: bool,
     restored: Option<Value>,
-) -> Result<(), String> {
-    let mut markdown_document = build_open_new_tab_payload(pathname, preview_mode).map_err(|code| {
-        // Fire-and-forget sidebar and CLI routes must also report strict read refusal.
-        let _ = emitter.emit("mt::open-file-failed", json!({"code":code}));
-        code
-    })?;
-    if let Some(choice) = restored {
-        markdown_document["options"] = json!({"restoredFormat":choice});
+    external: Option<(&'a crate::m001_editor_windows::EditorTarget, &'a crate::LaunchOpen)>,
+    picker: Option<&'a crate::m001_editor_windows::EditorTarget>,
+    restore_owner: Option<&'a crate::m001_editor_windows::EditorTarget>,
+    defer_selection: bool,
+    pinned: bool,
+}
+
+pub(crate) struct OpenedDocument {
+    pub(crate) owner: crate::m001_editor_windows::EditorTarget,
+    path: std::path::PathBuf,
+    ticket: crate::m001_editor_windows::OpenTicket,
+}
+
+fn emit_open_new_tab_with_options(
+    app: &tauri::AppHandle,
+    label: &str,
+    pathname: &str,
+    options: OpenOptions<'_>,
+) -> Result<OpenedDocument, String> {
+    let OpenOptions { preview: preview_mode, watch: watch_mode, diff: diff_mode, restored, external, picker, restore_owner, defer_selection, pinned, include_startup_position } = options;
+    use crate::m001_editor_windows::{EditorWindows, OpenAdmission, OPEN_ADOPTION_TIMEOUT};
+    use std::path::Path;
+
+    let editors = app.state::<EditorWindows>();
+    let editor = editors.ready_target(label).ok_or("MT_EDITOR_UNAVAILABLE")?;
+    let trusted_owner = external.map(|(owner, _)| owner).or(picker).or(restore_owner);
+    if trusted_owner.is_some_and(|expected| expected != &editor) {
+        return Err("MT_EDITOR_UNAVAILABLE".into());
     }
-    if let Some(obj) = markdown_document.as_object_mut() {
-        obj.insert("watchMode".to_string(), json!(watch_mode));
-        obj.insert("diffMode".to_string(), json!(diff_mode));
+    let security = app.state::<crate::m013b::SecurityCtx>();
+    let requested = Path::new(pathname);
+    if !requested.is_absolute() {
+        return Err("MT_DOCUMENT_INVALID_PATH".into());
     }
-    if let Err(e) = emitter.emit("mt::open-new-tab", &markdown_document) {
-        safe_eprintln!("[v1_compat][open_new_tab][BLOCK_EMIT_FAILED err={e}]");
-        return Err(e.to_string());
+    let access = security.authorize(&editor, requested, "mt::open-file");
+    let mut legacy = None;
+    let canonical = match access.as_ref() {
+        Ok(access) => access.path.clone(),
+        Err(_) if trusted_owner.is_some() || pinned || label == "main" => {
+            // Explicit saved opens reacquire their own capability. The
+            // primary Recent and clipboard routes retain compatibility.
+            let bookmark = crate::m047_bookmarks::ensure_access(pathname);
+            let path = crate::m010_security::check_path(Path::new("/"), Path::new(bookmark.as_str()))
+                .map_err(|_| "MT_DOCUMENT_PATH_DENIED")?;
+            legacy = Some(bookmark);
+            path
+        }
+        Err(error) => return Err(error.code.clone()),
+    };
+    let path = canonical.to_str().ok_or("MT_DOCUMENT_INVALID_PATH")?;
+    let retry = external.filter(|_| !defer_selection).map(|(_, request)| request.clone());
+    let admission = match retry {
+        Some(request) => editors.reserve_document_open(&editor, canonical.clone(), Some(request)),
+        None => editors.reserve_open(&editor, canonical.clone()),
+    }?;
+    let ticket = match admission {
+        OpenAdmission::Deliver(ticket) => ticket,
+        OpenAdmission::Pending(owner) => {
+            let ticket = editors.document_ticket(&owner, &canonical).ok_or("MT_EDITOR_UNAVAILABLE")?;
+            return Ok(OpenedDocument { owner, path: canonical, ticket });
+        }
+        OpenAdmission::Focus(existing) => {
+            let ticket = editors.document_ticket(&existing, &canonical).ok_or("MT_EDITOR_UNAVAILABLE")?;
+            if defer_selection {
+                return Ok(OpenedDocument { owner: existing, path: canonical, ticket });
+            }
+            let sent = existing.emit_private(app, "mt::activate-owned-document", json!({ "pathname": path, "openTicket": ticket.wire() }))
+                .map_err(|error| error.to_string())?;
+            if !sent {
+                return Err("MT_EDITOR_UNAVAILABLE".into());
+            }
+            if external.is_some() || existing != editor {
+                focus_opened_editor(app, &existing);
+            }
+            return Ok(OpenedDocument { owner: existing, path: canonical, ticket });
+        }
+    };
+
+    let result = (|| {
+        let mut document = build_open_new_tab_payload(path, preview_mode)?;
+        if external.is_some() || picker.is_some() {
+            match crate::m047_bookmarks::remember(pathname) {
+                Ok(()) => {
+                    let reopened = crate::m047_bookmarks::ensure_access(pathname);
+                    if reopened.is_scoped()
+                        && crate::m010_security::check_path(Path::new("/"), Path::new(reopened.as_str()))
+                            .is_ok_and(|resolved| resolved == canonical)
+                    {
+                        legacy = Some(reopened);
+                    }
+                }
+                Err(error) => crate::m047_bookmarks::report_persistence_failure(&error),
+            }
+        }
+        security.retain_open_file(&editor, canonical.clone(), access.as_ref().ok(), legacy)
+            .map_err(|error| error.code)?;
+        if let Some(choice) = restored {
+            document["options"] = json!({ "restoredFormat": choice });
+        }
+        document["watchMode"] = json!(watch_mode);
+        document["diffMode"] = json!(diff_mode);
+        if include_startup_position {
+            document["startupFilePosition"] = app.state::<PrefsState>().startup_file_position(path);
+        }
+        document["openTicket"] = json!(ticket.wire());
+        if defer_selection {
+            document["selected"] = json!(false);
+        }
+        let sent = editor.emit_private(app, "mt::open-new-tab", &document)
+            .map_err(|error| error.to_string())?;
+        if !sent {
+            return Err("MT_EDITOR_UNAVAILABLE".into());
+        }
+        Ok(())
+    })();
+    if let Err(code) = result {
+        let cancelled = editors.cancel_delivery(&editor, ticket);
+        if !cancelled && external.is_some() && code == "MT_EDITOR_UNAVAILABLE" {
+            // Destruction already owns recovery for this external request.
+            return Ok(OpenedDocument { owner: editor, path: canonical, ticket });
+        }
+        let _ = editor.emit_private(app, "mt::open-file-failed", json!({ "code": code }));
+        return Err(code);
+    }
+    {
+        let app = app.clone();
+        let editor = editor.clone();
+        let path = canonical.clone();
+        tauri::async_runtime::spawn(async move {
+            let editors = app.state::<EditorWindows>();
+            if editors.open_delivery_expired(&editor, &path, ticket, OPEN_ADOPTION_TIMEOUT).await {
+                safe_eprintln!("[v1_compat][open_new_tab][BLOCK_OPEN_ADOPTION_TIMEOUT]");
+                let _ = editor.emit_private(&app, "mt::open-file-failed", json!({
+                    "code": "MT_OPEN_ADOPTION_TIMEOUT",
+                    "openTicket": ticket.wire(),
+                    "notify": !defer_selection,
+                }));
+            }
+        });
+    }
+    if external.is_some() && !defer_selection {
+        focus_opened_editor(app, &editor);
     }
     safe_eprintln!(
         "[v1_compat][open_new_tab][BLOCK_OPENED path={pathname} preview={preview_mode}]"
     );
-    Ok(())
+    Ok(OpenedDocument { owner: editor, path: canonical, ticket })
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClosedFile {
+    pathname: String,
+    restored_format: Option<Value>,
+    was_active: bool,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReopenedFiles {
+    reopened: Vec<bool>,
+    selected_index: Option<usize>,
+}
+
+#[tauri::command]
+pub async fn mt_reopen_closed_files(
+    window: tauri::WebviewWindow,
+    entries: Vec<ClosedFile>,
+) -> Result<ReopenedFiles, String> {
+    use crate::m001_editor_windows::EditorWindows;
+
+    let app = window.app_handle();
+    let editors = app.state::<EditorWindows>();
+    let requester = editors.ready_target(window.label()).ok_or("MT_EDITOR_UNAVAILABLE")?;
+    if entries.len() > 25 {
+        return Err("MT_DOCUMENT_REOPEN_LIMIT".into());
+    }
+    let mut reopened = vec![false; entries.len()];
+    let mut successes = Vec::new();
+    for (index, entry) in entries.into_iter().enumerate() {
+        if editors.ready_target(requester.label()).as_ref() != Some(&requester) {
+            break;
+        }
+        let restored = match entry.restored_format {
+            Some(value) => match parse_restored_open_format(&json!([entry.pathname, { "restoredFormat": value }])) {
+                Ok(value) => value,
+                Err(_) => continue,
+            },
+            None => None,
+        };
+        let Ok(opened) = emit_open_new_tab_with_options(app, requester.label(), &entry.pathname, OpenOptions {
+            restored, defer_selection: true, ..Default::default()
+        }) else {
+            continue;
+        };
+        if editors.await_document_adoption(&opened.owner, &opened.path, opened.ticket).await {
+            reopened[index] = true;
+            successes.push((index, entry.was_active, opened));
+        }
+    }
+
+    let mut selected_index = None;
+    let candidates = successes.iter().rev().filter(|(_, was_active, _)| *was_active)
+        .chain(successes.iter().rev().filter(|(_, was_active, _)| !*was_active));
+    for (index, _, selected) in candidates {
+        if editors.ready_target(requester.label()).as_ref() != Some(&requester) {
+            break;
+        }
+        if !editors.await_document_adoption(&selected.owner, &selected.path, selected.ticket).await {
+            continue;
+        }
+        match selected.owner.emit_private(
+            app, "mt::activate-owned-document", json!({ "pathname": selected.path, "openTicket": selected.ticket.wire() }),
+        ) {
+            Ok(true) => {
+                focus_opened_editor(app, &selected.owner);
+                selected_index = Some(*index);
+                break;
+            }
+            Ok(false) => {}
+            Err(error) => safe_eprintln!("[v1_compat][reopen][BLOCK_SELECTION_FAILED err={error}]"),
+        }
+    }
+    Ok(ReopenedFiles { reopened, selected_index })
+}
+
+pub(crate) async fn restore_saved_document(
+    app: &tauri::AppHandle,
+    target: &crate::m001_editor_windows::EditorTarget,
+    path: &str,
+    restored: Option<Value>,
+) -> Option<OpenedDocument> {
+    use crate::m001_editor_windows::EditorWindows;
+
+    let opened = emit_open_new_tab_with_options(app, target.label(), path, OpenOptions {
+        restored, restore_owner: Some(target), defer_selection: true, ..Default::default()
+    }).ok()?;
+    app.state::<EditorWindows>().await_document_adoption(&opened.owner, &opened.path, opened.ticket)
+        .await.then_some(opened)
+}
+
+pub(crate) async fn open_external_batch_entry(
+    app: &tauri::AppHandle,
+    target: &crate::m001_editor_windows::EditorTarget,
+    request: &crate::LaunchOpen,
+) -> Option<OpenedDocument> {
+    use crate::m001_editor_windows::EditorWindows;
+
+    let opened = emit_open_new_tab_with_options(app, target.label(), &request.path, OpenOptions {
+        preview: request.preview,
+        watch: request.watch,
+        diff: request.diff,
+        external: Some((target, request)),
+        defer_selection: true,
+        ..Default::default()
+    }).ok()?;
+    app.state::<EditorWindows>().await_document_adoption(&opened.owner, &opened.path, opened.ticket)
+        .await.then_some(opened)
+}
+
+pub(crate) fn select_restored_document(app: &tauri::AppHandle, document: &OpenedDocument) -> bool {
+    use crate::m001_editor_windows::EditorWindows;
+
+    let registry = app.state::<EditorWindows>();
+    if registry.document_ticket(&document.owner, &document.path) != Some(document.ticket) {
+        return false;
+    }
+    document.owner.emit_private(
+        app, "mt::activate-owned-document",
+        json!({ "pathname": document.path, "openTicket": document.ticket.wire() }),
+    ).unwrap_or(false)
+}
+
+pub(crate) fn focus_opened_editor(app: &tauri::AppHandle, editor: &crate::m001_editor_windows::EditorTarget) {
+    let editors = app.state::<crate::m001_editor_windows::EditorWindows>();
+    if editors.ready_target(editor.label()).as_ref() != Some(editor) {
+        return;
+    }
+    if let Some(window) = app.get_webview_window(editor.label()) {
+        let _ = window.show();
+        if window.is_minimized().unwrap_or(false) {
+            let _ = window.unminimize();
+        }
+        if !window.is_focused().unwrap_or(false) {
+            let _ = window.set_focus();
+        }
+    }
 }
 
 // ──────────────────────────────────────────────────────────────────────
@@ -674,7 +1003,7 @@ pub(crate) fn merge_user_preference_inner(prefs: &PrefsState, args: &Value) -> O
     };
     let mut written = 0u32;
     for (k, v) in map {
-        if k == crate::m005_prefs::KEY_MIGRATION_NS {
+        if k == crate::m005_prefs::KEY_MIGRATION_NS || crate::m001_editor_sessions::is_session_preference(&k) {
             continue;
         }
         if let Err(e) = prefs.set(k.clone(), v) {
@@ -707,7 +1036,7 @@ pub async fn mt_set_user_preference(
     // app.emit is documented as broadcasting; we additionally iterate
     // webview_windows() and emit to each individually for diagnostic
     // visibility (BLOCK_BROADCAST_HIT per window).
-    let snapshot = prefs.all();
+    let snapshot = prefs.versioned_public_snapshot();
     // Smart-review 2026-05-11 (F-THEME-DIAG): surface broadcast emit
     // failures so a silent emit fault doesn't masquerade as a renderer
     // listener bug. The per-window loop below also logs each emit, but
@@ -764,13 +1093,25 @@ pub(crate) fn extract_view_state(args: &Value) -> Option<serde_json::Map<String,
     }
 }
 
-/// Persist a view-state map into prefs. Returns the count of writes.
+/// View-layout keys the renderer sends on `mt::view-layout-changed`:
+/// layout.js (`showSideBar` via TOGGLE_LAYOUT_ENTRY and
+/// DISPATCH_LAYOUT_MENU_ITEMS) and preferences.js (`sourceCode`,
+/// `typewriter`, `focus` via LISTEN_TOGGLE_VIEW). Any other key, including
+/// protected ones such as `pinnedFiles`, is refused on this channel.
+const VIEW_STATE_KEYS: &[&str] = &["showSideBar", "sourceCode", "typewriter", "focus"];
+
+/// Persist the allowlisted keys of a view-state map into prefs. Returns the
+/// count of writes.
 pub(crate) fn persist_view_state_inner(
     prefs: &PrefsState,
     map: serde_json::Map<String, Value>,
 ) -> u32 {
     let mut written = 0u32;
     for (k, v) in map {
+        if !VIEW_STATE_KEYS.contains(&k.as_str()) {
+            safe_eprintln!("[v1_compat][layout][BLOCK_KEY_REJECTED key={k}]");
+            continue;
+        }
         if let Err(e) = prefs.set(k.clone(), v) {
             safe_eprintln!("[v1_compat][layout][BLOCK_WRITE_FAILED key={k} err={e}]");
             continue;
@@ -1030,7 +1371,7 @@ pub async fn mt_format_link_click(
         target,
         |path| {
             safe_eprintln!("[v1_compat][link][BLOCK_LINK_DOCUMENT_TAB]");
-            emit_open_new_tab(&window, path, false)
+            emit_open_new_tab(window.app_handle(), window.label(), path, false)
         },
         |url| window.app_handle().opener().open_url(url, None::<&str>)
             .map_err(|e| format!("Failed to open URL: {e}")),
@@ -1393,6 +1734,30 @@ mod tests {
     }
 
     #[test]
+    fn legacy_preference_merge_preserves_native_session_records_and_projection() {
+        let (_dir, prefs) = fresh_prefs();
+        let session_key = crate::m001_editor_sessions::SESSION_KEY;
+        let committed = [
+            (session_key, json!({ "version":1, "primary":"10", "records":[] })),
+            ("lastSessionTabs", json!(["/fixture/saved.md"])),
+            ("lastSessionActive", json!("/fixture/saved.md")),
+            ("lastSessionFolders", json!(["/fixture"])),
+            ("lastSessionFormats", json!([])),
+        ];
+        let mut payload = serde_json::Map::new();
+        for (key, value) in &committed {
+            prefs.set((*key).into(), value.clone()).unwrap();
+            payload.insert((*key).into(), json!({ "replacement": true }));
+        }
+        payload.insert("fontSize".into(), json!(15));
+        assert_eq!(merge_user_preference_inner(&prefs, &Value::Object(payload)), Some(1));
+        for (key, expected) in committed {
+            assert_eq!(prefs.get(key), Some(expected), "{key}");
+        }
+        assert_eq!(prefs.get("fontSize"), Some(json!(15)));
+    }
+
+    #[test]
     fn merge_user_preference_inner_unwraps_args_envelope() {
         let (_dir, prefs) = fresh_prefs();
         let payload = json!({ "args": [{ "k": "v" }] });
@@ -1435,12 +1800,27 @@ mod tests {
     fn persist_view_state_inner_writes_all_keys() {
         let (_dir, prefs) = fresh_prefs();
         let mut map = serde_json::Map::new();
-        map.insert("sidebarVisible".to_string(), json!(true));
-        map.insert("tabBarVisible".to_string(), json!(false));
+        map.insert("showSideBar".to_string(), json!(true));
+        map.insert("sourceCode".to_string(), json!(false));
         let written = persist_view_state_inner(&prefs, map);
         assert_eq!(written, 2);
-        assert_eq!(prefs.get("sidebarVisible").unwrap(), json!(true));
-        assert_eq!(prefs.get("tabBarVisible").unwrap(), json!(false));
+        assert_eq!(prefs.get("showSideBar").unwrap(), json!(true));
+        assert_eq!(prefs.get("sourceCode").unwrap(), json!(false));
+    }
+
+    #[test]
+    fn persist_view_state_inner_rejects_pinned_files_and_unknown_keys() {
+        let (_dir, prefs) = fresh_prefs();
+        prefs.set("pinnedFiles".into(), json!(["/keep.md"])).unwrap();
+        let mut map = serde_json::Map::new();
+        map.insert("pinnedFiles".to_string(), json!(["/evil.md"]));
+        map.insert("unknownKey".to_string(), json!(1));
+        map.insert("focus".to_string(), json!(true));
+        let written = persist_view_state_inner(&prefs, map);
+        assert_eq!(written, 1);
+        assert_eq!(prefs.get("pinnedFiles").unwrap(), json!(["/keep.md"]));
+        assert!(prefs.get("unknownKey").is_none());
+        assert_eq!(prefs.get("focus").unwrap(), json!(true));
     }
 
     #[test]
@@ -1454,7 +1834,7 @@ mod tests {
         std::fs::write(dir.path().join(".git").join("HEAD"), "ref").unwrap();
 
         let mut events: Vec<Value> = Vec::new();
-        walk_and_emit_inner(dir.path(), |payload| events.push(payload)).unwrap();
+        walk_and_emit_inner(dir.path(), || true, |payload| events.push(payload)).unwrap();
 
         let kinds: Vec<&str> = events
             .iter()
@@ -1489,12 +1869,42 @@ mod tests {
             .any(|e| e.pointer("/change/name").and_then(|v| v.as_str()) == Some("nested.md")));
     }
 
+    #[test]
+    fn retiring_a_project_walk_stops_before_the_next_sidebar_entry() {
+        use std::cell::Cell;
+
+        let dir = TempDir::new().unwrap();
+        for name in ["first.md", "next.md", "last.md"] {
+            std::fs::write(dir.path().join(name), "fixture").unwrap();
+        }
+
+        let active = Cell::new(false);
+        walk_and_emit_inner(dir.path(), || active.get(), |_| {
+            panic!("a retired walk must not publish sidebar entries");
+        }).unwrap();
+
+        active.set(true);
+        let mut first_run = Vec::new();
+        walk_and_emit_inner(dir.path(), || active.get(), |event| {
+            first_run.push(event);
+            active.set(false);
+        }).unwrap();
+        assert_eq!(first_run.len(), 1);
+
+        let mut replacement = Vec::new();
+        walk_and_emit_inner(dir.path(), || true, |event| replacement.push(event)).unwrap();
+        assert_eq!(replacement.len(), 3);
+        assert!(replacement.contains(&first_run[0]));
+    }
+
     #[tokio::test]
     async fn mt_close_project_root_unwatches_nothing_when_registry_empty() {
         // C-2: the command is a real unwatch now. With no watchers
         // registered it must stay Ok + remove nothing (idempotent core).
-        assert_eq!(close_project_root("/some/path", &crate::m013b::WatchRegistry::default()), 0);
-        assert_eq!(close_project_root("", &crate::m013b::WatchRegistry::default()), 0);
+        let owner = crate::m001_editor_windows::EditorWindows::default().register_primary().unwrap();
+        let watches = crate::m013b::WatchRegistry::default();
+        assert_eq!(watches.remove_by_path(&owner, std::path::Path::new("/some/path")), 0);
+        assert_eq!(watches.remove_by_path(&owner, std::path::Path::new("")), 0);
     }
 
     #[tokio::test]
@@ -1569,7 +1979,7 @@ mod tests {
         // subdir is platform-specific to test cleanly). Empty assertion
         // confirms no panic on basic walk.
         let mut count = 0;
-        walk_and_emit_inner(dir.path(), |_| count += 1).unwrap();
+        walk_and_emit_inner(dir.path(), || true, |_| count += 1).unwrap();
         assert!(count >= 1);
     }
     #[test]

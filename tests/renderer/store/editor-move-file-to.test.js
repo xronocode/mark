@@ -139,6 +139,27 @@ describe('store/editor.js — MOVE_FILE_TO transfers the per-file state like the
     expect(editorStore.currentFile.pathname).toBe('/docs/report.md')
   })
 
+  it.each([
+    ['move', 'MOVE_FILE_TO', undefined, '/elsewhere/report.md'],
+    ['rename', 'RENAME', 'renamed.md', '/docs/renamed.md']
+  ])('keeps a replacement tab unchanged when a pending %s finishes', async (_, operation, argument, destination) => {
+    editorStore.tabs = [editorStore.currentFile]
+    const replacement = { id: 'replacement', pathname: '/docs/another.md', isSaved: true }
+    const moved = Promise.withResolvers()
+    window.fileUtils.move.mockReturnValueOnce(moved.promise)
+    const finish = editorStore[operation](argument)
+    await vi.waitFor(() => expect(window.fileUtils.move).toHaveBeenCalledExactlyOnceWith('/docs/report.md', destination))
+
+    editorStore.tabs = [replacement]
+    editorStore.currentFile = editorStore.tabs[0]
+    moved.resolve()
+    await finish
+
+    expect(editorStore.tabs).toEqual([replacement])
+    expect(editorStore.currentFile).toMatchObject(replacement)
+    expect(moveFilePositionsEntry).toHaveBeenCalledExactlyOnceWith('/docs/report.md', destination)
+  })
+
   it('a cancelled directory picker never calls the state transfers', async () => {
     editorStore.tabs = [editorStore.currentFile]
     const { open } = await import('@tauri-apps/plugin-dialog')

@@ -198,6 +198,7 @@ const COMMAND_KEY_MAP = {
   'view.focus-mode': 'commands.view.focusMode',
 
   // 视图功能
+  'view.open-documents': 'menu.view.openDocuments',
   'view.command-palette': 'commands.view.commandPalette',
   'view.notifications-history': 'commands.view.notificationsHistory',
   'view.actual-size': 'commands.view.actualSize',

@@ -12,7 +12,7 @@
 //            dispatch in-window shortcuts; (c) register a small set
 //            of system-wide accelerators with the OS via
 //            tauri-plugin-global-shortcut (default: Cmd+Shift+M → show
-//            main window).
+//            the last focused live editor).
 //   DEPENDS: m005_prefs (PrefsState), tauri_plugin_global_shortcut.
 //   LINKS:   .grace/graph/runtime.xml M-006 (PhaseRef Phase-B3) step-4 (parser),
 //            Phase-B4-pre-alpha step-2 (platform binding closes
@@ -301,7 +301,6 @@ pub fn builtin_globals() -> &'static [(&'static str, &'static str)] {
 pub fn register_global_shortcuts<R: tauri::Runtime>(
     handle: &tauri::AppHandle<R>,
 ) -> tauri::Result<()> {
-    use tauri::Manager;
     use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
     let plugin = handle.global_shortcut();
@@ -317,24 +316,11 @@ pub fn register_global_shortcuts<R: tauri::Runtime>(
             safe_eprintln!(
                 "[Shortcuts][on_global_fired][BLOCK_DISPATCH shortcut={accel_owned} cmd={cmd_id_owned}]"
             );
-            // Show + focus main window if the dispatched command is
-            // app.show-window (the only builtin today). Otherwise
-            // forward into the menu pipeline.
             if cmd_id_owned == "app.show-window" {
-                if let Some(win) = app.get_webview_window("main") {
-                    let _ = win.show();
-                    let _ = win.set_focus();
-                }
+                crate::m001_editor_windows::focus_editor_for_attention(app);
                 return;
             }
-            // Generic path: emit through the menu-invoked event so the
-            // renderer's menu-bridge dispatches via the static command
-            // registry (one path for both menu and global shortcut).
-            if let Err(e) = tauri::Emitter::emit(app, "mt::menu-invoked", &cmd_id_owned) {
-                safe_eprintln!(
-                    "[Shortcuts][on_global_fired][BLOCK_EMIT_FAILED shortcut={accel_owned} reason={e}]"
-                );
-            }
+            crate::m009_menu::dispatch_focused_editor_command(app, &cmd_id_owned, None);
         }) {
             Ok(()) => safe_eprintln!(
                 "[Shortcuts][register_global][BLOCK_OK shortcut={accel} cmd={cmd_id}]"

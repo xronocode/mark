@@ -86,8 +86,8 @@ node tools/build-notices-rust.mjs /tmp/rust-licenses.json > NOTICES-rust.md
 | chacha20 | 0.10.2 | https://github.com/RustCrypto/stream-ciphers |
 | chrono | 0.4.45 | https://github.com/chronotope/chrono |
 | cipher | 0.5.2 | https://github.com/RustCrypto/traits |
-| clap | 4.6.9 | https://github.com/clap-rs/clap |
-| clap_builder | 4.6.7 | https://github.com/clap-rs/clap |
+| clap | 4.6.10 | https://github.com/clap-rs/clap |
+| clap_builder | 4.6.10 | https://github.com/clap-rs/clap |
 | clap_derive | 4.6.9 | https://github.com/clap-rs/clap |
 | clap_lex | 1.1.0 | https://github.com/clap-rs/clap |
 | cocoa | 0.27.0 | https://github.com/servo/core-foundation-rs |
@@ -132,7 +132,7 @@ node tools/build-notices-rust.mjs /tmp/rust-licenses.json > NOTICES-rust.md
 | fixedbitset | 0.5.7 | https://github.com/petgraph/fixedbitset |
 | flate2 | 1.1.9 | https://github.com/rust-lang/flate2-rs |
 | font-kit | 0.14.3 | https://github.com/servo/font-kit |
-| form_urlencoded | 1.2.2 | https://github.com/servo/rust-url |
+| form_urlencoded | 1.2.3 | https://github.com/servo/rust-url |
 | futures-channel | 0.3.32 | https://github.com/rust-lang/futures-rs |
 | futures-core | 0.3.32 | https://github.com/rust-lang/futures-rs |
 | futures-executor | 0.3.32 | https://github.com/rust-lang/futures-rs |
@@ -298,7 +298,7 @@ node tools/build-notices-rust.mjs /tmp/rust-licenses.json > NOTICES-rust.md
 | typenum | 1.20.1 | https://github.com/paholg/typenum |
 | unicode-segmentation | 1.13.3 | https://github.com/unicode-rs/unicode-segmentation |
 | unicode-xid | 0.2.6 | https://github.com/unicode-rs/unicode-xid |
-| url | 2.5.8 | https://github.com/servo/rust-url |
+| url | 2.5.9 | https://github.com/servo/rust-url |
 | utf-8 | 0.7.6 | https://github.com/SimonSapin/rust-utf8 |
 | wasm-bindgen | 0.2.125 | https://github.com/wasm-bindgen/wasm-bindgen |
 | wasm-bindgen-futures | 0.4.75 | https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/futures |
@@ -663,8 +663,8 @@ node tools/build-notices-rust.mjs /tmp/rust-licenses.json > NOTICES-rust.md
 | aho-corasick | 1.1.4 | https://github.com/BurntSushi/aho-corasick |
 | byteorder | 1.5.0 | https://github.com/BurntSushi/byteorder |
 | byteorder-lite | 0.1.0 | https://github.com/image-rs/byteorder-lite |
-| globset | 0.4.18 | https://github.com/BurntSushi/ripgrep/tree/master/crates/globset |
-| ignore | 0.4.34 | https://github.com/BurntSushi/ripgrep/tree/master/crates/ignore |
+| globset | 0.4.22 | https://github.com/BurntSushi/ripgrep/tree/master/crates/globset |
+| ignore | 0.4.35 | https://github.com/BurntSushi/ripgrep/tree/master/crates/ignore |
 | memchr | 2.8.2 | https://github.com/BurntSushi/memchr |
 | winapi-util | 0.1.11 | https://github.com/BurntSushi/winapi-util |
 

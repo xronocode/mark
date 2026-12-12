@@ -391,7 +391,13 @@ describe('editor.vue — coverage', () => {
     const Editor = loadEditorComponent
       ? await loadEditorComponent()
       : (await import('@/components/editorWithTabs/editor.vue')).default
-    const { ElDialog, ElForm, ElFormItem, ElInputNumber, ElButton } = createRequire(import.meta.url)('element-plus')
+    // Load only the real components used by the fixture. The package root
+    // also loads unrelated controls and can exhaust this test's deadline on CI.
+    const require = createRequire(import.meta.url)
+    const { ElDialog } = require('element-plus/lib/components/dialog/index.js')
+    const { ElForm, ElFormItem } = require('element-plus/lib/components/form/index.js')
+    const { ElInputNumber } = require('element-plus/lib/components/input-number/index.js')
+    const { ElButton } = require('element-plus/lib/components/button/index.js')
     return mount(Editor, {
       attachTo,
       props: {
@@ -1288,6 +1294,52 @@ describe('editor.vue — coverage', () => {
     expect(markedMock).toHaveBeenCalledWith('# Whole doc', expect.anything())
     expect(sanitizeMock).toHaveBeenCalledWith('<p># Whole doc</p>', expect.anything(), false)
     expect(writeHtmlMock).toHaveBeenCalledWith('clean:<p># Whole doc</p>', '# Whole doc')
+  })
+
+  it.each(['copyAsHtmlRich', 'copyAsStructuredText'])('refuses %s until the requested document is rendered', async (command) => {
+    const wrapper = await mountEditor()
+    try {
+      const rendered = editorStore.currentFile
+      const requested = { ...rendered, id: 'later-tab', documentToken: 'later-owner', pathname: '/tmp/other.md' }
+      const owner = { ...documentOwner(requested), pathname: requested.pathname }
+      editorStore.currentFile = requested
+      const read = mockEditorInstance.getMarkdown
+      read.mockClear()
+      writeHtmlMock.mockClear()
+      writeTextMock.mockClear()
+
+      const pending = getBusHandler(command)(owner)
+      expect(read).not.toHaveBeenCalled()
+      await pending
+
+      expect(writeHtmlMock).not.toHaveBeenCalled()
+      expect(writeTextMock).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('copies the matching rendered document and skips a fallback after the owner changes', async () => {
+    const wrapper = await mountEditor()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const rendered = editorStore.currentFile
+      const owner = { ...documentOwner(rendered), pathname: rendered.pathname }
+      mockEditorInstance.getCopyData.mockReturnValueOnce({ text: '# Owned' })
+      let rejectWrite
+      writeHtmlMock.mockImplementationOnce(() => new Promise((_, reject) => { rejectWrite = reject }))
+      const pending = getBusHandler('copyAsHtmlRich')(owner)
+      await flushPromises()
+      expect(writeHtmlMock).toHaveBeenCalledWith('clean:<p># Owned</p>', '# Owned')
+
+      editorStore.currentFile = { ...rendered, id: 'another-tab', documentToken: 'another-owner' }
+      rejectWrite(new Error('Clipboard unavailable'))
+      await pending
+      expect(mockEditorInstance.copyAsRich).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+      wrapper.unmount()
+    }
   })
 
   it('handleCopyAsHtml copies table-cell selections instead of the whole document', async () => {

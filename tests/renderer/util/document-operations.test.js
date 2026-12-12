@@ -157,6 +157,45 @@ it('canonical destination conflicts returned by Rust explain the owned-path refu
   expect(h.store.tabs[0].pathname).toBe('');expect(h.store.tabs[0].isSaved).toBe(false)
 })
 
+it('an incompatible destination refusal keeps the document dirty and explains the refusal',async()=>{
+  const h=make([{pathname:'/tmp/linked.md',isSaved:false}]);h.deps.writeSnapshot.mockRejectedValueOnce(Error('MT_DOCUMENT_DESTINATION_INCOMPATIBLE'))
+  const outcome=await h.ops.save(documentOwner(h.store.tabs[0]))
+  expect(outcome).toMatchObject({status:'failed',reason:'incompatible'})
+  expect(h.store.tabs[0].pathname).toBe('/tmp/linked.md');expect(h.store.tabs[0].isSaved).toBe(false)
+})
+
+it('reports uncertain Save As without changing the title path or save checkpoint', async () => {
+  const h = make([{ pathname: '/tmp/origin.md' }])
+  const tab = h.store.tabs[0]
+  const owner = documentOwner(tab)
+  h.deps.writeSnapshot.mockRejectedValueOnce(Error('MT_DOCUMENT_WRITE_DURABILITY_UNCERTAIN'))
+
+  expect(await h.ops.save(owner, { saveAs: true })).toMatchObject({
+    status: 'failed', reason: 'durability-uncertain'
+  })
+  expect(h.deps.notify).toHaveBeenCalledWith(expect.objectContaining({ reason: 'durability-uncertain' }),
+    expect.objectContaining({ saveAs: true }))
+  expect(tab).toMatchObject({
+    pathname: '/tmp/origin.md', markdown: 'original', savedMarkdown: 'previous',
+    requiresExplicitSave: true, isSaved: false
+  })
+})
+
+it.each(['window-close', 'quit'])('stops %s on uncertain durability and retries the latest edit', async (kind) => {
+  const h = make()
+  const tab = h.store.tabs[0]
+  h.deps.writeSnapshot.mockRejectedValueOnce('MT_DOCUMENT_WRITE_DURABILITY_UNCERTAIN')
+  expect(await h.run(kind)).toMatchObject({ status: 'failed', reason: 'durability-uncertain' })
+  expect(h.commit).not.toHaveBeenCalled()
+  expect(h.deps.prepareCommit).not.toHaveBeenCalled()
+  expect(tab).toMatchObject({ markdown: 'original', savedMarkdown: 'previous', isSaved: false })
+
+  h.edit(tab)
+  expect((await h.run(kind)).status).toBe('completed')
+  expect(h.deps.writeSnapshot.mock.lastCall[0].markdown).toBe('original new')
+  expect(h.commit).toHaveBeenCalledTimes(1)
+})
+
 it.each([{ encoding: 'cp1251' }, { isBom: true }, { lineEnding: 'crlf' }, { finalNewline: 1 }])('retains a post-dispatch format change until explicit fresh retry: %j', async patch => {
   const h = make(); const write = deferred(); const tab = h.store.tabs[0]
   h.deps.writeSnapshot.mockImplementationOnce(r => write.promise.then(() => ({ ...r, pathname: r.targetPath })))
@@ -228,6 +267,29 @@ it.each([{ encoding:'cp1251' },{ isBom:true },{ lineEnding:'crlf' },{ finalNewli
   expect(h.deps.writeSnapshot.mock.calls[0][0].format).toEqual(captureDocumentFormat(h.store.tabs[0]))
   const h2 = make(); h2.deps.confirm.mockImplementation(async () => { applyDocumentFormat(h2.store.tabs[0],patch); return 'discard' })
   expect((await h2.run()).status).toBe('blocked'); expect(h2.commit).not.toHaveBeenCalled(); expect(h2.deps.writeSnapshot).not.toHaveBeenCalled()
+})
+
+it('shows the localized uncertain durability notice and retains the retry action', async () => {
+  setupTestPinia()
+  const { useEditorStore } = await import('@/store/editor')
+  const { default: notification } = await import('@/services/notification')
+  const store = useEditorStore()
+  store.tabs = make([{ pathname: '/tmp/retry-save.md' }]).store.tabs
+  const owner = documentOwner(store.tabs[0])
+  const notify = vi.spyOn(notification, 'notify').mockImplementation(() => {})
+  try {
+    store._notifyDocumentOperation(
+      { status: 'failed', reason: 'durability-uncertain', affectedOwners: [owner] },
+      { kind: 'save', owners: [owner] }
+    )
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({
+      severity: 'error',
+      message: expect.stringContaining('couldn’t confirm the write was durable'),
+      actions: [expect.objectContaining({ label: 'Save again', handler: expect.any(Function) })]
+    }))
+  } finally {
+    notify.mockRestore()
+  }
 })
 
 // ── C-SESSION-WRITE-ATOMICITY: bounded close-wait through the REAL store

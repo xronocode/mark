@@ -172,6 +172,35 @@ describe('search/index.vue — fn coverage', () => {
     expect(bus.emit).toHaveBeenCalledWith('find-action', 'prev')
   })
 
+  it('does not clear the editor selection on Escape when Find is closed', () => {
+    const w = mount()
+    try {
+      expect(w.vm.showSearch).toBe(false)
+      bus.emit.mockClear()
+
+      w.vm.docKeyup(new KeyboardEvent('keyup', { key: 'Escape' }))
+
+      expect(bus.emit).not.toHaveBeenCalledWith('searchValue', expect.anything())
+    } finally {
+      w.unmount()
+    }
+  })
+
+  it('keeps Find open on a non-Escape key release', () => {
+    const w = mount()
+    try {
+      w.vm.showSearch = true
+      bus.emit.mockClear()
+
+      w.vm.docKeyup(new KeyboardEvent('keyup', { key: 'Tab' }))
+
+      expect(w.vm.showSearch).toBe(true)
+      expect(bus.emit).not.toHaveBeenCalledWith('searchValue', expect.anything())
+    } finally {
+      w.unmount()
+    }
+  })
+
   it('docKeyup with Escape calls emptySearch', () => {
     const w = mount()
     w.vm.showSearch = true

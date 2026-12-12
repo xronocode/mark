@@ -96,6 +96,7 @@ import { listen as _tauriListen, once as _tauriOnce, emit as _tauriEmit } from '
 // import-time window.electron readers; pinned by
 // tests/renderer/_shims/install-window-globals.test.js).
 import { translateSearchEvent } from './search-event-translation'
+import { listenEditorEvent, PRIVATE_EDITOR_CHANNELS } from '@/ipc/contract/listener'
 
 // ─── URL args parity with v1.2.3 main process ─────────────────────────
 // In Electron, the main process appended `?udp=<path>&wid=0&type=editor`
@@ -360,13 +361,22 @@ const fileUtils = {
 //   - tmpDir / resourcesPath → static lookups; OS.tempdir() via
 //     @tauri-apps/plugin-os when wired
 
+let editorSessionRevision = 0
+
 const electron = {
+  commitEditorSession: snapshot => _tauriInvoke('mt_commit_editor_session', {
+    revision: ++editorSessionRevision, snapshot
+  }),
+  reopenClosedFiles: (entries) => _tauriInvoke('mt_reopen_closed_files', { entries }),
   // ipcRenderer surface — minimal compat with v1 raw access
   ipcRenderer: {
     invoke: async (channel, ...args) => {
       // v1 channels use mt::xxx-yyy::zzz; Tauri commands cannot contain
       // hyphens (Rust identifier rules), so we map '::' AND '-' to '_'.
       const invoke = _tauriInvoke
+      if (channel === 'mt::fs-trash-item') {
+        return invoke('mt_fs_trash_item', { path: args[0] })
+      }
       const tauriCmd = channel.replace(/::/g, '_').replace(/-/g, '_')
       // Tauri 2 invoke requires the body to be a JSON OBJECT (named
       // params). v1 IPC convention sent positional args. Wrap in
@@ -407,7 +417,7 @@ const electron = {
       const listen = _tauriListen
       let wrappedListener
       if (channel === 'mt::search-event') {
-        wrappedListener = listen(channel, (event) => {
+        wrappedListener = listenEditorEvent(channel, (event) => {
           const m = event.payload
           if (!m) return
           // C-SEARCH-RESULT-CONTRACT: the payload translation lives in
@@ -417,6 +427,9 @@ const electron = {
           // jsdom there.
           for (const d of translateSearchEvent(m)) handler(event, d)
         })
+      } else if (PRIVATE_EDITOR_CHANNELS.has(channel)) {
+        // Tauri delivers addressed events to Any listeners too.
+        wrappedListener = listenEditorEvent(channel, (event) => handler(event, event.payload))
       } else {
         wrappedListener = listen(channel, (event) => handler(event, event.payload))
       }

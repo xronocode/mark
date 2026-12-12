@@ -20,6 +20,7 @@
 //   restoreQaEvidence - Preserve the original complete workflow oracle after validating only the QA additions.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-MULTIWINDOW T-007: fingerprint the approved WebKit tab strip job selection in test.yml.
 //   - 2026-12-02 C-FIX-025-NATIVE-CROSS-BLOCK-DELETE: the WebKit e2e group
 //     gains the webkit-cross-block-delete project, so the test.yml baseline
 //     digest moves to the new honest state; ci.yml/lane.yml digests are
@@ -64,7 +65,7 @@ const receiptStep = {
   }
 }
 const baselineDigests = {
-  'test.yml': '78ad477a0ae4bebb66365b46295b52a4c2da05141bac0fb2ea54dd471257d672',
+  'test.yml': '7223408b13ed9da20ace9353e31d4dbf8555e9b88faa3682a8b838e432d7f28f',
   'ci.yml': '81fafd6cc3286490cd38b3a25dc829a9cfda05d6e424df1bc2eacd230d52b228',
   'lane.yml': '7d42522c2477650b2cc0ea51594f579c4786ade2213083f798bf53c352394496'
 }

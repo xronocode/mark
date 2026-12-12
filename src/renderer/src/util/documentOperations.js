@@ -11,6 +11,9 @@
 //   createDocumentOperations - isolated per-store coordinator; run/save/isBusy/invalidate.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
+//   - C-FS-SAVE-DURABILITY-NOTICE: report uncertain durability without advancing the save checkpoint.
+//   - 2026-12-05 C-EDITOR-MULTIWINDOW: commit the native adoption ticket before updating a saved tab's pathname and release or decline incomplete adoptions.
+//     Check the app Quit request around confirmation and save steps so an aborted request cannot finish closing its editors.
 //   LAST_CHANGE: 2026-11-10 C-SAVE-CLOSE-DATA-SAFETY: correlated writes and IME-first batch barrier.
 // END_CHANGE_SUMMARY
 import { documentOwner } from './documentSnapshot'
@@ -52,6 +55,8 @@ export const createDocumentOperations = deps => {
     const sourcePath = initial.snapshot.sourcePath
     const requestId = `save-${Date.now()}-${++serial}`
     pending.set(key(owner),{ sourcePath, targetPath:sourcePath })
+    let adoptionTicket
+    let adoptionCommitted = false
     try {
       let targetPath = sourcePath
       if (!targetPath || options.saveAs) {
@@ -67,19 +72,39 @@ export const createDocumentOperations = deps => {
       }
       pending.set(key(owner),{sourcePath,targetPath})
       const snapshot = Object.freeze({...fresh.snapshot,requestId,targetPath})
-      const reply = await deps.writeSnapshot({...snapshot, ownedPaths:deps.getTabs().filter(t=>!sameOwner(documentOwner(t),owner)&&t.pathname).map(t=>({documentToken:documentOwner(t).documentToken,pathname:t.pathname}))})
+      const nativeOpenTicket = find(owner)?.nativeOpenTicket
+      const reply = await deps.writeSnapshot({
+        ...snapshot,
+        ...(nativeOpenTicket ? { nativeOpenTicket } : {}),
+        ownedPaths: deps.getTabs().filter(t => !sameOwner(documentOwner(t), owner) && t.pathname)
+          .map(t => ({ documentToken: documentOwner(t).documentToken, pathname: t.pathname }))
+      })
+      adoptionTicket = reply?.openTicket
       if (!reply || reply.requestId !== requestId || !sameOwner(reply,owner) || reply.revision !== snapshot.revision || reply.sourcePath !== sourcePath || reply.pathname !== targetPath || !sameDocumentFormat(reply.format,snapshot.format)) throw Error('Invalid save acknowledgement')
-      const current = capture(owner)
-      const tab = find(owner)
+      let current = capture(owner)
+      let tab = find(owner)
       if (!tab || current.status !== 'ready' || current.snapshot.sourcePath !== sourcePath) {
         if (tab) { tab.requiresExplicitSave = true; tab.isSaved = false }
         return result('blocked',[owner],current.status === 'composing' ? 'composing' : 'stale',request)
       }
       if (collision(targetPath,owner)) return result('blocked',[owner],'collision',request)
+      if (adoptionTicket) {
+        adoptionCommitted = await deps.transitionDocument(adoptionTicket, 'commit')
+        if (!adoptionCommitted) {
+          tab.requiresExplicitSave = true
+          tab.isSaved = false
+          return result('blocked', [owner], 'stale', request)
+        }
+        tab = find(owner)
+        if (!tab || (tab.pathname || '') !== sourcePath) return result('blocked', [owner], 'stale', request)
+        current = capture(owner)
+        tab.nativeOpenTicket = adoptionTicket
+        adoptionTicket = undefined
+      }
       // The destination belongs to this attempt even when newer edits arrived.
       tab.pathname = reply.pathname
       tab.filename = reply.filename || tab.filename
-      const unchanged = sameVersion(current.snapshot,snapshot)
+      const unchanged = current.status === 'ready' && sameVersion(current.snapshot,snapshot)
       tab.savedMarkdown = snapshot.markdown
       tab.savedFormat = captureDocumentFormat(snapshot.format)
       tab.requiresExplicitSave = !unchanged
@@ -90,11 +115,26 @@ export const createDocumentOperations = deps => {
       return {status:'completed',affectedOwners:[owner],snapshot:Object.freeze({...current.snapshot,sourcePath:targetPath,isSaved:true})}
     } catch (error) {
       const tab=find(owner); if(tab) { tab.isSaved=false; tab.requiresExplicitSave=true }
-      const encodingCode = String(error?.message || error).match(/MT_ENC_(?:UNKNOWN|UNSUPPORTED|INVALID_POLICY|UNREPRESENTABLE|MIXED_EOL)/)?.[0]
+      const message = String(error?.message || error)
+      const encodingCode = message.match(/MT_ENC_(?:UNKNOWN|UNSUPPORTED|INVALID_POLICY|UNREPRESENTABLE|MIXED_EOL)/)?.[0]
       if (encodingCode) return result('failed',[owner],encodingCode,request)
-      if (String(error?.message || error).includes('MT_DOCUMENT_DESTINATION_OWNED')) return result('blocked',[owner],'collision',request)
+      if (message.includes('MT_DOCUMENT_DESTINATION_OWNED')) return result('blocked',[owner],'collision',request)
+      if (message.includes('MT_DOCUMENT_DESTINATION_INCOMPATIBLE')) return result('failed',[owner],'incompatible',request)
+      if (message.includes('MT_DOCUMENT_WRITE_DURABILITY_UNCERTAIN')) {
+        return result('failed', [owner], 'durability-uncertain', request)
+      }
       return result('failed',[owner],'write-failed',request)
-    } finally { pending.delete(key(owner)) }
+    } finally {
+      try {
+        if (adoptionTicket) {
+          await deps.transitionDocument?.(adoptionTicket, adoptionCommitted ? 'release' : 'decline')
+        }
+      } catch (error) {
+        console.warn('[DocumentOperations][save][BLOCK_ADOPTION_CLEANUP_FAILED]', error)
+      } finally {
+        pending.delete(key(owner))
+      }
+    }
   }
 
   const run = async request => {
@@ -113,14 +153,15 @@ export const createDocumentOperations = deps => {
       const dirty = first.filter(r=>!r.snapshot.isSaved).map(r=>r.snapshot)
       const savingOnly = request.kind === 'save-all'
       let decision = 'save'
-      if (!savingOnly && dirty.length) decision = request.decision || await deps.confirm({kind:request.kind,snapshots:dirty})
-      if (decision === 'cancel') return result('cancelled',owners,'cancelled',context)
+      if (!savingOnly && dirty.length) decision = request.decision || await deps.confirm({kind:request.kind,snapshots:dirty,signal:request.signal})
+      if (decision === 'cancel' || request.isCurrent?.() === false) return result('cancelled',owners,'cancelled',context)
       if (!['save','discard'].includes(decision)) return result('failed',owners,'invalid-decision',context)
       if (request.confirmedSnapshots && decision === 'discard') {
         for(const s of request.confirmedSnapshots) proof.set(key(s),s)
       }
       if (decision === 'save') {
         for (const owner of owners) {
+          if (request.isCurrent?.() === false) return result('cancelled',owners,'cancelled',context)
           const current = capture(owner)
           if (current.status!=='ready') return result('blocked',owners,current.status,context)
           // Recapture after dialogs: previously clean tabs may have acquired text.
@@ -132,6 +173,7 @@ export const createDocumentOperations = deps => {
         }
       }
       if (!savingOnly) await deps.prepareCommit?.(context)
+      if (request.isCurrent?.() === false) return result('cancelled',owners,'cancelled',context)
       if (deps.inspectComposition(owners).composingOwners.length) return result('blocked',owners,'composing',context)
       for (const owner of owners) {
         const current=capture(owner)
@@ -148,7 +190,7 @@ export const createDocumentOperations = deps => {
       }
       if (!savingOnly) {
         // No await between final snapshots and the owned synchronous commit.
-        const committed=request.commit?.(owners)
+        const committed = request.appQuit ? request.commit?.(owners, { decision }) : request.commit?.(owners)
         if(committed && typeof committed.then==='function') await committed
       }
       return {status:'completed',affectedOwners:owners}
