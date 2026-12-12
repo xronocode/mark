@@ -33,8 +33,8 @@
 //   track_window - Release the registered lifetime on native destruction.
 //   apply_editor_chrome - Apply the shared platform editor title bar setup.
 //   create_editor_window - Build a reserved editor from the configured template.
-//   destroy_editor_window - Detach Linux menu state before retiring an editor window; on macOS retire it, hide it and destroy it after in-flight WebKit commits land.
-//   retire_hide_then_destroy - Retire the editor, hide its window and schedule destruction after WEBKIT_TEARDOWN_SETTLE.
+//   destroy_editor_window - Detach Linux menu state before retiring an editor window; on macOS hide it and destroy it after in-flight WebKit commits land.
+//   hide_then_destroy - Hide a window and schedule its destruction after WEBKIT_TEARDOWN_SETTLE.
 //   OpenAdmission - Result of reserving a canonical document for delivery.
 //   OpenTicket - Native correlation token for an open request.
 //   OpenTicket::wire - Encode the opaque token carried by the IPC event.
@@ -1367,14 +1367,7 @@ pub(crate) fn destroy_editor_window(window: &WebviewWindow) -> tauri::Result<()>
     #[cfg(target_os = "macos")]
     {
         let deferred = window.clone();
-        let app = window.app_handle().clone();
-        let target = app.state::<EditorWindows>().target(window.label());
-        return retire_hide_then_destroy(
-            || {
-                if let Some(target) = &target {
-                    retire_editor(&app, target);
-                }
-            },
+        return hide_then_destroy(
             || window.hide(),
             |delay, destroy| {
                 tauri::async_runtime::spawn(async move {
@@ -1395,19 +1388,16 @@ pub(crate) fn destroy_editor_window(window: &WebviewWindow) -> tauri::Result<()>
 
 // WebKit on macOS can still deliver a layer-tree commit for a view that is
 // being torn down; destroying the window under it crashes in commitLayerTree.
-// Retire the editor first so menus and routing see it gone at once, hide the
-// window, and destroy it once in-flight commits have landed.
+// Hide the window first and destroy it once in-flight commits have landed.
 #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
 const WEBKIT_TEARDOWN_SETTLE: Duration = Duration::from_millis(200);
 
 #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
-fn retire_hide_then_destroy<E>(
-    retire: impl FnOnce(),
+fn hide_then_destroy<E>(
     hide: impl FnOnce() -> Result<(), E>,
     schedule: impl FnOnce(Duration, Box<dyn FnOnce() + Send>),
     destroy: impl FnOnce() + Send + 'static,
 ) -> Result<(), E> {
-    retire();
     hide()?;
     schedule(WEBKIT_TEARDOWN_SETTLE, Box::new(destroy));
     Ok(())
@@ -1495,27 +1485,25 @@ mod close_open_handoff {
     use std::task::Poll;
 
     #[test]
-    fn retire_hide_then_destroy_retires_and_hides_before_deferred_destruction() {
+    fn hide_then_destroy_hides_first_and_defers_destruction() {
         let order = std::sync::Arc::new(Mutex::new(Vec::new()));
-        let (retire_log, hide_log, destroy_log) = (order.clone(), order.clone(), order.clone());
+        let (hide_log, destroy_log) = (order.clone(), order.clone());
         let mut scheduled = None;
-        let result: Result<(), String> = retire_hide_then_destroy(
-            || retire_log.lock().unwrap().push("retire"),
+        let result: Result<(), String> = hide_then_destroy(
             || { hide_log.lock().unwrap().push("hide"); Ok(()) },
             |delay, destroy| scheduled = Some((delay, destroy)),
             move || destroy_log.lock().unwrap().push("destroy"),
         );
         assert_eq!(result, Ok(()));
-        assert_eq!(*order.lock().unwrap(), vec!["retire", "hide"]);
+        assert_eq!(*order.lock().unwrap(), vec!["hide"]);
         let (delay, destroy) = scheduled.expect("destruction is scheduled");
         assert_eq!(delay, WEBKIT_TEARDOWN_SETTLE);
         assert!(delay >= Duration::from_millis(100));
         destroy();
-        assert_eq!(*order.lock().unwrap(), vec!["retire", "hide", "destroy"]);
+        assert_eq!(*order.lock().unwrap(), vec!["hide", "destroy"]);
 
         let mut called = false;
-        let failed: Result<(), String> = retire_hide_then_destroy(
-            || {},
+        let failed: Result<(), String> = hide_then_destroy(
             || Err("hide failed".to_string()),
             |_, _| called = true,
             || {},
