@@ -33,8 +33,7 @@
 //   track_window - Release the registered lifetime on native destruction.
 //   apply_editor_chrome - Apply the shared platform editor title bar setup.
 //   create_editor_window - Build a reserved editor from the configured template.
-//   destroy_editor_window - Detach Linux menu state before retiring an editor window; on macOS hide it and destroy it after in-flight WebKit commits land.
-//   hide_then_destroy - Hide a window and schedule its destruction after WEBKIT_TEARDOWN_SETTLE.
+//   destroy_editor_window - Detach Linux menu state before retiring an editor window.
 //   OpenAdmission - Result of reserving a canonical document for delivery.
 //   OpenTicket - Native correlation token for an open request.
 //   OpenTicket::wire - Encode the opaque token carried by the IPC event.
@@ -1364,43 +1363,7 @@ pub(crate) fn destroy_editor_window(window: &WebviewWindow) -> tauri::Result<()>
             safe_eprintln!("[m001][editor_windows][BLOCK_DETACH_MENU_FAILED reason={error}]");
         }
     }
-    #[cfg(target_os = "macos")]
-    {
-        let deferred = window.clone();
-        return hide_then_destroy(
-            || window.hide(),
-            |delay, destroy| {
-                tauri::async_runtime::spawn(async move {
-                    tokio::time::sleep(delay).await;
-                    destroy();
-                });
-            },
-            move || {
-                if let Err(error) = deferred.destroy() {
-                    safe_eprintln!("[m001][editor_windows][BLOCK_DEFERRED_DESTROY_FAILED reason={error}]");
-                }
-            },
-        );
-    }
-    #[allow(unreachable_code)]
     window.destroy()
-}
-
-// WebKit on macOS can still deliver a layer-tree commit for a view that is
-// being torn down; destroying the window under it crashes in commitLayerTree.
-// Hide the window first and destroy it once in-flight commits have landed.
-#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
-const WEBKIT_TEARDOWN_SETTLE: Duration = Duration::from_millis(200);
-
-#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
-fn hide_then_destroy<E>(
-    hide: impl FnOnce() -> Result<(), E>,
-    schedule: impl FnOnce(Duration, Box<dyn FnOnce() + Send>),
-    destroy: impl FnOnce() + Send + 'static,
-) -> Result<(), E> {
-    hide()?;
-    schedule(WEBKIT_TEARDOWN_SETTLE, Box::new(destroy));
-    Ok(())
 }
 
 // Maps the main-thread build result onto the caller-facing error. A dropped
@@ -1483,34 +1446,6 @@ mod close_open_handoff {
     use std::future::{poll_fn, Future};
     use std::pin::{pin, Pin};
     use std::task::Poll;
-
-    #[test]
-    fn hide_then_destroy_hides_first_and_defers_destruction() {
-        let order = std::sync::Arc::new(Mutex::new(Vec::new()));
-        let (hide_log, destroy_log) = (order.clone(), order.clone());
-        let mut scheduled = None;
-        let result: Result<(), String> = hide_then_destroy(
-            || { hide_log.lock().unwrap().push("hide"); Ok(()) },
-            |delay, destroy| scheduled = Some((delay, destroy)),
-            move || destroy_log.lock().unwrap().push("destroy"),
-        );
-        assert_eq!(result, Ok(()));
-        assert_eq!(*order.lock().unwrap(), vec!["hide"]);
-        let (delay, destroy) = scheduled.expect("destruction is scheduled");
-        assert_eq!(delay, WEBKIT_TEARDOWN_SETTLE);
-        assert!(delay >= Duration::from_millis(100));
-        destroy();
-        assert_eq!(*order.lock().unwrap(), vec!["hide", "destroy"]);
-
-        let mut called = false;
-        let failed: Result<(), String> = hide_then_destroy(
-            || Err("hide failed".to_string()),
-            |_, _| called = true,
-            || {},
-        );
-        assert_eq!(failed, Err("hide failed".to_string()));
-        assert!(!called, "a window that could not be hidden is not scheduled for destruction");
-    }
 
     #[tokio::test]
     async fn editor_build_outcome_reports_build_failure_and_interruption() {
