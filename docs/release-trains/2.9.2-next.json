@@ -19,79 +19,72 @@
         "summary": "Open a second editor window in the same running app, with drafts preserved through window close, app quit and macOS Restart, Log Out and Shut Down.",
         "state": "queued",
         "commits": [
-          "8bec18b07a01be27c8a52ff023f82ba2317dee77"
+          "82ce285551f4f9d10f99d217940392712f064009"
         ],
         "pullRequest": {
           "number": 419,
-          "headSha": "8bec18b07a01be27c8a52ff023f82ba2317dee77",
+          "headSha": "82ce285551f4f9d10f99d217940392712f064009",
           "mergeSha": null,
           "checksEvidence": "https://github.com/xronocode/mark/pull/419/checks"
         },
         "testingProtocol": {
           "automatic": [
             {
-              "command": "GitHub Actions test.yml",
-              "result": "Run 48736972650 succeeded.",
-              "date": "2026-12-11",
-              "build": "8bec18b07a01be27c8a52ff023f82ba2317dee77",
-              "evidence": "https://github.com/xronocode/mark/actions/runs/48736972650"
-            },
-            {
               "command": "cargo test",
               "result": "883 passed, 0 failed, 3 ignored.",
               "date": "2026-12-11",
-              "build": "8bec18b07a01be27c8a52ff023f82ba2317dee77",
-              "evidence": "Local run on the PR head"
+              "build": "10240ab32bc1cd9812092f517e4765067da64f95",
+              "evidence": "Local run on the product tree"
             },
             {
               "command": "npm run test:coverage",
-              "result": "7441 passed, 0 failed, 3 todo across 470 files; coverage thresholds passed (93.45 / 88.06 / 91.39 / 94.76).",
+              "result": "7443 passed, 0 failed, 3 todo across 470 files; coverage thresholds passed.",
               "date": "2026-12-11",
-              "build": "8bec18b07a01be27c8a52ff023f82ba2317dee77",
-              "evidence": "Local run on the PR head"
+              "build": "10240ab32bc1cd9812092f517e4765067da64f95",
+              "evidence": "Local run on the product tree"
             },
             {
               "command": "npm run build && npm run test:e2e",
               "result": "627 passed, 0 failed, 7 skipped (Chromium).",
               "date": "2026-12-11",
-              "build": "8bec18b07a01be27c8a52ff023f82ba2317dee77",
-              "evidence": "Local run on the PR head"
+              "build": "10240ab32bc1cd9812092f517e4765067da64f95",
+              "evidence": "Local run on the product tree"
             },
             {
               "command": "grace lint --assertions current; final assertions with --run-commands for C-FS-ATOMIC-DOCUMENT-WRITE, C-EDITOR-MULTIWINDOW-REBASED, C-SIDEBAR-FILES-RECENTS",
               "result": "0 errors in each run.",
-              "date": "2026-12-11",
-              "build": "8bec18b07a01be27c8a52ff023f82ba2317dee77",
+              "date": "2026-12-12",
+              "build": "82ce285551f4f9d10f99d217940392712f064009",
               "evidence": "Local run on the PR head"
             }
           ],
           "manual": [
             {
-              "scenario": "macOS installed-app matrix of 34 native scenarios (multiwindow ownership, close and quit with drafts, restore, search, tabs, settings) on an instrumented build of the PR head in a macOS 26 virtual machine.",
-              "result": "34 of 34 passed.",
-              "date": "2026-12-11",
-              "build": "Mark D4 Acceptance debug build from source 8bec18b07a01be27c8a52ff023f82ba2317dee77; binary SHA-256 5d9e2ef2254bbe5c…",
+              "scenario": "macOS installed-app matrix of 34 native scenarios on an instrumented build of the product tree in a macOS 26 virtual machine.",
+              "result": "32 of 34 passed in the full run. macos-shared-workspace-retirement-gated passed 3 of 3 on rerun. macos-pinned-primary-close-save crashed inside WebKit while the closed window was torn down (3 of 91 runs; 0 of 76 on the previous candidate); the document was saved before the crash. Recorded as a known issue for after 2.9.2 by owner decision.",
+              "date": "2026-12-12",
+              "build": "Mark D4 Acceptance debug build from source 10240ab32bc1cd9812092f517e4765067da64f95",
               "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
             },
             {
-              "scenario": "Windows installed-app harness of 29 behaviours on the NSIS package of the PR head.",
+              "scenario": "Windows installed-app harness of 29 behaviours on the NSIS package.",
               "result": "Passed; the uninstall step exited 0.",
-              "date": "2026-12-11",
-              "build": "Mark QA r3 2.9.1 from source 8bec18b07a01be27c8a52ff023f82ba2317dee77; macOS arm64 DMG, Windows x64 NSIS and Linux amd64 deb built from that commit; bundle com.xronocode.mark.qa.r3; installer SHA-256 cf8f40d47ce87a9498576e617eae4175eee7236b408eceb01bfd8bbe1e5bbecd",
+              "date": "2026-12-12",
+              "build": "Mark QA r3 2.9.1 from source tree e2ada596775cbad3bb8ea3e17387218ab8ee121b (commits 10240ab32 and 82ce28555); bundle com.xronocode.mark.qa.r3; installer SHA-256 522ae3e657e023c006495595ea410d1a7a017ad16e381961c164c01f637e3670",
               "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
             },
             {
               "scenario": "Linux installed package under Xvfb: edit and save an existing file and create a new one through Save As on ext4, vfat, exFAT and a Windows drive mounted in WSL; save a file owned by another user; quit with an unsaved draft.",
               "result": "All saves wrote the expected content; ext4 kept user.* attributes; the foreign-owner save was refused with the incompatible-destination message and the file was unchanged; Quit asked about the draft and Discard quit.",
-              "date": "2026-12-11",
-              "build": "Mark QA r3 2.9.1 from source 8bec18b07a01be27c8a52ff023f82ba2317dee77; macOS arm64 DMG, Windows x64 NSIS and Linux amd64 deb built from that commit; bundle com.xronocode.mark.qa.r3",
+              "date": "2026-12-12",
+              "build": "Mark QA r3 2.9.1 from source tree e2ada596775cbad3bb8ea3e17387218ab8ee121b (commits 10240ab32 and 82ce28555); bundle com.xronocode.mark.qa.r3",
               "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
             },
             {
               "scenario": "macOS Restart and Log Out with an unsaved draft (Discard), and Shut Down with no drafts, in the virtual machine.",
               "result": "Mark held the system action until the answer, then approved it; the machine restarted, the session ended and the machine shut down.",
-              "date": "2026-12-11",
-              "build": "Mark QA r3 2.9.1 from source 8bec18b07a01be27c8a52ff023f82ba2317dee77; macOS arm64 DMG, Windows x64 NSIS and Linux amd64 deb built from that commit; bundle com.xronocode.mark.qa.r3",
+              "date": "2026-12-12",
+              "build": "Mark QA r3 2.9.1 from source tree e2ada596775cbad3bb8ea3e17387218ab8ee121b (commits 10240ab32 and 82ce28555); bundle com.xronocode.mark.qa.r3",
               "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
             }
           ],
@@ -119,86 +112,79 @@
         "summary": "Replace a saved document in one step, keep the previous file if the save fails, and report the save only after the system confirms it; fall back safely on exFAT and FAT32 and refuse destinations that cannot keep the owner or links.",
         "state": "queued",
         "commits": [
-          "8bec18b07a01be27c8a52ff023f82ba2317dee77"
+          "82ce285551f4f9d10f99d217940392712f064009"
         ],
         "pullRequest": {
           "number": 419,
-          "headSha": "8bec18b07a01be27c8a52ff023f82ba2317dee77",
+          "headSha": "82ce285551f4f9d10f99d217940392712f064009",
           "mergeSha": null,
           "checksEvidence": "https://github.com/xronocode/mark/pull/419/checks"
         },
         "testingProtocol": {
           "automatic": [
             {
-              "command": "GitHub Actions test.yml",
-              "result": "Run 48736972650 succeeded.",
-              "date": "2026-12-11",
-              "build": "8bec18b07a01be27c8a52ff023f82ba2317dee77",
-              "evidence": "https://github.com/xronocode/mark/actions/runs/48736972650"
-            },
-            {
               "command": "cargo test",
               "result": "883 passed, 0 failed, 3 ignored.",
               "date": "2026-12-11",
-              "build": "8bec18b07a01be27c8a52ff023f82ba2317dee77",
-              "evidence": "Local run on the PR head"
+              "build": "10240ab32bc1cd9812092f517e4765067da64f95",
+              "evidence": "Local run on the product tree"
             },
             {
               "command": "npm run test:coverage",
-              "result": "7441 passed, 0 failed, 3 todo across 470 files; coverage thresholds passed (93.45 / 88.06 / 91.39 / 94.76).",
+              "result": "7443 passed, 0 failed, 3 todo across 470 files; coverage thresholds passed.",
               "date": "2026-12-11",
-              "build": "8bec18b07a01be27c8a52ff023f82ba2317dee77",
-              "evidence": "Local run on the PR head"
+              "build": "10240ab32bc1cd9812092f517e4765067da64f95",
+              "evidence": "Local run on the product tree"
             },
             {
               "command": "npm run build && npm run test:e2e",
               "result": "627 passed, 0 failed, 7 skipped (Chromium).",
               "date": "2026-12-11",
-              "build": "8bec18b07a01be27c8a52ff023f82ba2317dee77",
-              "evidence": "Local run on the PR head"
+              "build": "10240ab32bc1cd9812092f517e4765067da64f95",
+              "evidence": "Local run on the product tree"
             },
             {
               "command": "grace lint --assertions current; final assertions with --run-commands for C-FS-ATOMIC-DOCUMENT-WRITE, C-EDITOR-MULTIWINDOW-REBASED, C-SIDEBAR-FILES-RECENTS",
               "result": "0 errors in each run.",
-              "date": "2026-12-11",
-              "build": "8bec18b07a01be27c8a52ff023f82ba2317dee77",
+              "date": "2026-12-12",
+              "build": "82ce285551f4f9d10f99d217940392712f064009",
               "evidence": "Local run on the PR head"
             }
           ],
           "manual": [
             {
-              "scenario": "macOS installed-app matrix of 34 native scenarios (multiwindow ownership, close and quit with drafts, restore, search, tabs, settings) on an instrumented build of the PR head in a macOS 26 virtual machine.",
-              "result": "34 of 34 passed.",
-              "date": "2026-12-11",
-              "build": "Mark D4 Acceptance debug build from source 8bec18b07a01be27c8a52ff023f82ba2317dee77; binary SHA-256 5d9e2ef2254bbe5c…",
+              "scenario": "macOS installed-app matrix of 34 native scenarios on an instrumented build of the product tree in a macOS 26 virtual machine.",
+              "result": "32 of 34 passed in the full run. macos-shared-workspace-retirement-gated passed 3 of 3 on rerun. macos-pinned-primary-close-save crashed inside WebKit while the closed window was torn down (3 of 91 runs; 0 of 76 on the previous candidate); the document was saved before the crash. Recorded as a known issue for after 2.9.2 by owner decision.",
+              "date": "2026-12-12",
+              "build": "Mark D4 Acceptance debug build from source 10240ab32bc1cd9812092f517e4765067da64f95",
               "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
             },
             {
-              "scenario": "Windows installed-app harness of 29 behaviours on the NSIS package of the PR head.",
+              "scenario": "Windows installed-app harness of 29 behaviours on the NSIS package.",
               "result": "Passed; the uninstall step exited 0.",
-              "date": "2026-12-11",
-              "build": "Mark QA r3 2.9.1 from source 8bec18b07a01be27c8a52ff023f82ba2317dee77; macOS arm64 DMG, Windows x64 NSIS and Linux amd64 deb built from that commit; bundle com.xronocode.mark.qa.r3; installer SHA-256 cf8f40d47ce87a9498576e617eae4175eee7236b408eceb01bfd8bbe1e5bbecd",
+              "date": "2026-12-12",
+              "build": "Mark QA r3 2.9.1 from source tree e2ada596775cbad3bb8ea3e17387218ab8ee121b (commits 10240ab32 and 82ce28555); bundle com.xronocode.mark.qa.r3; installer SHA-256 522ae3e657e023c006495595ea410d1a7a017ad16e381961c164c01f637e3670",
               "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
             },
             {
               "scenario": "Linux installed package under Xvfb: edit and save an existing file and create a new one through Save As on ext4, vfat, exFAT and a Windows drive mounted in WSL; save a file owned by another user; quit with an unsaved draft.",
               "result": "All saves wrote the expected content; ext4 kept user.* attributes; the foreign-owner save was refused with the incompatible-destination message and the file was unchanged; Quit asked about the draft and Discard quit.",
-              "date": "2026-12-11",
-              "build": "Mark QA r3 2.9.1 from source 8bec18b07a01be27c8a52ff023f82ba2317dee77; macOS arm64 DMG, Windows x64 NSIS and Linux amd64 deb built from that commit; bundle com.xronocode.mark.qa.r3",
+              "date": "2026-12-12",
+              "build": "Mark QA r3 2.9.1 from source tree e2ada596775cbad3bb8ea3e17387218ab8ee121b (commits 10240ab32 and 82ce28555); bundle com.xronocode.mark.qa.r3",
               "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
             },
             {
               "scenario": "Save an existing file with a Finder tag and an extended attribute, and create a new file through Save As, on APFS, exFAT and FAT32 volumes in the macOS virtual machine; replace a file that another window owns.",
               "result": "The save wrote the file and kept the tag and the attribute on all three; new files were created (exFAT through the exclusive-reservation fallback); replacing the other window's file was refused and the file was unchanged.",
-              "date": "2026-12-11",
-              "build": "Mark QA r3 2.9.1 from source 8bec18b07a01be27c8a52ff023f82ba2317dee77; macOS arm64 DMG, Windows x64 NSIS and Linux amd64 deb built from that commit; bundle com.xronocode.mark.qa.r3",
+              "date": "2026-12-12",
+              "build": "Mark QA r3 2.9.1 from source tree e2ada596775cbad3bb8ea3e17387218ab8ee121b (commits 10240ab32 and 82ce28555); bundle com.xronocode.mark.qa.r3",
               "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
             },
             {
               "scenario": "Edit and save an existing file on exFAT, FAT32 and NTFS volumes with the installed Windows package, including the first launch after installation.",
               "result": "All three saved the edited content.",
-              "date": "2026-12-11",
-              "build": "Mark QA r3 2.9.1 from source 8bec18b07a01be27c8a52ff023f82ba2317dee77; macOS arm64 DMG, Windows x64 NSIS and Linux amd64 deb built from that commit; bundle com.xronocode.mark.qa.r3",
+              "date": "2026-12-12",
+              "build": "Mark QA r3 2.9.1 from source tree e2ada596775cbad3bb8ea3e17387218ab8ee121b (commits 10240ab32 and 82ce28555); bundle com.xronocode.mark.qa.r3",
               "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
             }
           ],
@@ -226,79 +212,72 @@
         "summary": "Give the sidebar separate Files, Recent and Pinned views, keep the file tree in place, and keep open documents reachable when the tab bar is hidden.",
         "state": "queued",
         "commits": [
-          "8bec18b07a01be27c8a52ff023f82ba2317dee77"
+          "82ce285551f4f9d10f99d217940392712f064009"
         ],
         "pullRequest": {
           "number": 419,
-          "headSha": "8bec18b07a01be27c8a52ff023f82ba2317dee77",
+          "headSha": "82ce285551f4f9d10f99d217940392712f064009",
           "mergeSha": null,
           "checksEvidence": "https://github.com/xronocode/mark/pull/419/checks"
         },
         "testingProtocol": {
           "automatic": [
             {
-              "command": "GitHub Actions test.yml",
-              "result": "Run 48736972650 succeeded.",
-              "date": "2026-12-11",
-              "build": "8bec18b07a01be27c8a52ff023f82ba2317dee77",
-              "evidence": "https://github.com/xronocode/mark/actions/runs/48736972650"
-            },
-            {
               "command": "cargo test",
               "result": "883 passed, 0 failed, 3 ignored.",
               "date": "2026-12-11",
-              "build": "8bec18b07a01be27c8a52ff023f82ba2317dee77",
-              "evidence": "Local run on the PR head"
+              "build": "10240ab32bc1cd9812092f517e4765067da64f95",
+              "evidence": "Local run on the product tree"
             },
             {
               "command": "npm run test:coverage",
-              "result": "7441 passed, 0 failed, 3 todo across 470 files; coverage thresholds passed (93.45 / 88.06 / 91.39 / 94.76).",
+              "result": "7443 passed, 0 failed, 3 todo across 470 files; coverage thresholds passed.",
               "date": "2026-12-11",
-              "build": "8bec18b07a01be27c8a52ff023f82ba2317dee77",
-              "evidence": "Local run on the PR head"
+              "build": "10240ab32bc1cd9812092f517e4765067da64f95",
+              "evidence": "Local run on the product tree"
             },
             {
               "command": "npm run build && npm run test:e2e",
               "result": "627 passed, 0 failed, 7 skipped (Chromium).",
               "date": "2026-12-11",
-              "build": "8bec18b07a01be27c8a52ff023f82ba2317dee77",
-              "evidence": "Local run on the PR head"
+              "build": "10240ab32bc1cd9812092f517e4765067da64f95",
+              "evidence": "Local run on the product tree"
             },
             {
               "command": "grace lint --assertions current; final assertions with --run-commands for C-FS-ATOMIC-DOCUMENT-WRITE, C-EDITOR-MULTIWINDOW-REBASED, C-SIDEBAR-FILES-RECENTS",
               "result": "0 errors in each run.",
-              "date": "2026-12-11",
-              "build": "8bec18b07a01be27c8a52ff023f82ba2317dee77",
+              "date": "2026-12-12",
+              "build": "82ce285551f4f9d10f99d217940392712f064009",
               "evidence": "Local run on the PR head"
             }
           ],
           "manual": [
             {
-              "scenario": "macOS installed-app matrix of 34 native scenarios (multiwindow ownership, close and quit with drafts, restore, search, tabs, settings) on an instrumented build of the PR head in a macOS 26 virtual machine.",
-              "result": "34 of 34 passed.",
-              "date": "2026-12-11",
-              "build": "Mark D4 Acceptance debug build from source 8bec18b07a01be27c8a52ff023f82ba2317dee77; binary SHA-256 5d9e2ef2254bbe5c…",
+              "scenario": "macOS installed-app matrix of 34 native scenarios on an instrumented build of the product tree in a macOS 26 virtual machine.",
+              "result": "32 of 34 passed in the full run. macos-shared-workspace-retirement-gated passed 3 of 3 on rerun. macos-pinned-primary-close-save crashed inside WebKit while the closed window was torn down (3 of 91 runs; 0 of 76 on the previous candidate); the document was saved before the crash. Recorded as a known issue for after 2.9.2 by owner decision.",
+              "date": "2026-12-12",
+              "build": "Mark D4 Acceptance debug build from source 10240ab32bc1cd9812092f517e4765067da64f95",
               "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
             },
             {
-              "scenario": "Windows installed-app harness of 29 behaviours on the NSIS package of the PR head.",
+              "scenario": "Windows installed-app harness of 29 behaviours on the NSIS package.",
               "result": "Passed; the uninstall step exited 0.",
-              "date": "2026-12-11",
-              "build": "Mark QA r3 2.9.1 from source 8bec18b07a01be27c8a52ff023f82ba2317dee77; macOS arm64 DMG, Windows x64 NSIS and Linux amd64 deb built from that commit; bundle com.xronocode.mark.qa.r3; installer SHA-256 cf8f40d47ce87a9498576e617eae4175eee7236b408eceb01bfd8bbe1e5bbecd",
+              "date": "2026-12-12",
+              "build": "Mark QA r3 2.9.1 from source tree e2ada596775cbad3bb8ea3e17387218ab8ee121b (commits 10240ab32 and 82ce28555); bundle com.xronocode.mark.qa.r3; installer SHA-256 522ae3e657e023c006495595ea410d1a7a017ad16e381961c164c01f637e3670",
               "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
             },
             {
               "scenario": "Linux installed package under Xvfb: edit and save an existing file and create a new one through Save As on ext4, vfat, exFAT and a Windows drive mounted in WSL; save a file owned by another user; quit with an unsaved draft.",
               "result": "All saves wrote the expected content; ext4 kept user.* attributes; the foreign-owner save was refused with the incompatible-destination message and the file was unchanged; Quit asked about the draft and Discard quit.",
-              "date": "2026-12-11",
-              "build": "Mark QA r3 2.9.1 from source 8bec18b07a01be27c8a52ff023f82ba2317dee77; macOS arm64 DMG, Windows x64 NSIS and Linux amd64 deb built from that commit; bundle com.xronocode.mark.qa.r3",
+              "date": "2026-12-12",
+              "build": "Mark QA r3 2.9.1 from source tree e2ada596775cbad3bb8ea3e17387218ab8ee121b (commits 10240ab32 and 82ce28555); bundle com.xronocode.mark.qa.r3",
               "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
             },
             {
               "scenario": "Open the context menu of an unsaved tab.",
               "result": "The unavailable pin item reads 'Add to Pinned (save the document first)'.",
-              "date": "2026-12-11",
-              "build": "Mark QA r3 2.9.1 from source 8bec18b07a01be27c8a52ff023f82ba2317dee77; macOS arm64 DMG, Windows x64 NSIS and Linux amd64 deb built from that commit; bundle com.xronocode.mark.qa.r3",
+              "date": "2026-12-12",
+              "build": "Mark QA r3 2.9.1 from source tree e2ada596775cbad3bb8ea3e17387218ab8ee121b (commits 10240ab32 and 82ce28555); bundle com.xronocode.mark.qa.r3",
               "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
             }
           ],
