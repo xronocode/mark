@@ -19,11 +19,11 @@
         "summary": "Open a second editor window in the same running app, with drafts preserved through window close, app quit and macOS Restart, Log Out and Shut Down.",
         "state": "queued",
         "commits": [
-          "88d1d93eb45adde74fc3d8d262acb09845523d04"
+          "0258671392b16c45a15123db7cb37491db917268"
         ],
         "pullRequest": {
           "number": 419,
-          "headSha": "88d1d93eb45adde74fc3d8d262acb09845523d04",
+          "headSha": "0258671392b16c45a15123db7cb37491db917268",
           "mergeSha": null,
           "checksEvidence": "https://github.com/xronocode/mark/pull/419/checks"
         },
@@ -31,37 +31,37 @@
           "automatic": [
             {
               "command": "GitHub Actions test.yml and PR #419 required checks",
-              "result": "test.yml run 49076698030 succeeded; all 22 PR checks passed.",
+              "result": "test.yml run 49112930520 succeeded; all 22 PR checks passed.",
               "date": "2026-12-13",
-              "build": "88d1d93eb45adde74fc3d8d262acb09845523d04",
-              "evidence": "https://github.com/xronocode/mark/actions/runs/49076698030"
+              "build": "0258671392b16c45a15123db7cb37491db917268",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/49112930520"
             },
             {
               "command": "cargo test",
               "result": "884 passed, 0 failed, 3 ignored.",
               "date": "2026-12-13",
-              "build": "88d1d93eb45adde74fc3d8d262acb09845523d04",
+              "build": "0258671392b16c45a15123db7cb37491db917268",
               "evidence": "Local run on the PR head"
             },
             {
               "command": "npm run test:coverage",
               "result": "7445 passed, 0 failed, 3 todo across 470 files; coverage thresholds passed.",
               "date": "2026-12-13",
-              "build": "88d1d93eb45adde74fc3d8d262acb09845523d04",
+              "build": "0258671392b16c45a15123db7cb37491db917268",
               "evidence": "Local run on the PR head"
             },
             {
               "command": "npm run build && npm run test:e2e",
-              "result": "627 passed, 0 failed, 7 skipped (Chromium).",
+              "result": "629 passed, 0 failed, 7 skipped (Chromium).",
               "date": "2026-12-13",
-              "build": "88d1d93eb45adde74fc3d8d262acb09845523d04",
+              "build": "0258671392b16c45a15123db7cb37491db917268",
               "evidence": "Local run on the PR head"
             },
             {
               "command": "grace lint --assertions current; final assertions with --run-commands for C-FS-ATOMIC-DOCUMENT-WRITE, C-EDITOR-MULTIWINDOW-REBASED, C-SIDEBAR-FILES-RECENTS",
               "result": "0 errors in each run.",
               "date": "2026-12-13",
-              "build": "88d1d93eb45adde74fc3d8d262acb09845523d04",
+              "build": "0258671392b16c45a15123db7cb37491db917268",
               "evidence": "Local run on the PR head"
             }
           ],
@@ -70,28 +70,28 @@
               "scenario": "macOS installed-app matrix of 34 native scenarios on an instrumented build of the PR head in a macOS 26 virtual machine.",
               "result": "34 of 34 passed.",
               "date": "2026-12-13",
-              "build": "Mark D4 Acceptance debug build from source 88d1d93eb45adde74fc3d8d262acb09845523d04",
+              "build": "Mark D4 Acceptance debug build from source 0258671392b16c45a15123db7cb37491db917268",
               "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
             },
             {
               "scenario": "Windows installed-app harness of 29 behaviours on the NSIS package.",
               "result": "Passed; the uninstall step exited 0.",
               "date": "2026-12-13",
-              "build": "Mark QA r3 2.9.1 from source 88d1d93eb45adde74fc3d8d262acb09845523d04; bundle com.xronocode.mark.qa.r3; installer SHA-256 9d67cc0aef4cb77604c5aebc4c572bd116fd2d8d5cc7460ad40b96e1a3a5d1e0",
+              "build": "Mark QA r3 2.9.1 from source 0258671392b16c45a15123db7cb37491db917268; bundle com.xronocode.mark.qa.r3; installer SHA-256 617a63adbe7d6d91e5a0e9e991bf2496d3867e98d660af436ed08fa48dfb9fee",
               "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
             },
             {
               "scenario": "Linux installed package under Xvfb: edit and save an existing file and create a new one through Save As on ext4, vfat, exFAT and a Windows drive mounted in WSL; save a file owned by another user; quit with an unsaved draft.",
               "result": "All saves wrote the expected content; ext4 kept user.* attributes; the foreign-owner save was refused and the file was unchanged; Quit asked about the draft and Discard quit.",
               "date": "2026-12-13",
-              "build": "Mark QA r3 2.9.1 from source 88d1d93eb45adde74fc3d8d262acb09845523d04; bundle com.xronocode.mark.qa.r3",
+              "build": "Mark QA r3 2.9.1 from source 0258671392b16c45a15123db7cb37491db917268; bundle com.xronocode.mark.qa.r3",
               "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
             },
             {
               "scenario": "macOS Restart and Log Out with an unsaved draft (Discard), and Shut Down with no drafts, in the virtual machine.",
               "result": "Mark held the system action until the answer, then approved it; the machine restarted, the session ended and the machine shut down.",
               "date": "2026-12-13",
-              "build": "Mark QA r3 2.9.1 from source 88d1d93eb45adde74fc3d8d262acb09845523d04; bundle com.xronocode.mark.qa.r3",
+              "build": "Mark QA r3 2.9.1 from source 0258671392b16c45a15123db7cb37491db917268; bundle com.xronocode.mark.qa.r3",
               "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
             }
           ],
@@ -114,11 +114,11 @@
         "summary": "Replace a saved document in one step, keep the previous file if the save fails, and report the save only after the system confirms it; fall back safely on exFAT and FAT32 and refuse destinations that cannot keep the owner or links.",
         "state": "queued",
         "commits": [
-          "88d1d93eb45adde74fc3d8d262acb09845523d04"
+          "0258671392b16c45a15123db7cb37491db917268"
         ],
         "pullRequest": {
           "number": 419,
-          "headSha": "88d1d93eb45adde74fc3d8d262acb09845523d04",
+          "headSha": "0258671392b16c45a15123db7cb37491db917268",
           "mergeSha": null,
           "checksEvidence": "https://github.com/xronocode/mark/pull/419/checks"
         },
@@ -126,37 +126,37 @@
           "automatic": [
             {
               "command": "GitHub Actions test.yml and PR #419 required checks",
-              "result": "test.yml run 49076698030 succeeded; all 22 PR checks passed.",
+              "result": "test.yml run 49112930520 succeeded; all 22 PR checks passed.",
               "date": "2026-12-13",
-              "build": "88d1d93eb45adde74fc3d8d262acb09845523d04",
-              "evidence": "https://github.com/xronocode/mark/actions/runs/49076698030"
+              "build": "0258671392b16c45a15123db7cb37491db917268",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/49112930520"
             },
             {
               "command": "cargo test",
               "result": "884 passed, 0 failed, 3 ignored.",
               "date": "2026-12-13",
-              "build": "88d1d93eb45adde74fc3d8d262acb09845523d04",
+              "build": "0258671392b16c45a15123db7cb37491db917268",
               "evidence": "Local run on the PR head"
             },
             {
               "command": "npm run test:coverage",
               "result": "7445 passed, 0 failed, 3 todo across 470 files; coverage thresholds passed.",
               "date": "2026-12-13",
-              "build": "88d1d93eb45adde74fc3d8d262acb09845523d04",
+              "build": "0258671392b16c45a15123db7cb37491db917268",
               "evidence": "Local run on the PR head"
             },
             {
               "command": "npm run build && npm run test:e2e",
-              "result": "627 passed, 0 failed, 7 skipped (Chromium).",
+              "result": "629 passed, 0 failed, 7 skipped (Chromium).",
               "date": "2026-12-13",
-              "build": "88d1d93eb45adde74fc3d8d262acb09845523d04",
+              "build": "0258671392b16c45a15123db7cb37491db917268",
               "evidence": "Local run on the PR head"
             },
             {
               "command": "grace lint --assertions current; final assertions with --run-commands for C-FS-ATOMIC-DOCUMENT-WRITE, C-EDITOR-MULTIWINDOW-REBASED, C-SIDEBAR-FILES-RECENTS",
               "result": "0 errors in each run.",
               "date": "2026-12-13",
-              "build": "88d1d93eb45adde74fc3d8d262acb09845523d04",
+              "build": "0258671392b16c45a15123db7cb37491db917268",
               "evidence": "Local run on the PR head"
             }
           ],
@@ -165,42 +165,42 @@
               "scenario": "macOS installed-app matrix of 34 native scenarios on an instrumented build of the PR head in a macOS 26 virtual machine.",
               "result": "34 of 34 passed.",
               "date": "2026-12-13",
-              "build": "Mark D4 Acceptance debug build from source 88d1d93eb45adde74fc3d8d262acb09845523d04",
+              "build": "Mark D4 Acceptance debug build from source 0258671392b16c45a15123db7cb37491db917268",
               "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
             },
             {
               "scenario": "Windows installed-app harness of 29 behaviours on the NSIS package.",
               "result": "Passed; the uninstall step exited 0.",
               "date": "2026-12-13",
-              "build": "Mark QA r3 2.9.1 from source 88d1d93eb45adde74fc3d8d262acb09845523d04; bundle com.xronocode.mark.qa.r3; installer SHA-256 9d67cc0aef4cb77604c5aebc4c572bd116fd2d8d5cc7460ad40b96e1a3a5d1e0",
+              "build": "Mark QA r3 2.9.1 from source 0258671392b16c45a15123db7cb37491db917268; bundle com.xronocode.mark.qa.r3; installer SHA-256 617a63adbe7d6d91e5a0e9e991bf2496d3867e98d660af436ed08fa48dfb9fee",
               "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
             },
             {
               "scenario": "Linux installed package under Xvfb: edit and save an existing file and create a new one through Save As on ext4, vfat, exFAT and a Windows drive mounted in WSL; save a file owned by another user; quit with an unsaved draft.",
               "result": "All saves wrote the expected content; ext4 kept user.* attributes; the foreign-owner save was refused and the file was unchanged; Quit asked about the draft and Discard quit.",
               "date": "2026-12-13",
-              "build": "Mark QA r3 2.9.1 from source 88d1d93eb45adde74fc3d8d262acb09845523d04; bundle com.xronocode.mark.qa.r3",
+              "build": "Mark QA r3 2.9.1 from source 0258671392b16c45a15123db7cb37491db917268; bundle com.xronocode.mark.qa.r3",
               "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
             },
             {
               "scenario": "Save an existing file with a Finder tag and an extended attribute, and create a new file through Save As, on APFS, exFAT and FAT32 volumes in the macOS virtual machine; replace a file that another window owns.",
               "result": "The save wrote the file and kept the tag and the attribute on all three; new files were created (exFAT through the exclusive-reservation fallback); replacing the other window's file was refused and the file was unchanged.",
               "date": "2026-12-13",
-              "build": "Mark QA r3 2.9.1 from source 88d1d93eb45adde74fc3d8d262acb09845523d04; bundle com.xronocode.mark.qa.r3",
+              "build": "Mark QA r3 2.9.1 from source 0258671392b16c45a15123db7cb37491db917268; bundle com.xronocode.mark.qa.r3",
               "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
             },
             {
               "scenario": "With the installed Windows package, edit and save an existing file and create a new file through Save As on exFAT, FAT32 and NTFS volumes.",
               "result": "All three saved the edited content and created the new file.",
               "date": "2026-12-13",
-              "build": "Mark QA r3 2.9.1 from source 88d1d93eb45adde74fc3d8d262acb09845523d04; bundle com.xronocode.mark.qa.r3",
+              "build": "Mark QA r3 2.9.1 from source 0258671392b16c45a15123db7cb37491db917268; bundle com.xronocode.mark.qa.r3",
               "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
             },
             {
               "scenario": "Native atomic-write volume tests: exFAT on macOS (hdiutil), exFAT, FAT32 and NTFS on Windows, vfat, exFAT, a Windows drive and a foreign owner on Linux.",
               "result": "All passed.",
               "date": "2026-12-13",
-              "build": "88d1d93eb45adde74fc3d8d262acb09845523d04",
+              "build": "0258671392b16c45a15123db7cb37491db917268",
               "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
             }
           ],
@@ -223,11 +223,11 @@
         "summary": "Give the sidebar separate Files, Recent and Pinned views, keep the file tree in place, and keep open documents reachable when the tab bar is hidden.",
         "state": "queued",
         "commits": [
-          "88d1d93eb45adde74fc3d8d262acb09845523d04"
+          "0258671392b16c45a15123db7cb37491db917268"
         ],
         "pullRequest": {
           "number": 419,
-          "headSha": "88d1d93eb45adde74fc3d8d262acb09845523d04",
+          "headSha": "0258671392b16c45a15123db7cb37491db917268",
           "mergeSha": null,
           "checksEvidence": "https://github.com/xronocode/mark/pull/419/checks"
         },
@@ -235,37 +235,37 @@
           "automatic": [
             {
               "command": "GitHub Actions test.yml and PR #419 required checks",
-              "result": "test.yml run 49076698030 succeeded; all 22 PR checks passed.",
+              "result": "test.yml run 49112930520 succeeded; all 22 PR checks passed.",
               "date": "2026-12-13",
-              "build": "88d1d93eb45adde74fc3d8d262acb09845523d04",
-              "evidence": "https://github.com/xronocode/mark/actions/runs/49076698030"
+              "build": "0258671392b16c45a15123db7cb37491db917268",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/49112930520"
             },
             {
               "command": "cargo test",
               "result": "884 passed, 0 failed, 3 ignored.",
               "date": "2026-12-13",
-              "build": "88d1d93eb45adde74fc3d8d262acb09845523d04",
+              "build": "0258671392b16c45a15123db7cb37491db917268",
               "evidence": "Local run on the PR head"
             },
             {
               "command": "npm run test:coverage",
               "result": "7445 passed, 0 failed, 3 todo across 470 files; coverage thresholds passed.",
               "date": "2026-12-13",
-              "build": "88d1d93eb45adde74fc3d8d262acb09845523d04",
+              "build": "0258671392b16c45a15123db7cb37491db917268",
               "evidence": "Local run on the PR head"
             },
             {
               "command": "npm run build && npm run test:e2e",
-              "result": "627 passed, 0 failed, 7 skipped (Chromium).",
+              "result": "629 passed, 0 failed, 7 skipped (Chromium).",
               "date": "2026-12-13",
-              "build": "88d1d93eb45adde74fc3d8d262acb09845523d04",
+              "build": "0258671392b16c45a15123db7cb37491db917268",
               "evidence": "Local run on the PR head"
             },
             {
               "command": "grace lint --assertions current; final assertions with --run-commands for C-FS-ATOMIC-DOCUMENT-WRITE, C-EDITOR-MULTIWINDOW-REBASED, C-SIDEBAR-FILES-RECENTS",
               "result": "0 errors in each run.",
               "date": "2026-12-13",
-              "build": "88d1d93eb45adde74fc3d8d262acb09845523d04",
+              "build": "0258671392b16c45a15123db7cb37491db917268",
               "evidence": "Local run on the PR head"
             }
           ],
@@ -274,28 +274,28 @@
               "scenario": "macOS installed-app matrix of 34 native scenarios on an instrumented build of the PR head in a macOS 26 virtual machine.",
               "result": "34 of 34 passed.",
               "date": "2026-12-13",
-              "build": "Mark D4 Acceptance debug build from source 88d1d93eb45adde74fc3d8d262acb09845523d04",
+              "build": "Mark D4 Acceptance debug build from source 0258671392b16c45a15123db7cb37491db917268",
               "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
             },
             {
               "scenario": "Windows installed-app harness of 29 behaviours on the NSIS package.",
               "result": "Passed; the uninstall step exited 0.",
               "date": "2026-12-13",
-              "build": "Mark QA r3 2.9.1 from source 88d1d93eb45adde74fc3d8d262acb09845523d04; bundle com.xronocode.mark.qa.r3; installer SHA-256 9d67cc0aef4cb77604c5aebc4c572bd116fd2d8d5cc7460ad40b96e1a3a5d1e0",
+              "build": "Mark QA r3 2.9.1 from source 0258671392b16c45a15123db7cb37491db917268; bundle com.xronocode.mark.qa.r3; installer SHA-256 617a63adbe7d6d91e5a0e9e991bf2496d3867e98d660af436ed08fa48dfb9fee",
               "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
             },
             {
               "scenario": "Linux installed package under Xvfb: edit and save an existing file and create a new one through Save As on ext4, vfat, exFAT and a Windows drive mounted in WSL; save a file owned by another user; quit with an unsaved draft.",
               "result": "All saves wrote the expected content; ext4 kept user.* attributes; the foreign-owner save was refused and the file was unchanged; Quit asked about the draft and Discard quit.",
               "date": "2026-12-13",
-              "build": "Mark QA r3 2.9.1 from source 88d1d93eb45adde74fc3d8d262acb09845523d04; bundle com.xronocode.mark.qa.r3",
+              "build": "Mark QA r3 2.9.1 from source 0258671392b16c45a15123db7cb37491db917268; bundle com.xronocode.mark.qa.r3",
               "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
             },
             {
               "scenario": "Open the context menu of an unsaved tab.",
               "result": "The unavailable pin item reads 'Add to Pinned (save the document first)'.",
               "date": "2026-12-13",
-              "build": "Mark QA r3 2.9.1 from source 88d1d93eb45adde74fc3d8d262acb09845523d04; bundle com.xronocode.mark.qa.r3",
+              "build": "Mark QA r3 2.9.1 from source 0258671392b16c45a15123db7cb37491db917268; bundle com.xronocode.mark.qa.r3",
               "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
             }
           ],
@@ -322,7 +322,7 @@
         ],
         "pullRequest": {
           "number": 419,
-          "headSha": "88d1d93eb45adde74fc3d8d262acb09845523d04",
+          "headSha": "0258671392b16c45a15123db7cb37491db917268",
           "mergeSha": null,
           "checksEvidence": "https://github.com/xronocode/mark/pull/419/checks"
         },
@@ -332,15 +332,15 @@
               "command": "Targeted tests: m001_save_close quit tests",
               "result": "Pass on the PR head.",
               "date": "2026-12-13",
-              "build": "88d1d93eb45adde74fc3d8d262acb09845523d04",
+              "build": "0258671392b16c45a15123db7cb37491db917268",
               "evidence": "Local run on the PR head"
             },
             {
               "command": "GitHub Actions test.yml and PR #419 required checks",
-              "result": "test.yml run 49076698030 succeeded; all 22 PR checks passed.",
+              "result": "test.yml run 49112930520 succeeded; all 22 PR checks passed.",
               "date": "2026-12-13",
-              "build": "88d1d93eb45adde74fc3d8d262acb09845523d04",
-              "evidence": "https://github.com/xronocode/mark/actions/runs/49076698030"
+              "build": "0258671392b16c45a15123db7cb37491db917268",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/49112930520"
             }
           ],
           "manual": [],
@@ -367,7 +367,7 @@
         ],
         "pullRequest": {
           "number": 419,
-          "headSha": "88d1d93eb45adde74fc3d8d262acb09845523d04",
+          "headSha": "0258671392b16c45a15123db7cb37491db917268",
           "mergeSha": null,
           "checksEvidence": "https://github.com/xronocode/mark/pull/419/checks"
         },
@@ -377,15 +377,15 @@
               "command": "Targeted tests: i18n/locale-keys.test.js pin labels",
               "result": "Pass on the PR head.",
               "date": "2026-12-13",
-              "build": "88d1d93eb45adde74fc3d8d262acb09845523d04",
+              "build": "0258671392b16c45a15123db7cb37491db917268",
               "evidence": "Local run on the PR head"
             },
             {
               "command": "GitHub Actions test.yml and PR #419 required checks",
-              "result": "test.yml run 49076698030 succeeded; all 22 PR checks passed.",
+              "result": "test.yml run 49112930520 succeeded; all 22 PR checks passed.",
               "date": "2026-12-13",
-              "build": "88d1d93eb45adde74fc3d8d262acb09845523d04",
-              "evidence": "https://github.com/xronocode/mark/actions/runs/49076698030"
+              "build": "0258671392b16c45a15123db7cb37491db917268",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/49112930520"
             }
           ],
           "manual": [
@@ -393,7 +393,7 @@
               "scenario": "Open the context menu of an unsaved tab.",
               "result": "The unavailable pin item reads 'Add to Pinned (save the document first)'.",
               "date": "2026-12-13",
-              "build": "Mark QA r3 2.9.1 from source 88d1d93eb45adde74fc3d8d262acb09845523d04; bundle com.xronocode.mark.qa.r3",
+              "build": "Mark QA r3 2.9.1 from source 0258671392b16c45a15123db7cb37491db917268; bundle com.xronocode.mark.qa.r3",
               "evidence": "Pre-admission acceptance journal of the 2.9.2 candidate"
             }
           ],
@@ -415,7 +415,7 @@
         ],
         "pullRequest": {
           "number": 419,
-          "headSha": "88d1d93eb45adde74fc3d8d262acb09845523d04",
+          "headSha": "0258671392b16c45a15123db7cb37491db917268",
           "mergeSha": null,
           "checksEvidence": "https://github.com/xronocode/mark/pull/419/checks"
         },
@@ -425,15 +425,15 @@
               "command": "Targeted tests: m001_editor_windows editor_build_outcome_reports_build_failure_and_interruption",
               "result": "Pass with the repair and fail without it.",
               "date": "2026-12-13",
-              "build": "88d1d93eb45adde74fc3d8d262acb09845523d04",
+              "build": "0258671392b16c45a15123db7cb37491db917268",
               "evidence": "Local run on the PR head"
             },
             {
               "command": "GitHub Actions test.yml and PR #419 required checks",
-              "result": "test.yml run 49076698030 succeeded; all 22 PR checks passed.",
+              "result": "test.yml run 49112930520 succeeded; all 22 PR checks passed.",
               "date": "2026-12-13",
-              "build": "88d1d93eb45adde74fc3d8d262acb09845523d04",
-              "evidence": "https://github.com/xronocode/mark/actions/runs/49076698030"
+              "build": "0258671392b16c45a15123db7cb37491db917268",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/49112930520"
             }
           ],
           "manual": [],
@@ -460,7 +460,7 @@
         ],
         "pullRequest": {
           "number": 419,
-          "headSha": "88d1d93eb45adde74fc3d8d262acb09845523d04",
+          "headSha": "0258671392b16c45a15123db7cb37491db917268",
           "mergeSha": null,
           "checksEvidence": "https://github.com/xronocode/mark/pull/419/checks"
         },
@@ -470,15 +470,15 @@
               "command": "Targeted tests: fileSections.test.js same-day ordering",
               "result": "Pass with the repair and fail without it.",
               "date": "2026-12-13",
-              "build": "88d1d93eb45adde74fc3d8d262acb09845523d04",
+              "build": "0258671392b16c45a15123db7cb37491db917268",
               "evidence": "Local run on the PR head"
             },
             {
               "command": "GitHub Actions test.yml and PR #419 required checks",
-              "result": "test.yml run 49076698030 succeeded; all 22 PR checks passed.",
+              "result": "test.yml run 49112930520 succeeded; all 22 PR checks passed.",
               "date": "2026-12-13",
-              "build": "88d1d93eb45adde74fc3d8d262acb09845523d04",
-              "evidence": "https://github.com/xronocode/mark/actions/runs/49076698030"
+              "build": "0258671392b16c45a15123db7cb37491db917268",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/49112930520"
             }
           ],
           "manual": [],
@@ -505,7 +505,7 @@
         ],
         "pullRequest": {
           "number": 419,
-          "headSha": "88d1d93eb45adde74fc3d8d262acb09845523d04",
+          "headSha": "0258671392b16c45a15123db7cb37491db917268",
           "mergeSha": null,
           "checksEvidence": "https://github.com/xronocode/mark/pull/419/checks"
         },
@@ -515,15 +515,15 @@
               "command": "Targeted tests: contract-listener.test.ts, install-window-globals-transport.test.js",
               "result": "Pass with the repair and fail without it.",
               "date": "2026-12-13",
-              "build": "88d1d93eb45adde74fc3d8d262acb09845523d04",
+              "build": "0258671392b16c45a15123db7cb37491db917268",
               "evidence": "Local run on the PR head"
             },
             {
               "command": "GitHub Actions test.yml and PR #419 required checks",
-              "result": "test.yml run 49076698030 succeeded; all 22 PR checks passed.",
+              "result": "test.yml run 49112930520 succeeded; all 22 PR checks passed.",
               "date": "2026-12-13",
-              "build": "88d1d93eb45adde74fc3d8d262acb09845523d04",
-              "evidence": "https://github.com/xronocode/mark/actions/runs/49076698030"
+              "build": "0258671392b16c45a15123db7cb37491db917268",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/49112930520"
             }
           ],
           "manual": [],
@@ -550,7 +550,7 @@
         ],
         "pullRequest": {
           "number": 419,
-          "headSha": "88d1d93eb45adde74fc3d8d262acb09845523d04",
+          "headSha": "0258671392b16c45a15123db7cb37491db917268",
           "mergeSha": null,
           "checksEvidence": "https://github.com/xronocode/mark/pull/419/checks"
         },
@@ -560,15 +560,15 @@
               "command": "Targeted tests: tabs-coverage.test.js reorder error logging",
               "result": "Pass with the repair and fail without it.",
               "date": "2026-12-13",
-              "build": "88d1d93eb45adde74fc3d8d262acb09845523d04",
+              "build": "0258671392b16c45a15123db7cb37491db917268",
               "evidence": "Local run on the PR head"
             },
             {
               "command": "GitHub Actions test.yml and PR #419 required checks",
-              "result": "test.yml run 49076698030 succeeded; all 22 PR checks passed.",
+              "result": "test.yml run 49112930520 succeeded; all 22 PR checks passed.",
               "date": "2026-12-13",
-              "build": "88d1d93eb45adde74fc3d8d262acb09845523d04",
-              "evidence": "https://github.com/xronocode/mark/actions/runs/49076698030"
+              "build": "0258671392b16c45a15123db7cb37491db917268",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/49112930520"
             }
           ],
           "manual": [],
@@ -595,7 +595,7 @@
         ],
         "pullRequest": {
           "number": 419,
-          "headSha": "88d1d93eb45adde74fc3d8d262acb09845523d04",
+          "headSha": "0258671392b16c45a15123db7cb37491db917268",
           "mergeSha": null,
           "checksEvidence": "https://github.com/xronocode/mark/pull/419/checks"
         },
@@ -605,15 +605,15 @@
               "command": "Targeted tests: i18n/locale-keys.test.js de and ru parity",
               "result": "Pass with the repair and fail without it.",
               "date": "2026-12-13",
-              "build": "88d1d93eb45adde74fc3d8d262acb09845523d04",
+              "build": "0258671392b16c45a15123db7cb37491db917268",
               "evidence": "Local run on the PR head"
             },
             {
               "command": "GitHub Actions test.yml and PR #419 required checks",
-              "result": "test.yml run 49076698030 succeeded; all 22 PR checks passed.",
+              "result": "test.yml run 49112930520 succeeded; all 22 PR checks passed.",
               "date": "2026-12-13",
-              "build": "88d1d93eb45adde74fc3d8d262acb09845523d04",
-              "evidence": "https://github.com/xronocode/mark/actions/runs/49076698030"
+              "build": "0258671392b16c45a15123db7cb37491db917268",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/49112930520"
             }
           ],
           "manual": [],
@@ -640,7 +640,7 @@
         ],
         "pullRequest": {
           "number": 419,
-          "headSha": "88d1d93eb45adde74fc3d8d262acb09845523d04",
+          "headSha": "0258671392b16c45a15123db7cb37491db917268",
           "mergeSha": null,
           "checksEvidence": "https://github.com/xronocode/mark/pull/419/checks"
         },
@@ -650,15 +650,61 @@
               "command": "Targeted tests: recently-closed.test.js, bootstrap-ipc.test.js arrival consume; WebKit recently-closed.spec.ts",
               "result": "Pass with the repair and fail without it.",
               "date": "2026-12-13",
-              "build": "88d1d93eb45adde74fc3d8d262acb09845523d04",
+              "build": "0258671392b16c45a15123db7cb37491db917268",
               "evidence": "Local run on the PR head"
             },
             {
               "command": "GitHub Actions test.yml and PR #419 required checks",
-              "result": "test.yml run 49076698030 succeeded; all 22 PR checks passed.",
+              "result": "test.yml run 49112930520 succeeded; all 22 PR checks passed.",
               "date": "2026-12-13",
-              "build": "88d1d93eb45adde74fc3d8d262acb09845523d04",
-              "evidence": "https://github.com/xronocode/mark/actions/runs/49076698030"
+              "build": "0258671392b16c45a15123db7cb37491db917268",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/49112930520"
+            }
+          ],
+          "manual": [],
+          "intentionallyUnverified": [
+            {
+              "section": "manual",
+              "scenario": "Separate manual scenario",
+              "reason": "Covered by the installed-app regression of the PR head listed under the C-* items; no item-specific manual step."
+            },
+            {
+              "section": "manual",
+              "scenario": "Owner acceptance on the train build",
+              "reason": "Reserved for the consolidated acceptance protocol on the dispatch build."
+            }
+          ]
+        }
+      },
+      {
+        "id": "FIX-037",
+        "summary": "A local PNG that is still being written is read again until it is complete, so the editor never shows a partly blank image.",
+        "state": "queued",
+        "commits": [
+          "809bb6db1ed0a647ef98a6801f95ce8e5079bacb",
+          "0258671392b16c45a15123db7cb37491db917268"
+        ],
+        "pullRequest": {
+          "number": 419,
+          "headSha": "0258671392b16c45a15123db7cb37491db917268",
+          "mergeSha": null,
+          "checksEvidence": "https://github.com/xronocode/mark/pull/419/checks"
+        },
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "Targeted tests: rich-markdown-coverage.spec.ts \"local PNG written in stages never displays a partial blob\" and \"local PNG that stays incomplete fails after bounded retries\" (Chromium and WebKit)",
+              "result": "Pass with the repair and fail without it.",
+              "date": "2026-12-13",
+              "build": "0258671392b16c45a15123db7cb37491db917268",
+              "evidence": "Local run on the PR head"
+            },
+            {
+              "command": "GitHub Actions test.yml and PR #419 required checks",
+              "result": "test.yml run 49112930520 succeeded; all 22 PR checks passed.",
+              "date": "2026-12-13",
+              "build": "0258671392b16c45a15123db7cb37491db917268",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/49112930520"
             }
           ],
           "manual": [],
