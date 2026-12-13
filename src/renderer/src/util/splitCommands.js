@@ -1,5 +1,5 @@
 // FILE: src/renderer/src/util/splitCommands.js
-// VERSION: 1.0.0
+// VERSION: 1.0.1
 // START_MODULE_CONTRACT
 //   PURPOSE: Apply focused source-pane commands and search without a second document model.
 //   SCOPE: Pure Markdown edits, position conversion and explicit command coverage.
@@ -14,7 +14,8 @@
 //   sourceSearch - Case, word and regexp matches in source positions.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
-//   LAST_CHANGE: v1.0.0 - Complete focused-source commands for the recovery implementation.
+//   LAST_CHANGE: v1.0.1 - FIX-292-WEBKIT-FLOOR: index access instead of Array/String at for the Safari 15.0 floor.
+//   PREV: v1.0.0 - Complete focused-source commands for the recovery implementation.
 // END_CHANGE_SUMMARY
 
 export const SPLIT_COMMAND_MATRIX = {
@@ -44,7 +45,7 @@ const indexAt = (text, pos) => {
 }
 const positionAt = (text, index) => {
   const prefix = text.slice(0, index).split('\n')
-  return { line: prefix.length - 1, ch: prefix.at(-1).length }
+  return { line: prefix.length - 1, ch: prefix[prefix.length - 1].length }
 }
 const inline = {
   strong: ['**', '**'], em: ['*', '*'], u: ['<u>', '</u>'], mark: ['==', '=='],
@@ -100,7 +101,7 @@ export const applySourceCommand = (markdown, selection, command, payload) => {
     return result([row, separator, ...Array(rows - 1).fill(row)].join('\n') + '\n', 2, 2)
   }
   if (command !== 'paragraph') return { reason: `This command is unavailable in Markdown source: ${command}.` }
-  if (/^heading [1-6]$/.test(payload)) return result('#'.repeat(Number(payload.at(-1))) + ' ' + plain)
+  if (/^heading [1-6]$/.test(payload)) return result('#'.repeat(Number(payload[payload.length - 1])) + ' ' + plain)
   switch (payload) {
     case 'upgrade heading':
     case 'degrade heading': {

@@ -2,7 +2,7 @@
 // VERSION: 1.0.0
 // START_MODULE_CONTRACT
 //   PURPOSE: Guard the macOS App Store WebKit floor by forbidding Safari 15.4+ runtime APIs in renderer sources.
-//   SCOPE: Recursive source scan of src/renderer/src for Object.hasOwn( and findLast/findLastIndex calls.
+//   SCOPE: Recursive source scan of src/renderer/src for Object.hasOwn( and findLast/findLastIndex/at calls.
 //   DEPENDS: Vitest, node:fs, node:path.
 //   LINKS: FIX-292-WEBKIT-FLOOR; src-tauri/tauri.mas.conf.json (bundle.macOS.minimumSystemVersion 12.0, WebKit Safari 15.0-15.3).
 //   ROLE: TEST
@@ -18,7 +18,7 @@
 //
 // START_CHANGE_SUMMARY
 //   - FIX-292-WEBKIT-FLOOR: new guard. The macOS App Store build declares minimum macOS 12.0,
-//     whose WebKit lacks Object.hasOwn and Array.prototype.findLast/findLastIndex. Transpilation
+//     whose WebKit lacks Object.hasOwn, Array.prototype.findLast/findLastIndex and Array/String.prototype.at. Transpilation
 //     does not polyfill these, so the renderer must not call them.
 // END_CHANGE_SUMMARY
 
@@ -26,10 +26,10 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join, resolve, extname } from 'node:path'
 
 // Floor: macOS 12.0 (tauri.mas.conf.json minimumSystemVersion) ships WebKit Safari 15.0-15.3,
-// which predates Object.hasOwn and findLast/findLastIndex (Safari 15.4).
+// which predates Object.hasOwn, findLast/findLastIndex and .at() (Safari 15.4).
 const SRC_ROOT = resolve(import.meta.dirname, '../../src/renderer/src')
 const EXTENSIONS = new Set(['.js', '.ts', '.vue'])
-const FORBIDDEN = [/Object\.hasOwn\(/, /\.findLast\(/, /\.findLastIndex\(/]
+const FORBIDDEN = [/Object\.hasOwn\(/, /\.findLast\(/, /\.findLastIndex\(/, /\.at\(/]
 
 function collectSourceFiles(dir) {
   const out = []
@@ -49,7 +49,7 @@ describe('macOS 12.0 WebKit floor (FIX-292-WEBKIT-FLOOR)', () => {
     expect(files.length).toBeGreaterThan(0)
   })
 
-  it('contains no Safari 15.4+ APIs (Object.hasOwn, findLast, findLastIndex)', () => {
+  it('contains no Safari 15.4+ APIs (Object.hasOwn, findLast, findLastIndex, at)', () => {
     const offenders = []
     for (const file of files) {
       const text = readFileSync(file, 'utf8')

@@ -11,6 +11,7 @@
 // START_MODULE_MAP
 //   fail_next_directory_sync - test-only, one-shot failure for the public save route.
 //   refuse_next_exclusive_rename - test-only, one-shot unsupported exclusive rename on Unix.
+//   fail_next_reservation_check - test-only, one-shot failure of the reservation fstat (1) or name lookup (2).
 //   missing_parents - track the directory entries created by an ordinary save.
 //   write - stage and publish a complete document through its pinned parent.
 // END_MODULE_MAP
@@ -20,6 +21,8 @@
 //     cannot rename exclusively (exFAT); keep extended attributes; refuse incompatible owners, hard links and
 //     unreadable folders as MT_FS_INCOMPATIBLE_DESTINATION; fall back to the volume serial and file index on
 //     Windows volumes without 128-bit file IDs.
+//   - C-FS-ATOMIC-DOCUMENT-WRITE 2.9.2 review: the exclusive-reservation fallback removes its reservation
+//     when the reservation cannot be examined (fstat or name lookup fails).
 // END_CHANGE_SUMMARY
 
 use std::io;
@@ -64,6 +67,17 @@ thread_local! {
 #[cfg(all(test, unix))]
 pub(crate) fn refuse_next_exclusive_rename() {
     REFUSE_EXCLUSIVE_RENAME.set(true);
+}
+
+// Step of the reservation check to fail once: 1 = fstat, 2 = name lookup.
+#[cfg(all(test, unix))]
+thread_local! {
+    static FAIL_RESERVATION_CHECK: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(all(test, unix))]
+pub(crate) fn fail_next_reservation_check(step: u8) {
+    FAIL_RESERVATION_CHECK.set(step);
 }
 
 pub(super) fn write(
@@ -169,7 +183,7 @@ mod unix {
     //   SIDE_EFFECTS: Where the volume cannot rename exclusively (exFAT on macOS, some
     //     network mounts), reserves the name with an exclusive create and replaces only
     //     that verified reservation (owner decision 2026-12-10). A failed fallback removes
-    //     its own reservation.
+    //     its own reservation, including when the reservation cannot be examined.
     // END_CONTRACT: publish_new
     fn publish_new(parent: &File, staged: &str, name: &OsStr) -> rustix::io::Result<()> {
         let unsupported = match exclusive_rename(parent, staged, name) {
@@ -187,12 +201,32 @@ mod unix {
             OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
             Mode::RUSR | Mode::WUSR,
         )?;
-        let reserved = native::fstat(&reservation)?;
-        let published = match named(parent, name)? {
-            Some(current) if same_entry(&current, &reserved) => {
+        #[cfg(test)]
+        let failing = super::FAIL_RESERVATION_CHECK.replace(0);
+        #[cfg(not(test))]
+        let failing = 0;
+        let reserved = match native::fstat(&reservation) {
+            Ok(_) if failing == 1 => Err(rustix::io::Errno::IO),
+            result => result,
+        };
+        let reserved = match reserved {
+            Ok(stat) => stat,
+            Err(error) => {
+                // The exclusive create made this empty entry a moment ago.
+                let _ = native::unlinkat(parent, name, AtFlags::empty());
+                return Err(error);
+            }
+        };
+        let current = match named(parent, name) {
+            Ok(_) if failing == 2 => Err(rustix::io::Errno::IO),
+            result => result,
+        };
+        let published = match current {
+            Ok(Some(current)) if same_entry(&current, &reserved) => {
                 native::renameat(parent, staged, parent, name)
             }
-            _ => Err(rustix::io::Errno::EXIST),
+            Ok(_) => Err(rustix::io::Errno::EXIST),
+            Err(error) => Err(error),
         };
         if published.is_err()
             && named(parent, name).ok().flatten().is_some_and(|current| same_entry(&current, &reserved))
@@ -550,6 +584,20 @@ mod unix {
                 write(&document, b"brand new", "write", exclusive, &[], || Ok(())).unwrap();
                 assert_eq!(fs::read(&document).unwrap(), b"brand new");
                 assert_eq!(fs::read_dir(sandbox.path()).unwrap().count(), 1);
+            }
+        }
+
+        #[test]
+        fn atomic_document_write_removes_its_reservation_when_the_check_fails() {
+            for step in [1, 2] {
+                let sandbox = tempfile::tempdir().unwrap();
+                let document = sandbox.path().join("new.md");
+                super::super::refuse_next_exclusive_rename();
+                super::super::fail_next_reservation_check(step);
+                let error = write(&document, b"brand new", "write", true, &[], || Ok(())).unwrap_err();
+                assert_ne!(error.code, crate::m013b::fs::MT_FS_DESTINATION_EXISTS, "step {step}");
+                assert!(!document.exists(), "step {step} left the empty reservation behind");
+                assert_eq!(fs::read_dir(sandbox.path()).unwrap().count(), 0, "step {step}");
             }
         }
 

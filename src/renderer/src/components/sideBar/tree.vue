@@ -24,7 +24,7 @@
         ></chrome-icon>
         <span
           class="default-cursor text-overflow"
-          :title="root.pathname"
+          :title="displayPath(root.pathname)"
           @click.stop="openFolder()"
         >{{ root.name }}</span>
         <chrome-icon
@@ -132,6 +132,7 @@ import File from './treeFile.vue'
 import { ChromeIcon } from '../icons/chromeIcons.js'
 import bus from '../../bus'
 import { useI18n } from 'vue-i18n'
+import { displayPath } from '@/util/pathDisplay'
 
 const { t } = useI18n()
 

@@ -120,6 +120,11 @@ describe('sideBar/treeFile.vue', () => {
     })
   }
 
+  it('shows a Windows verbatim path in the row tooltip without the \\\\?\\ prefix', async () => {
+    const wrapper = await mountFile('\\\\?\\D:\\docs\\readme.md')
+    expect(wrapper.find('.side-bar-file').attributes('title')).toBe('D:\\docs\\readme.md')
+  })
+
   it('pinning a path keeps its tree row free of pin controls', async () => {
     const { usePinnedStore } = await import('@/store/pinned')
     const pinnedStore = usePinnedStore()

@@ -10,7 +10,7 @@
         <li
           v-for="file of tabs"
           :key="file.id"
-          :title="file.pathname"
+          :title="displayPath(file.pathname)"
           :class="{ active: currentFile.id === file.id, unsaved: !file.isSaved }"
           :data-id="file.id"
           :aria-current="currentFile.id === file.id ? 'true' : undefined"
@@ -121,7 +121,7 @@
             <button
               type="button"
               class="rc-row-button"
-              :title="entry.pathname"
+              :title="displayPath(entry.pathname)"
               @click.stop="reopenRecentlyClosedEntry(entry)"
             >
               <span class="rc-name">{{ entry.filename }}</span>
@@ -207,7 +207,7 @@ import { createEditorPinDrag } from '../../contextMenu/tabs/pinDrag'
 import { computeActiveTabScroll } from '@/util/tabsScroll'
 import { documentOwner } from '@/util/documentSnapshot'
 import { formatRelativeTime } from '@/util/relativeTime'
-import { pathBasename, shortenMiddle } from '@/util/pathDisplay'
+import { displayPath, pathBasename, shortenMiddle } from '@/util/pathDisplay'
 import { ChromeIcon } from '../icons/chromeIcons.js'
 import bus from '../../bus'
 

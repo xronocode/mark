@@ -1,7 +1,7 @@
 <template>
   <div
     ref="fileEl"
-    :title="file.pathname"
+    :title="displayPath(file.pathname)"
     class="side-bar-file"
     :style="{ opacity: file.isMarkdown ? 1 : 0.75 }"
     :class="[
@@ -68,6 +68,7 @@ import { useEditorStore } from '@/store/editor'
 import { showContextMenu } from '../../contextMenu/sideBar'
 import notice from '@/services/notification'
 import bus from '../../bus'
+import { displayPath } from '@/util/pathDisplay'
 
 const props = defineProps({
   file: {
