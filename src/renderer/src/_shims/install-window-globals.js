@@ -62,10 +62,12 @@
 //     from the backend's matchStart/matchEnd bounds; the fabricated
 //     "column + snippet.length" end is gone.
 
+//   - 2026-12-13 Retry incomplete local PNG reads before creating a blob URL.
 // END_MODULE_CONTRACT
 // START_MODULE_MAP
 //   MAP_MODE: SIDE_EFFECT — installs window.* globals on import; exports nothing.
 //   window.electron / window.fileUtils / window.path / window.commandExists / window.i18nUtils — the installed surface.
+//   window.__markImageLoader — read local image bytes and return a blob URL.
 // END_MODULE_MAP
 //
 import * as posixPath from 'path-browserify'
@@ -600,12 +602,36 @@ const MIME_BY_EXT = {
   tiff: 'image/tiff'
 }
 
+// WebKit fires load even for a PNG prefix, leaving the remaining rows
+// transparent in Muya's cache. Skip chunk payloads to find a complete IEND.
+const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10]
+const isIncompletePng = (bytes, ext) => {
+  if (bytes.length < pngSignature.length) return ext === 'png'
+  if (!pngSignature.every((byte, i) => bytes[i] === byte)) return false
+
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  let offset = pngSignature.length
+  while (offset + 12 <= bytes.length) {
+    const length = view.getUint32(offset)
+    if (length === 0 && view.getUint32(offset + 4) === 0x49454e44) return false // IEND
+    offset += 12 + length // length, type, payload, CRC
+  }
+  return true
+}
+
 const __markImageLoader = async (filePath) => {
-  const raw = await ipc.fs.readBinary(filePath)
-  const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw)
   const ext = (filePath.split('.').pop() || '').toLowerCase()
   const mime = MIME_BY_EXT[ext] || 'application/octet-stream'
-  return URL.createObjectURL(new Blob([bytes], { type: mime }))
+  // A generator may still be writing the image when the document opens.
+  for (const delay of [0, 100, 200, 400, 800]) {
+    if (delay) await new Promise(resolve => setTimeout(resolve, delay))
+    const raw = await ipc.fs.readBinary(filePath)
+    const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw)
+    if (!isIncompletePng(bytes, ext)) {
+      return URL.createObjectURL(new Blob([bytes], { type: mime }))
+    }
+  }
+  throw new Error('Incomplete PNG')
 }
 
 // ─── install ────────────────────────────────────────────────────────

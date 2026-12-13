@@ -8707,8 +8707,10 @@
       <Commands>
         <Command>npm run typecheck:ipc</Command>
         <Command>npx vitest run src/renderer/src/ipc/contract/contract.test.ts src/renderer/src/ipc/runtime/runtime.test.ts tests/renderer/ipc</Command>
+        <Command>npm run build &amp;&amp; npx playwright test rich-markdown-coverage --project=chromium --project=webkit-rich -g "local PNG"</Command>
       </Commands>
       <Scenarios>
+        <Scenario>Local PNG reads during a write must yield the complete bottom row in the editor. A persistent prefix must reject after five reads without returning a partial blob URL.</Scenario>
         <Scenario>C-SAVE-CLOSE-DATA-SAFETY: Document save commands use the typed invoke contract; native picker and physical-write tracking last until actual settlement. Missing registration is an explicit error, never undefined success. Evidence: document-snapshot.test.js, document-operations.test.js, document-save-surfaces.test.js, ipc/document-save.test.ts, the owned editor/bootstrap/workspace tests, Rust m001_save_close/m001_validate tests and perf/save-close-safety.spec.ts. Native IME and on-disk acceptance are recorded separately; no renderer double claims native verification.</Scenario>
         <Scenario>
           scenario-1: IPC API surface matches the Electron-era ipcRenderer

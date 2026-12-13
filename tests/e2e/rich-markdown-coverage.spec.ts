@@ -187,6 +187,52 @@ test.describe('rich Markdown coverage (C-51 T-009)', () => {
     expect(await readCspViolations(page)).toEqual([])
   })
 
+  test('local PNG written in stages never displays a partial blob', async ({ page }) => {
+    // Let WebKit load its own blob URLs outside the CSP fixture's HTTP fetch.
+    await page.route(/^blob:/, route => route.continue())
+    await bootEditor(page)
+    await page.evaluate(() => {
+      const canvas = document.createElement('canvas')
+      canvas.width = 2080
+      canvas.height = 2360
+      const ctx = canvas.getContext('2d')!
+      ctx.fillStyle = 'blue'
+      ctx.fillRect(0, 0, canvas.width, canvas.height)
+      const bytes = Uint8Array.from(atob(canvas.toDataURL().split(',')[1]), c => c.charCodeAt(0))
+      let reads = 0
+      ;(window as any).__mockInvoke.mt_fs_read_binary = () =>
+        ++reads < 3 ? bytes.slice(0, bytes.length / 2) : bytes
+    })
+    await openFileTab(page, '/tmp/map.md', '![map](map.png)\n\nAfter')
+    const image = page.locator('span.ag-image-success img')
+    await expect(image).toBeVisible()
+    // WebKit can report load and full dimensions even for the prefix.
+    expect(await image.evaluate((img: HTMLImageElement) => {
+      const ctx = document.createElement('canvas').getContext('2d')!
+      ctx.drawImage(img, 0, 0, 10, 10)
+      return Array.from(ctx.getImageData(5, 9, 1, 1).data)
+    })).toEqual([0, 0, 255, 255])
+  })
+
+  test('local PNG that stays incomplete fails after bounded retries', async ({ page }) => {
+    await bootEditor(page)
+    const result = await page.evaluate(async () => {
+      const w = window as any
+      let reads = 0
+      w.__mockInvoke.mt_fs_read_binary = () => {
+        reads++
+        return Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUg=='), c => c.charCodeAt(0))
+      }
+      try {
+        URL.revokeObjectURL(await w.__markImageLoader('/tmp/incomplete.png'))
+        return 'accepted'
+      } catch {
+        return reads
+      }
+    })
+    expect(result).toBe(5)
+  })
+
   test('all 22 mermaid types the prompt names render an SVG with no error', async ({ page }) => {
     test.setTimeout(180_000)
     await openCoverageDoc(page, mermaidFixture())
