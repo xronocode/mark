@@ -1,0 +1,22 @@
+{
+  "pins": [
+    {"name":"adopted owner can pin","before":[],"claimed":"notes.md","owner":"main","adopted":true,"intent":{"kind":"set","path":"notes.md","pinned":true},"result":true,"after":["notes.md"]},
+    {"name":"reserved document cannot pin","before":[],"claimed":"notes.md","owner":"main","adopted":false,"intent":{"kind":"set","path":"notes.md","pinned":true},"result":"MT_DOCUMENT_PATH_DENIED","after":[]},
+    {"name":"other editor cannot pin","before":[],"claimed":"notes.md","owner":"peer","adopted":true,"intent":{"kind":"set","path":"notes.md","pinned":true},"result":"MT_DOCUMENT_PATH_DENIED","after":[]},
+    {"name":"noncanonical spelling cannot claim ownership","before":[],"claimed":"notes.md","owner":"main","adopted":true,"intent":{"kind":"set","path":"nested/../notes.md","pinned":true},"result":"MT_DOCUMENT_PATH_DENIED","after":[]},
+    {"name":"unsupported file cannot pin","before":[],"claimed":"photo.png","owner":"main","adopted":true,"intent":{"kind":"set","path":"photo.png","pinned":true},"result":"MT_DOCUMENT_PATH_DENIED","after":[]},
+    {"name":"duplicate pin does not reorder","before":["a.md","notes.md"],"claimed":"notes.md","owner":"main","adopted":true,"intent":{"kind":"set","path":"notes.md","pinned":true},"result":false,"after":["a.md","notes.md"]},
+    {"name":"move uses the committed destination","before":["a.md","b.md","c.md"],"intent":{"kind":"move","path":"a.md","destination":"c.md","position":"after"},"result":true,"after":["b.md","c.md","a.md"]},
+    {"name":"missing destination is a no-op","before":["a.md","b.md"],"intent":{"kind":"move","path":"a.md","destination":"c.md","position":"after"},"result":false,"after":["a.md","b.md"]},
+    {"name":"unpin does not require an open tab","before":["a.md","b.md"],"intent":{"kind":"set","path":"a.md","pinned":false},"result":true,"after":["b.md"]}
+  ],
+  "recentRestores": [
+    {"name":"matching epoch restores the original slot","epoch":2,"before":["/parity/a.md","/parity/c.md"],"receipt":{"path":"/parity/b.md","index":1,"promotedAt":1000,"epoch":2},"result":true,"after":["/parity/a.md","/parity/b.md","/parity/c.md"]},
+    {"name":"clear invalidates earlier receipts","epoch":3,"before":[],"receipt":{"path":"/parity/b.md","index":0,"promotedAt":1000,"epoch":2},"result":false,"after":[]},
+    {"name":"undo cannot displace a newer duplicate","epoch":2,"before":["/parity/b.md","/parity/a.md"],"receipt":{"path":"/parity/b.md","index":1,"promotedAt":1000,"epoch":2},"result":false,"after":["/parity/b.md","/parity/a.md"]}
+  ],
+  "sessions": [
+    {"label":"main","revision":1,"path":"/parity/primary.md","legacyProjection":true},
+    {"label":"editor-parity-secondary","revision":1,"path":"/parity/secondary.md","legacyProjection":false}
+  ]
+}

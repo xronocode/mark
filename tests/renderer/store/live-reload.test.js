@@ -235,6 +235,34 @@ describe('store/editor — M-032 live-reload', () => {
       expect(editor.tabs[0].markdown).toBe('new disk content')
     })
 
+    it.each([true, false])('ignores a read from the old path after renaming a tab (saved: %s)', async (isSaved) => {
+      const oldPath = '/tmp/test.md'
+      const newPath = '/tmp/renamed-during-read.md'
+      const savedFormat = { encoding: 'utf8', isBom: false, lineEnding: 'crlf', finalNewline: 3 }
+      seedTab({ isSaved, markdown: '# current text', savedMarkdown: '# saved text', savedFormat })
+      let finishOldRead
+      __ipcFsMock.read.mockImplementationOnce(() => new Promise((resolve) => { finishOldRead = resolve }))
+      bus.emit.mockClear()
+
+      const oldChange = editor.APPLY_FILE_CHANGE('change', { pathname: oldPath })
+      await vi.advanceTimersByTimeAsync(100)
+      expect(__ipcFsMock.read).toHaveBeenCalledWith(oldPath)
+      editor.RENAME_IF_NEEDED({ src: oldPath, dest: newPath })
+      finishOldRead('# stale contents\n')
+      await vi.advanceTimersByTimeAsync(150)
+      await oldChange
+
+      expect(editor.tabs[0]).toMatchObject({
+        pathname: newPath,
+        markdown: '# current text',
+        savedMarkdown: '# saved text',
+        savedFormat,
+        isSaved,
+        notifications: []
+      })
+      expect(bus.emit).not.toHaveBeenCalledWith('file-changed', expect.anything())
+    })
+
     it.each(['data', 'disk'])('consumes an explicit reload choice only once (%s)', async (source) => {
       seedTab({ isSaved: false, markdown: '# local' })
       editor.APPLY_FILE_CHANGE('change', source === 'data'
@@ -1587,6 +1615,27 @@ describe('store/editor — M-032 live-reload', () => {
       finishFirstProbe('# external X')
       await firstProbe
       expect(editor.tabs[0].markdown).toBe('# local')
+    })
+
+    it.each(['savedMarkdown', 'savedFormat'])('retries confirmation when only %s changes', async field => {
+      __preferencesStub.liveReload = true
+      const tab = seedTab({ isSaved: false, markdown: '# local', savedMarkdown: '# saved' })
+      __ipcFsMock.read.mockResolvedValueOnce('# first external')
+      await editor.APPLY_FILE_CHANGE('change', { pathname: tab.pathname })
+
+      let finishRead
+      __ipcFsMock.read.mockImplementationOnce(() => new Promise(resolve => { finishRead = resolve }))
+      __ipcFsMock.read.mockResolvedValueOnce('# latest external')
+      const confirmed = tab.notifications[0].action(true)
+      await vi.advanceTimersByTimeAsync(150)
+
+      tab[field] = field === 'savedMarkdown' ? '# newer save' : { ...tab.savedFormat }
+      finishRead('# stale external')
+      await vi.advanceTimersByTimeAsync(150)
+      await confirmed
+
+      expect(__ipcFsMock.read).toHaveBeenCalledTimes(3)
+      expect(editor.tabs[0].markdown).toBe('# latest external')
     })
 
     it('discards a confirmation read when a newer probe observed a revert', async () => {

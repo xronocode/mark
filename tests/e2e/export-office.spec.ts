@@ -31,7 +31,7 @@
 // END_MODULE_CONTRACT
 // START_MODULE_MAP
 //   DOC - the consent-free Word-export fixture document (bold, кириллица и中文, tasks, quote, math, footnote).
-//   PNG_BYTES - the PNG signature bytes the fs bridge "returns from disk" for the in-directory sibling (byte identity, not image validity).
+//   PNG_BYTES - a complete minimal PNG (signature + IEND) the fs bridge "returns from disk" for the in-directory sibling (byte identity).
 //   OUTSIDE_BYTES - distinct fixture bytes for the out-of-directory file; byte identity proves the right file's bytes.
 //   OUTSIDE_PATH - the absolute out-of-directory image path the consent card must disclose.
 //   CONSENT_DOC - document with the in-directory sibling plus the outside absolute image.
@@ -294,8 +294,10 @@ test.describe('export to word and the tab-menu export group', () => {
 // The PNG signature bytes the fs bridge "returns from disk" for the
 // in-directory sibling, and distinct fixture bytes for the
 // out-of-directory file — byte identity proves the right file's bytes.
-const PNG_BYTES = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
-const OUTSIDE_BYTES = [0x42, 0x4d, 0x36, 0x00, 0x00, 0x00]
+// Complete minimal PNGs (signature + IEND): the local image loader re-reads
+// a PNG that has no IEND yet, so a bare signature would look half-written.
+const PNG_BYTES = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82]
+const OUTSIDE_BYTES = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82]
 const OUTSIDE_PATH = '/tmp/word-flow-outside/secret.png'
 
 const CONSENT_DOC = [

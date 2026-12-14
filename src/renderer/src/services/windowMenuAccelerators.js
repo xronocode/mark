@@ -8,12 +8,13 @@
 //            table unregistered: one window-level capture keydown
 //            dispatcher maps the audited chord table to the SAME static
 //            command registry ids the native menu dispatches.
-//   SCOPE: The frozen chord table (22 entries), event→accelerator
+//   SCOPE: The audited chord table, event→accelerator
 //          normalization on physical event.code, IMe-composition and
 //          auto-repeat guards, the Ctrl+A input-surface carve-out,
 //          dispatch through menu-bridge's findCommandInRegistry wrapper,
-//          and the runtime platform gate (inactive on darwin; the e2e
-//          seam window.__FORCE_WINDOW_ACCELERATORS === true overrides).
+//          ownership of New Window over the overlapping paragraph chord,
+//          the macOS fallback for a New Window keydown delivered to the WebView,
+//          the New Window only Settings listener, and the runtime platform gate (with an e2e force seam).
 //          Owns no commands, no stores, no Rust surface; chords already
 //          alive in the renderer (zoom trio, Ctrl+\ sidebar, palette)
 //          stay with their owners and are absent from the table.
@@ -32,10 +33,12 @@
 //   matchAccelerator - KeyboardEvent → table entry or null (guards and the
 //                      Ctrl+A input-surface carve-out inside).
 //   resolveEnabled - runtime platform gate (darwin → off; test seam honored).
-//   installWindowMenuAccelerators - window capture listener + disposer.
+//   installWindowMenuAccelerators - platform-specific window capture listener and disposer, with a New Window only mode.
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   C-EDITOR-MULTIWINDOW T-006: route Ctrl+Shift+N when the native menu is hidden
+//   and take ownership of Cmd+Shift+N if the macOS native menu leaves it to the WebView.
 //   LAST_CHANGE: v1.0.0 - 2026-11-01 C-WINDOWS-MENU-ACCELERATORS: initial
 //   rescue table + dispatcher (22 chords, guards, Ctrl+A carve-out,
 //   e2e seam; polygon root cause: hidden menu bar = dead accelerators).
@@ -49,6 +52,7 @@ import { findCommandInRegistry } from '../menu-bridge'
 export const WINDOW_MENU_ACCELERATORS = Object.freeze(
   Object.entries({
     'Ctrl+N': 'file.new-tab',
+    'Ctrl+Shift+N': 'file.new-window',
     'Ctrl+O': 'file.open-file',
     'Ctrl+Shift+O': 'file.add-folder',
     'Ctrl+Alt+V': 'file.open-from-clipboard',
@@ -127,19 +131,18 @@ export const matchAccelerator = (event) => {
   return entry
 }
 
-// darwin keeps its visible native menu — the dispatcher must stay off
-// there so chords never double-fire. The runtime platform is read at
-// install time (unit tests mutate window.electron.process.platform
-// per-case); the explicit force flag is the e2e seam for darwin builds.
+const rendererPlatform = () =>
+  (typeof window !== 'undefined' && window.electron?.process?.platform) || ''
+
+// macOS keeps the native menu as the primary handler. The Windows/Linux
+// table stays off there unless the test seam is set.
 export const resolveEnabled = () => {
   if (typeof window !== 'undefined' && window.__FORCE_WINDOW_ACCELERATORS === true) return true
-  const platform =
-    (typeof window !== 'undefined' && window.electron && window.electron.process && window.electron.process.platform) || ''
+  const platform = rendererPlatform()
   return !!platform && platform !== 'darwin'
 }
 
-const handleAcceleratorKeydown = (event) => {
-  const entry = matchAccelerator(event)
+const dispatchAccelerator = (event, entry) => {
   if (!entry) return
   event.preventDefault()
   const result = findCommandInRegistry && findCommandInRegistry(entry.commandId)
@@ -147,6 +150,7 @@ const handleAcceleratorKeydown = (event) => {
     console.warn(`[WindowAccelerators] no command for chord ${entry.accelerator} (${entry.commandId})`)
     return
   }
+  if (entry.commandId === 'file.new-window') event.stopPropagation()
   const { command, parent } = result
   try {
     if (typeof command.execute === 'function') {
@@ -163,8 +167,24 @@ const handleAcceleratorKeydown = (event) => {
   }
 }
 
-export const installWindowMenuAccelerators = () => {
-  if (!resolveEnabled()) return () => {}
-  window.addEventListener('keydown', handleAcceleratorKeydown, true)
-  return () => window.removeEventListener('keydown', handleAcceleratorKeydown, true)
+const handleAcceleratorKeydown = (event) => dispatchAccelerator(event, matchAccelerator(event))
+
+const handleNewWindowKeydown = (event) => {
+  const entry = matchAccelerator(event)
+  if (entry?.commandId === 'file.new-window') dispatchAccelerator(event, entry)
+}
+
+const handleMacNewWindowKeydown = (event) => {
+  if (event.code !== 'KeyN' || !event.metaKey || !event.shiftKey ||
+      event.ctrlKey || event.altKey || event.repeat || event.isComposing) return
+  dispatchAccelerator(event, TABLE_BY_CHORD.get('Ctrl+Shift+N'))
+}
+
+export const installWindowMenuAccelerators = ({ newWindowOnly = false } = {}) => {
+  let handler
+  if (resolveEnabled()) handler = newWindowOnly ? handleNewWindowKeydown : handleAcceleratorKeydown
+  else if (rendererPlatform() === 'darwin') handler = handleMacNewWindowKeydown
+  else return () => {}
+  window.addEventListener('keydown', handler, true)
+  return () => window.removeEventListener('keydown', handler, true)
 }

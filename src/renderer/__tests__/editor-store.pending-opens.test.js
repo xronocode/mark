@@ -137,10 +137,10 @@ describe('editor store / M-025 pending-opens drain receiver', () => {
       filename: 'a.md',
       markdown: '# A'
     })
-    await expect(
-      editor.NEW_TAB_WITH_CONTENT({ markdownDocument: md, options: {}, selected: true })
-    ).resolves.toBeUndefined()
-    // The new tab landed.
+    const opened = await editor.NEW_TAB_WITH_CONTENT({ markdownDocument: md, options: {}, selected: true })
+    // The native adoption path also uses the returned tab's identity.
+    expect(opened?.id).toBeTruthy()
+    expect(opened.id).toBe(editor.currentFile.id)
     expect(editor.currentFile?.pathname).toBe('/tmp/a.md')
   })
 
@@ -229,5 +229,19 @@ describe('editor store / M-025 pending-opens drain receiver', () => {
     await editor.NEW_TAB_WITH_CONTENT({ markdownDocument: md, options: {}, selected: true })
     expect(editor.tabs.length).toBe(1)
     expect(editor.tabs[0].pathname).toBe('/tmp/dup.md')
+  })
+
+  it('records rich edits after a deferred native open is activated in a ready editor', async () => {
+    editor.END_BOOT_PHASE()
+    const opened = await editor.NEW_TAB_WITH_CONTENT({
+      markdownDocument: makeMarkdownDocument({ markdown: '# Original' }),
+      nativeOpenTicket: 'open-ticket',
+      selected: false
+    })
+    editor.UPDATE_CURRENT_FILE(opened)
+    editor.LISTEN_FOR_CONTENT_CHANGE({ id: opened.id, markdown: '# Edited' })
+
+    expect(editor.currentFile.markdown).toBe('# Edited')
+    expect(editor.currentFile.isSaved).toBe(false)
   })
 })

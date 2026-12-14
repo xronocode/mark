@@ -3,8 +3,8 @@
     class="editor-with-tabs"
     :style="{ 'max-width': showSideBar ? `calc(100vw - ${sideBarWidth}px` : '100vw' }"
   >
-    <tabs v-show="showTabBar"></tabs>
-    <div class="container">
+    <tabs v-show="showTabBar" :open-documents="openDocuments"></tabs>
+    <div class="container" tabindex="-1">
       <!-- M-031: the diff view replaces the editing surface. Without the
            v-show it rendered below the full-height editor and was clipped by
            .container (overflow: hidden), so `mark --diff` showed no diff. -->
@@ -67,6 +67,7 @@
 // END_MODULE_CONTRACT
 //
 // START_CHANGE_SUMMARY
+//   - 2026-12-04 C-EDITOR-TAB-STRIP-DEFAULT: pass the Open Documents entry point into the strip and keep the editor container programmatically focusable.
 //   - 2026-10-29 v1.5.0: C-SPLIT-DUAL-EDIT — one editable source-code
 //     instance for both source mode and the split companion (:split-edit);
 //     the :mirror mirror branch is retired (both panes edit the single
@@ -127,6 +128,7 @@ defineProps({
     type: String,
     default: ''
   },
+  openDocuments: Boolean,
   showTabBar: {
     type: Boolean,
     required: true

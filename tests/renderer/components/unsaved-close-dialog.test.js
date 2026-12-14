@@ -90,6 +90,25 @@ describe('unsavedCloseDialog (FIX-011 three-action model)', () => {
     await expect(asked).resolves.toBe(UNSAVED_CLOSE_ACTIONS.CANCEL)
   })
 
+  it('dismisses a visible prompt when its app Quit attempt is cancelled', async () => {
+    const controller = new AbortController()
+    const { asked, overlay } = await openDialog({ kind: 'quit', signal: controller.signal })
+
+    controller.abort()
+
+    expect(overlay.isConnected).toBe(false)
+    await expect(asked).resolves.toBe(UNSAVED_CLOSE_ACTIONS.CANCEL)
+  })
+
+  it('does not open a prompt for an already cancelled app Quit attempt', async () => {
+    const controller = new AbortController()
+    controller.abort()
+    const asked = askUnsavedClose({ kind: 'quit', signal: controller.signal })
+
+    expect(document.querySelector('.ag-unsaved-close-overlay')).toBeNull()
+    await expect(asked).resolves.toBe(UNSAVED_CLOSE_ACTIONS.CANCEL)
+  })
+
   it('the close glyph resolves Cancel and keeps its accessible name', async () => {
     const { overlay, asked } = await openDialog()
     const x = overlay.querySelector('.ag-unsaved-close-x')

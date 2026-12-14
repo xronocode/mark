@@ -14,7 +14,7 @@
 
 // CHANGE_SUMMARY:
 //   - C-BOOKMARK-BOOTSTRAP-CONTRACT: compare ready counts with actual main
-//     and Settings registrations; only main may consume bookmark warnings.
+//     and Settings registrations; ready editors may consume bookmark warnings.
 
 // ─── per-file mocks (mirror bootstrap-ipc.test.js) ─────────────────
 
@@ -85,6 +85,12 @@ async function runBootstrapWithTrace({ drainPaths, drainImpl, postEmits, windowL
 
   const eventMod = await import('@tauri-apps/api/event')
   const handlers = new Map()
+  vi.doMock('@/ipc/contract/listener', () => ({
+    listenEditorEvent: (channel, handler) => {
+      handlers.set(channel, handler)
+      return Promise.resolve(() => {})
+    }
+  }))
   eventMod.listen.mockImplementation(async (channel, handler) => {
     handlers.set(channel, handler)
     return () => {}
@@ -315,16 +321,23 @@ describe('V-M-025 trace-invariants (log-grep parser)', () => {
   })
 
   it.each([
-    ['main', 13],
-    ['settings', 12]
+    ['main', 18],
+    ['editor-1234', 18],
+    ['settings', 10]
   ])('LISTENERS_READY matches all %s registrations (count=%i)', async (windowLabel, expectedCount) => {
     const { trace, handlers, invoke } = await runBootstrapWithTrace({ drainPaths: [], windowLabel })
     const ready = trace.find((l) => l.includes('BLOCK_LISTENERS_READY'))
     expect(ready).toBeTruthy()
     expect(handlers.size).toBe(expectedCount)
     expect(extractCount(ready)).toBe(handlers.size)
-    expect(handlers.has('mt::bookmark-persistence-warning')).toBe(windowLabel === 'main')
+    const isEditor = windowLabel !== 'settings'
+    expect(handlers.has('mt::restore-editor-folders')).toBe(isEditor)
+    expect(handlers.has('mt::open-new-tab')).toBe(isEditor)
+    expect(handlers.has('mt::open-file-failed')).toBe(isEditor)
+    expect(handlers.has('mt::activate-owned-document')).toBe(isEditor)
+    expect(invoke.mock.calls.some(([command]) => command === 'mt_drain_pending_opens')).toBe(isEditor)
+    expect(handlers.has('mt::bookmark-persistence-warning')).toBe(isEditor)
     expect(invoke.mock.calls.some(([command]) => command === 'mt_take_bookmark_persistence_warning'))
-      .toBe(windowLabel === 'main')
+      .toBe(isEditor)
   })
 })

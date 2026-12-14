@@ -1,0 +1,23 @@
+<GraceChangeSpec graceVersion="4.0" status="approved">
+  <C-READING-POSITION-CAS>
+    <Name>Preserve concurrent editor reading positions</Name>
+    <Created>2026-12-08</Created>
+    <Summary>Commit a reading-position mutation only against the preferences value it used, and retry conflicts from the latest committed store.</Summary>
+    <Problem>Each editor serializes its own position operations, while native preferences are shared. An asynchronous prune can replace a newer position written in another editor. Save and rename also read and replace the shared map.</Problem>
+    <Goals>
+      <R-COMPARE>Use one native preference transaction to compare the full committed position value and apply a replacement. A mismatch writes and broadcasts nothing. A disk failure preserves the previous committed value.</R-COMPARE>
+      <R-RETRY>Retry prune, save and move from a fresh snapshot on conflict. Keep conflict retry bounded. A failed cleanup never prevents opening the document or returns a new write as successful.</R-RETRY>
+    </Goals>
+    <Constraints>
+      <Constraint>Keep the position schema, cap, tri-state file-existence evidence and per-window queue. Only the reading-position preference may use the new conditional argument. Ordinary preference calls retain their existing result and broadcast semantics.</Constraint>
+    </Constraints>
+    <NonGoals><NonGoal>Change reading-position storage format or other preference behavior.</NonGoal></NonGoals>
+    <AcceptanceCriteria>
+      <AC-01>A prune paused during file checks preserves a peer editor's new position, including a newly valid record for a path previously missing.</AC-01>
+      <AC-02>Two editors saving or moving positions retain peer records. The persisted replacement is conditional and rollback preserves both memory and disk on failure.</AC-02>
+      <AC-03>Run renderer and native controls for absent, stale, successful, disk-failed and exhausted operations. The browser shim models the same conditional result.</AC-03>
+    </AcceptanceCriteria>
+    <AffectedAreas><Area>Native preference transactions and reading-position persistence in each editor.</Area></AffectedAreas>
+    <VerificationIntent><Check>Pause a renderer prune during the file check, commit a conflicting editor edit and verify that both effects survive. Check stale and failed native persistence without touching the committed profile.</Check></VerificationIntent>
+  </C-READING-POSITION-CAS>
+</GraceChangeSpec>

@@ -8,9 +8,9 @@
 //            Bidirectional req/response with correlation belongs in
 //            ipcCorrelated; single-shot belongs in ipcInvoke.
 //   DEPENDS: types.ts (IpcError + IpcErrorCode for unknown-channel mapping),
-//            @tauri-apps/api/event listen, vue onUnmounted.
+//            WebView-local events, @tauri-apps/api/event listen, vue onUnmounted.
 //   LINKS:   M-013-A fn-useIpcListener; V-M-013-A scenario-5; C-2.
-//   STATUS:  Fan-out delivery. One Tauri listen() per channel fans every
+//   STATUS:  Fan-out delivery. One underlying subscription per channel fans every
 //            event out to ALL registered handlers (C-2: previously only the
 //            first subscriber's handler was baked into listen() — every
 //            later subscriber on the channel silently received nothing,
@@ -19,6 +19,9 @@
 //            channel never gets duplicate listen() registrations.
 //
 // CHANGE_SUMMARY:
+//   - 2026-12-11 review B9: PRIVATE_EDITOR_CHANNELS is the one list of
+//     backend-private editor streams; the ipcRenderer shim routes the same
+//     set through listenEditorEvent instead of keeping its own copy.
 //   - 2026-09-16 C-2: per-channel handler Set with fan-out iteration;
 //     single-creation promise guards the concurrent-first-subscribe race;
 //     per-handler try/catch so one throwing handler cannot starve the
@@ -31,7 +34,7 @@
 //     + onUnmounted cleanup. HMR disposal hook deferred to B2 wave (needs
 //     real components to test against).
 
-import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+import { listen, type EventCallback, type UnlistenFn } from '@tauri-apps/api/event'
 import { onUnmounted } from 'vue'
 import { IpcError, IpcErrorCode } from './types'
 
@@ -69,6 +72,27 @@ const channelEntries = new Map<string, ChannelEntry>()
  */
 const pendingChannels = new Map<string, Promise<ChannelEntry>>()
 
+/**
+ * Channels the backend emits only to the addressed editor WebView. Both the
+ * contract listener and the legacy ipcRenderer shim subscribe to these through
+ * listenEditorEvent, so one window never receives another window's stream.
+ */
+export const PRIVATE_EDITOR_CHANNELS: ReadonlySet<string> = new Set([
+  'mt::search-event',
+  'mt::watch::event',
+  'mt::ask-for-close'
+])
+
+/** Subscribe to an event delivered directly to this editor's WebView. */
+export async function listenEditorEvent<T>(channel: string, handler: EventCallback<T>): Promise<UnlistenFn> {
+  const name = `mark:native:${channel}`
+  const receive = (event: Event) => {
+    handler({ event: channel, id: 0, payload: (event as CustomEvent<T>).detail })
+  }
+  window.addEventListener(name, receive)
+  return () => window.removeEventListener(name, receive)
+}
+
 async function ensureEntry(channel: string): Promise<ChannelEntry> {
   const existing = channelEntries.get(channel)
   if (existing) return existing
@@ -78,7 +102,9 @@ async function ensureEntry(channel: string): Promise<ChannelEntry> {
 
   const created = (async () => {
     const handlers = new Set<{ handler: IpcEventHandler }>()
-    const unlisten = await listen(channel, (event) => {
+    const privateStream = PRIVATE_EDITOR_CHANNELS.has(channel)
+    const subscribe = privateStream ? listenEditorEvent : listen
+    const unlisten = await subscribe(channel, (event) => {
       for (const { handler } of handlers) {
         try {
           handler(event.payload, event.event)

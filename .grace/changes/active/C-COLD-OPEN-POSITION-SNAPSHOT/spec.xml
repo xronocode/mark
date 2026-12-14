@@ -1,0 +1,27 @@
+<GraceChangeSpec graceVersion="4.0" status="approved">
+  <C-COLD-OPEN-POSITION-SNAPSHOT>
+    <Name>Cold open reading position snapshot</Name>
+    <Created>2026-12-08</Created>
+    <Summary>Apply the committed reading position on the first native launch drain without a second preferences round trip before document adoption.</Summary>
+    <Problem>A Linux cold open delivered a document to the renderer and later expired its adoption ticket. The renderer starts reading and pruning the position store before acknowledging adoption. A separately instrumented replay measured 2.69 seconds within that read on a successful launch.</Problem>
+    <Goals>
+      <R-POSITION>For native files delivered in the initial editor launch drain, apply the stored cursor and scroll to the authorized document before it is selected or appended.</R-POSITION>
+      <R-ADOPTION>Use the normal ticket and acknowledgement sequence. Remove optional position storage I/O from the initial render and adoption interval.</R-ADOPTION>
+      <R-RECONCILIATION>Run existing position pruning and limits after a successful acknowledgement through the same serialized preference operations.</R-RECONCILIATION>
+    </Goals>
+    <Constraints>
+      <Constraint>Use the committed cache for the exact displayed path, after document authorization. Emit only the single entry, or an explicit null, to the addressed editor.</Constraint>
+      <Constraint>Use the existing renderer sanitizer and clamp. Preserve normal position restoration when an open event lacks this startup metadata and preserve the runtime write and close-flush order.</Constraint>
+      <Constraint>Keep the five-second acknowledgement limit, owner generation checks and failure cleanup.</Constraint>
+    </Constraints>
+    <NonGoals><NonGoal>Change preferences schema, position write behavior, ordinary manual reopen or in-session external routing.</NonGoal></NonGoals>
+    <AcceptanceCriteria>
+      <AC-01>A delivered cold document with a saved or missing position reaches adoption while renderer position storage is stalled. Scope the snapshot to the initial primary launch drain.</AC-01>
+      <AC-02>A saved off-end cursor clamps before activation, a missing or invalid position starts at the regular default, a failed adoption cannot schedule a profile write, and the existing non-startup restore path still reads normally.</AC-02>
+    </AcceptanceCriteria>
+    <AffectedAreas><Area>Native preferences and editor launch delivery, renderer open and position restore routing.</Area></AffectedAreas>
+    <VerificationIntent>
+      <Check>Exercise both phases and the no-extra-position-read invariant with a deterministic blocked preference read. Check native exact-path snapshots and run installed cold CLI and spaced-retry smoke on the successor revision.</Check>
+    </VerificationIntent>
+  </C-COLD-OPEN-POSITION-SNAPSHOT>
+</GraceChangeSpec>

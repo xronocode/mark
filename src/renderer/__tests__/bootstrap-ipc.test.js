@@ -31,6 +31,9 @@ vi.mock('./bus', () => ({
   default: { on: busOnMock, off: busOffMock, emit: busEmitMock }
 }))
 
+const { loadFilePositionMock } = vi.hoisted(() => ({ loadFilePositionMock: vi.fn() }))
+vi.mock('@/util/filePositionStore', () => ({ loadFilePosition: loadFilePositionMock }))
+
 const __prefsStub = {
   SET_USER_PREFERENCE: vi.fn(),
   previewModeOnFinderOpen: true
@@ -42,6 +45,7 @@ const __editorStub = {
   APPLY_SAVE_OUTCOME: vi.fn(),
   APPLY_BOOTSTRAP_EDITOR: vi.fn(),
   NEW_TAB_WITH_CONTENT: vi.fn(),
+  REJECT_UNCONFIRMED_OPEN: vi.fn(),
   NEW_UNTITLED_TAB: vi.fn(),
   CLOSE_TABS: vi.fn(),
   APPLY_PREVIEW_MODE: vi.fn(),
@@ -69,18 +73,33 @@ vi.mock('./store/editor', () => ({
   useEditorStore: vi.fn(() => __editorStub)
 }))
 
+const { consumeClosedMock } = vi.hoisted(() => ({ consumeClosedMock: vi.fn() }))
+vi.mock('@/store/recentlyClosed', () => ({
+  useRecentlyClosedStore: vi.fn(() => ({ CONSUME: consumeClosedMock }))
+}))
+vi.mock('./store/recentlyClosed', () => ({
+  useRecentlyClosedStore: vi.fn(() => ({ CONSUME: consumeClosedMock }))
+}))
+
 // ─── helpers ──────────────────────────────────────────────────────
 
 async function freshBootstrap({
   drainImpl
 } = {}) {
   vi.resetModules()
+  loadFilePositionMock.mockReset().mockResolvedValue(null)
   Object.values(__prefsStub).forEach((v) => v?.mockReset?.())
   Object.values(__projectStub).forEach((v) => v?.mockReset?.())
   Object.values(__editorStub).forEach((v) => v?.mockReset?.())
   setLanguageMock.mockReset()
   busEmitMock.mockReset()
 
+  vi.doMock('@/ipc/contract/listener', () => ({
+    listenEditorEvent: (channel, handler) => {
+      handlers.set(channel, handler)
+      return Promise.resolve(() => {})
+    }
+  }))
   const eventMod = await import('@tauri-apps/api/event')
   const handlers = new Map()
   eventMod.listen.mockImplementation(async (channel, handler) => {
@@ -125,12 +144,12 @@ function captureLogs() {
 // ─── test suite ────────────────────────────────────────────────────
 
 describe('bootstrap-ipc / setupIpcListeners (M-025 reorder)', () => {
-  it('registers all 13 main listeners, emits LISTENERS_READY then DRAIN_INVOKED', async () => {
+  it('registers all 18 main listeners, emits LISTENERS_READY then DRAIN_INVOKED', async () => {
     const { setupIpcListeners, handlers } = await freshBootstrap()
     const cap = captureLogs()
     await setupIpcListeners()
 
-    expect(handlers.size).toBe(13)
+    expect(handlers.size).toBe(18)
     const channels = Array.from(handlers.keys()).sort()
     expect(channels).toEqual(
       [
@@ -143,7 +162,12 @@ describe('bootstrap-ipc / setupIpcListeners (M-025 reorder)', () => {
         'mt::set-pathname',
         'mt::bootstrap-editor',
         'mt::open-new-tab',
+        'mt::restore-editor-folders',
+        'mt::ask-for-close',
+        'mt::prepare-app-quit',
+        'mt::cancel-app-quit',
         'mt::open-file-failed',
+        'mt::activate-owned-document',
         'mt::force-close-tabs-by-id',
         'mt::text::op',
         'mt::ext::context_request'
@@ -298,6 +322,82 @@ describe('bootstrap-ipc / setupIpcListeners (M-025 reorder)', () => {
     })
     expect(__editorStub.NEW_TAB_WITH_CONTENT).toHaveBeenCalledTimes(1)
     cap.restore()
+  })
+
+  it.each([
+    { name: 'accepted startup ticket', commit: true, snapshot: true, prunes: true },
+    { name: 'refused startup ticket', commit: false, snapshot: true, prunes: false },
+    { name: 'ordinary ticket', commit: true, snapshot: false, prunes: false }
+  ])('orders adoption and cleanup for an $name', async ({ commit, snapshot, prunes }) => {
+    const { setupIpcListeners, handlers, invoke } = await freshBootstrap()
+    await setupIpcListeners()
+    const order = []
+    const ticket = 'startup-ticket'
+    const payload = { markdown: '# file', pathname: '/report.md', openTicket: ticket }
+    if (snapshot) payload.startupFilePosition = null
+    invoke.mockImplementation(async (command, args) => {
+      if (command !== 'mt_document_transition') return
+      expect(args.ticket).toBe(ticket)
+      order.push(args.action)
+      return args.action === 'begin' || commit
+    })
+    __editorStub.NEW_TAB_WITH_CONTENT.mockImplementation(async (options) => {
+      expect(options).toEqual({ markdownDocument: payload, options: {}, selected: true, nativeOpenTicket: ticket })
+      order.push('adopt')
+      return { id: 'report' }
+    })
+    loadFilePositionMock.mockImplementation((pathname) => {
+      expect(pathname).toBe('/report.md')
+      order.push('prune')
+      // The arrival handler itself must finish independently of cleanup.
+      return new Promise(() => {})
+    })
+
+    await handlers.get('mt::open-new-tab')({ payload })
+
+    expect(order).toEqual(prunes ? ['begin', 'adopt', 'commit', 'prune'] : ['begin', 'adopt', 'commit'])
+    if (commit) expect(__editorStub.REJECT_UNCONFIRMED_OPEN).not.toHaveBeenCalled()
+    else expect(__editorStub.REJECT_UNCONFIRMED_OPEN).toHaveBeenCalledWith(ticket)
+  })
+
+  it('consumes closed-tab history only up to the moment the open arrived', async () => {
+    const { setupIpcListeners, handlers, invoke } = await freshBootstrap()
+    await setupIpcListeners()
+    invoke.mockResolvedValue(true)
+    consumeClosedMock.mockReset()
+    let clock = 1000
+    const now = vi.spyOn(Date, 'now').mockImplementation(() => clock)
+    __editorStub.NEW_TAB_WITH_CONTENT.mockImplementation(async () => {
+      // The tab exists now; a close recorded from here on is newer than the arrival.
+      clock = 2000
+      return { id: 'report' }
+    })
+    try {
+      await handlers.get('mt::open-new-tab')({
+        payload: { markdown: '# file', pathname: '/report.md', openTicket: 'ticket-1' }
+      })
+      expect(consumeClosedMock).toHaveBeenCalledWith('/report.md', undefined, 1000)
+    } finally {
+      now.mockRestore()
+    }
+  })
+
+  it('keeps the adopted startup tab when deferred position cleanup rejects', async () => {
+    const { setupIpcListeners, handlers, invoke } = await freshBootstrap()
+    await setupIpcListeners()
+    invoke.mockResolvedValue(true)
+    __editorStub.NEW_TAB_WITH_CONTENT.mockResolvedValue({ id: 'report' })
+    loadFilePositionMock.mockRejectedValueOnce(new Error('position cleanup failed'))
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      await handlers.get('mt::open-new-tab')({
+        payload: { markdown: '# file', pathname: '/report.md', openTicket: 'startup-ticket', startupFilePosition: null }
+      })
+      expect(warning).toHaveBeenCalledWith(expect.stringContaining('BLOCK_POSITION_PRUNE_FAILED'))
+      expect(__editorStub.REJECT_UNCONFIRMED_OPEN).not.toHaveBeenCalled()
+    } finally {
+      warning.mockRestore()
+    }
   })
 
   it('mt::bootstrap-editor handler is now a thin forwarder (does NOT invoke drain)', async () => {

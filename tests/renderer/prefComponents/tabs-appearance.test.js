@@ -89,14 +89,33 @@ describe('tabs/appearance — C-38 T-004 content', () => {
       'preferences.appearance.text.lineWidth',
       'preferences.appearance.window.hideScrollbar',
       'preferences.appearance.window.wordWrapInToc',
+      'preferences.appearance.window.showEditorTabs',
       // C-40 T-004: the status-bar switch joins the Window-and-panels group.
-      'preferences.appearance.window.statusBar'
+      'preferences.appearance.window.statusBar',
+      'sideBar.panes.showRecentTab'
     ])
     expect(groupTitles(wrapper)).toEqual([
       'preferences.appearance.theme.title',
       'preferences.appearance.text.title',
-      'preferences.appearance.window.title'
+      'preferences.appearance.window.title',
+      'sideBar.panes.label'
     ])
+  })
+
+  it.each([
+    ['preferences.appearance.window.showEditorTabs', 'tabBarVisibility'],
+    ['sideBar.panes.showRecentTab', 'showRecentTab']
+  ])('routes a click on %s to its persisted visibility preference', async (label, type) => {
+    store[type] = true
+    const save = vi.spyOn(store, 'SET_SINGLE_PREFERENCE').mockResolvedValue(true)
+    wrapper = mount(AppearanceTab, { global: { stubs: { ...globalStubs, bool: false } } })
+    const toggle = wrapper.get(`[role="switch"][aria-label="${label}"]`)
+    expect(toggle.attributes('aria-checked')).toBe('true')
+
+    await toggle.trigger('click')
+
+    expect(toggle.attributes('aria-checked')).toBe('false')
+    expect(save).toHaveBeenCalledExactlyOnceWith({ type, value: false })
   })
 
   it('passes the "Unlimited" placeholder and the width help to the field', () => {

@@ -146,7 +146,16 @@
     "alignCenter": "Alinhar ao Centro",
     "alignRight": "Alinhar à Direita"
   },
+  "openDocuments": {
+    "empty": "Nenhum documento aberto",
+    "untitled": "Documento sem título",
+    "unsaved": "Alterações não salvas",
+    "closeDocument": "Fechar {name}",
+    "saveAll": "Salvar Todos",
+    "closeAll": "Fechar Todos"
+  },
   "titleBar": {
+    "applicationMenu": "Menu do aplicativo",
     "popover": {
       "rename": "Renomear…",
       "words": "palavras",
@@ -545,6 +554,7 @@
         "title": "Janela e painéis",
         "titleBarStyle": "Barra de título da janela",
         "titleBarStyleNative": "Sistema",
+        "showEditorTabs": "Mostrar abas do editor",
         "statusBarHelp": "Linhas, palavras, caracteres e tempo de leitura na parte inferior da janela (também em Visualizar › Barra de status).",
         "titleBarStyleCustom": "Personalizada",
         "statusBar": "Mostrar a barra de status",
@@ -706,6 +716,7 @@
         "autoPairQuote": "Fechar aspas automaticamente",
         "textDirection": "Direção do texto",
         "imagePreferRelativeDirectory": "Salvar imagens junto ao documento",
+        "tabBarVisibility": "Mostrar abas do editor",
         "statusBarVisibility": "Mostrar a barra de status (linhas, palavras, caracteres, tempo de leitura)",
         "language": "Idioma do aplicativo",
         "codeFontSize": "Tamanho do texto do código",
@@ -778,6 +789,9 @@
     "addToDictionary": "Adicionar ao Dicionário",
     "cut": "Cortar",
     "tabs": {
+      "pinUnavailableUntitled": "Adicionar a Fixados (salve o documento primeiro)",
+      "pinUnavailableFormat": "Adicionar a Fixados (somente Markdown)",
+      "pinUnavailableMissing": "Adicionar a Fixados (arquivo não encontrado)",
       "showInFolder": "Mostrar na pasta",
       "close": "Fechar",
       "rename": "Renomear",
@@ -1039,6 +1053,7 @@
       "help": "Ajuda"
     },
     "view": {
+      "openDocuments": "Documentos abertos",
       "focus": "Modo Foco",
       "toggleSidebar": "Alternar Barra Lateral",
       "reloadWindow": "Recarregar Janela",
@@ -1301,6 +1316,9 @@
     "copyright": "Copyright © Jocs 2017+, tkaixiang 2024+, xronocode 2026+"
   },
   "workspace": {
+    "fileOwnedByAnotherEditor": "Um ficheiro afetado por esta ação está aberto noutra janela. Feche-o nessa janela e tente novamente.",
+    "sessionRecoveryTitle": "Não foi possível ler a sessão salva",
+    "sessionRecoveryMessage": "Alguns arquivos ou pastas da última sessão podem estar ausentes. Ao salvar uma nova sessão, o Mark mantém uma cópia de segurança dos dados originais.",
     "bookmarkPersistenceFailedTitle": "A permissão de acesso não foi guardada",
     "bookmarkPersistenceFailedMessage": "Pode continuar a trabalhar. Depois de reiniciar o Mark, poderá ter de selecionar este ficheiro ou pasta novamente. Verifique o espaço disponível e as permissões de escrita e volte a selecioná-lo para guardar o acesso.",
     "chooser": {
@@ -1319,6 +1337,9 @@
     },
     "restoreSkippedFoldersTitle": "Pastas indisponíveis",
     "restoreSkippedFolders": "Não foi possível restaurar estas pastas: {paths}.",
+    "watchInterrupted": "Atualizações da pasta interrompidas ({name})",
+    "watchReconnecting": "O Mark está a restabelecer a ligação. As alterações feitas durante a interrupção podem não aparecer.",
+    "watchUnavailable": "As atualizações em tempo real estão em pausa. Tente novamente para as retomar.",
     "fileOpenFailedTitle": "Não foi possível abrir o ficheiro",
     "cloudRootHintTitle": "Pasta na nuvem",
     "cloudRootHint": "Alguns arquivos podem existir apenas online — eles aparecem na árvore quando forem baixados para este Mac."
@@ -1762,6 +1783,29 @@
     "heading4": "Cabeçalho 4"
   },
   "sideBar": {
+    "panes": {
+      "label": "Barra lateral",
+      "noPinned": "Arraste uma aba Markdown salva para cá ou escolha “{action}” no menu da aba.",
+      "noPinnedHidden": "Abra as informações de um arquivo Markdown salvo e escolha “{action}”.",
+      "noPinnedTitle": "Nenhum arquivo fixado",
+      "historyEmpty": "O histórico está vazio",
+      "historyEmptyHint": "Os arquivos abertos ou salvos aparecem aqui.",
+      "historyDates": "A data indica quando o arquivo foi adicionado ou movido para o início do histórico pela última vez.",
+      "today": "Hoje",
+      "yesterday": "Ontem",
+      "unknownDate": "Data desconhecida",
+      "removeHistory": "Remover do histórico · {name}",
+      "rowActions": "Ações · {name}",
+      "moveUp": "Mover para cima",
+      "moveDown": "Mover para baixo",
+      "fileMissing": "Arquivo não encontrado",
+      "historyReadFailed": "Não foi possível carregar os arquivos recentes.",
+      "historyWriteFailed": "Não foi possível atualizar os arquivos recentes.",
+      "retry": "Tentar novamente",
+      "fileUnavailable": "Não foi possível verificar a disponibilidade do arquivo.",
+      "pinDropCue": "Solte para fixar",
+      "showRecentTab": "Mostrar aba Recentes"
+    },
     "tree": {
       "closeAll": "Fechar Todos",
       "openFolder": "Abrir Pasta",
@@ -1799,8 +1843,11 @@
       "toc": "Índice"
     },
     "pinned": {
+      "retryWrite": "Tentar novamente",
+      "dropAdded": "Arquivo fixado",
+      "dropAlreadyPinned": "O arquivo já está fixado",
       "writeFailedTitle": "Pin não salvo",
-      "writeFailedBody": "Não foi possível salvar a lista de pins — a alteração permanece nesta janela e será tentada novamente na próxima ação de pin."
+      "writeFailedBody": "A última alteração não foi salva. Tente novamente."
     }
   },
   "rollback": {
@@ -1899,6 +1946,8 @@
     "stale": "O documento foi alterado ou reaberto. Inicie uma nova operação: {names}",
     "unavailable": "O editor ainda está a mudar de documento. Tente novamente depois: {names}",
     "failed": "Não foi possível guardar ou fechar. Os documentos continuam abertos: {names}",
+    "durability-uncertain": "O Mark gravou o novo conteúdo, mas não conseguiu confirmar que foi guardado de forma duradoura. O documento continua aberto.\n{names}",
+    "incompatible": "Este arquivo não pode ser substituído com segurança no local atual (links físicos, outro proprietário ou pasta sem permissão de leitura). O arquivo não foi alterado e o documento continua aberto. Use Salvar como para escolher outro local: {names}",
     "retryClose": "Guardar novamente e fechar",
     "retrySave": "Guardar novamente"
   },

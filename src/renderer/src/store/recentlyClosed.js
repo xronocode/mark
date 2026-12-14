@@ -1,5 +1,5 @@
 // FILE: src/renderer/src/store/recentlyClosed.js
-// VERSION: 1.1.0
+// VERSION: 1.2.0
 // START_MODULE_CONTRACT
 //   PURPOSE: Pinia store for the FIX-009 current-run "Recently closed"
 //            tab history — a bounded, session-scoped (memory-only) list
@@ -34,6 +34,8 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - 2026-12-11 2.9.2 review: CONSUME takes the open arrival time and keeps a close of the same file recorded while that open was still arriving.
+//   - 2026-12-05 C-EDITOR-MULTIWINDOW: consume history entries only for native reopen successes and select the document reported by the batch receipt.
 //   - 2026-11-21 C-DOCS-SYNC: C-FIX-009-RECENTLY-CLOSED link repointed to .grace/changes/archive/ (the change archived); no behavior change.
 //   - 2026-11-23 C-SESSION-DURABILITY: the stat verdict in REOPEN_ONE /
 //     REOPEN_ALL is the shared exported tri-state statFileExists (the
@@ -83,6 +85,43 @@ const makeEntry = (input) => ({
   ...(() => { try { return { restoredFormat: captureRestoredFormat(input.restoredFormat) } } catch { return {} } })()
 })
 
+function reopenOptions(entry) {
+  return entry.restoredFormat ? { restoredFormat: captureRestoredFormat(entry.restoredFormat) } : {}
+}
+
+async function reopenClosedFiles(entries, selectFallback = false) {
+  if (!entries.length) return { reopened: [], selectedIndex: null }
+  if (window.electron.reopenClosedFiles) {
+    try {
+      return await window.electron.reopenClosedFiles(entries.map(entry => ({
+        pathname: entry.pathname, wasActive: entry.wasActive, ...reopenOptions(entry)
+      })))
+    } catch (error) {
+      console.warn('[RecentlyClosed][reopen][BLOCK_REOPEN_FAILED]', error)
+      return { reopened: [], selectedIndex: null }
+    }
+  }
+
+  // Older host bridges deliver the selection through the invoking editor.
+  const reopened = []
+  let selectedIndex = null
+  for (const [index, entry] of entries.entries()) {
+    try {
+      await window.electron.ipcRenderer.invoke('mt::open-file', entry.pathname, reopenOptions(entry))
+      reopened.push(true)
+      if (entry.wasActive || !entries[selectedIndex]?.wasActive) selectedIndex = index
+    } catch (error) {
+      console.warn('[RecentlyClosed][reopen][BLOCK_REOPEN_FAILED]', error)
+      reopened.push(false)
+    }
+  }
+  if (selectedIndex !== null && selectFallback) {
+    const { default: bus } = await import('../bus')
+    bus.emit('mt::recently-closed-select', { pathname: entries[selectedIndex].pathname })
+  }
+  return { reopened, selectedIndex }
+}
+
 export const useRecentlyClosedStore = defineStore('recentlyClosed', {
   state: () => ({
     // Newest close first (index 0 = ⇧⌘T's next candidate).
@@ -112,9 +151,15 @@ export const useRecentlyClosedStore = defineStore('recentlyClosed', {
     // Any open path (popover, ⇧⌘T, Reopen all, Recent files, dialog,
     // drag-drop, clipboard) lands in mt::open-new-tab; consuming there
     // makes the entry vanish from every surface reactively.
-    CONSUME(pathname) {
+    // arrivedAt (optional): when the open arrival began. A close recorded
+    // at or after that moment happened while the tab was still arriving,
+    // so it is a newer close of that tab and stays in the history.
+    CONSUME(pathname, requestedEntry, arrivedAt) {
       if (!pathname) return
-      this.entries = this.entries.filter((e) => e.pathname !== pathname)
+      this.entries = this.entries.filter((entry) =>
+        entry.pathname !== pathname || (requestedEntry && entry !== requestedEntry) ||
+        (Number.isFinite(arrivedAt) && entry.closedAt >= arrivedAt)
+      )
     },
 
     CLEAR() {
@@ -153,7 +198,7 @@ export const useRecentlyClosedStore = defineStore('recentlyClosed', {
         return false
       }
       if (verdict === false) {
-        this.CONSUME(entry.pathname)
+        this.CONSUME(entry.pathname, entry)
         notice.notify({
           title: i18n.global.t('recent.recentlyClosed.title'),
           message: i18n.global.t('recent.recentlyClosed.missingNotice', { name: entry.filename || entry.pathname }),
@@ -165,13 +210,9 @@ export const useRecentlyClosedStore = defineStore('recentlyClosed', {
         )
         return false
       }
-      try {
-        await window.electron.ipcRenderer.invoke('mt::open-file', entry.pathname, entry.restoredFormat ? { restoredFormat: captureRestoredFormat(entry.restoredFormat) } : {})
-      } catch (e) {
-        console.warn('[RecentlyClosed][REOPEN_ONE][BLOCK_REOPEN_FAILED]', e)
-        return false
-      }
-      this.CONSUME(entry.pathname)
+      const receipt = await reopenClosedFiles([entry])
+      if (receipt?.reopened?.[0] !== true) return false
+      this.CONSUME(entry.pathname, entry)
       return true
     },
     // END_BLOCK_REOPEN_ONE
@@ -182,12 +223,8 @@ export const useRecentlyClosedStore = defineStore('recentlyClosed', {
     },
 
     // START_BLOCK_REOPEN_ALL
-    // Deterministic order (owner): reopen in ascending recorded strip
-    // order. After every file lands, the newest entry that was the
-    // active tab at its close time is re-selected through the bus
-    // ('mt::recently-closed-select' → store/editor waits for the tab
-    // and selects it, same shape as RESTORE_SESSION's active handling);
-    // the bus keeps this store free of an editor-store import cycle.
+    // Reopen in ascending strip order. The native route selects the
+    // rightmost successfully reopened active entry, or the last success.
     // C-SESSION-DURABILITY: the same single concurrent stat pass, now
     // classified with the shared tri-state verdict. true opens; false =
     // CONFIRMED missing is dropped up front, counted in missing and
@@ -208,32 +245,15 @@ export const useRecentlyClosedStore = defineStore('recentlyClosed', {
       // gone has nothing left to recover, so it must not linger in the
       // list. A cannot-tell entry keeps its place — a transient failure
       // must never erase a recoverable entry.
-      for (const entry of missingEntries) this.CONSUME(entry.pathname)
+      for (const entry of missingEntries) this.CONSUME(entry.pathname, entry)
+      const receipt = await reopenClosedFiles(live, true)
       let reopenedCount = 0
-      let lastSuccess = null
-      let activeSuccess = null
-      for (const entry of live) {
-        try {
-          await window.electron.ipcRenderer.invoke('mt::open-file', entry.pathname, entry.restoredFormat ? { restoredFormat: captureRestoredFormat(entry.restoredFormat) } : {})
-        } catch (e) {
-          console.warn('[RecentlyClosed][REOPEN_ALL][BLOCK_REOPEN_FAILED]', e)
-          continue
-        }
+      live.forEach((entry, index) => {
+        if (receipt?.reopened?.[index] !== true) return
         reopenedCount++
-        lastSuccess = entry
-        // The rightmost was-active entry among SUCCESSES wins (the
-        // ascending strip-order loop overwrites, keeping the highest
-        // strip index): the selection request must never name a tab
-        // that failed to open (review wave 2). Deterministic fallback:
-        // the last successfully reopened entry.
-        if (entry.wasActive) activeSuccess = entry
-        this.CONSUME(entry.pathname)
-      }
-      const activeTarget = activeSuccess || lastSuccess
-      if (activeTarget) {
-        const { default: bus } = await import('../bus')
-        bus.emit('mt::recently-closed-select', { pathname: activeTarget.pathname })
-      }
+        this.CONSUME(entry.pathname, entry)
+      })
+      const activeTarget = live[receipt?.selectedIndex]
       if (missing > 0) {
         notice.notify({
           title: i18n.global.t('recent.recentlyClosed.title'),

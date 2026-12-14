@@ -25,7 +25,7 @@
 //   MAP_MODE: LOCALS
 // END_MODULE_CONTRACT
 // START_MODULE_MAP
-//   PNG_BYTES - the PNG signature bytes the fs bridge "returns from disk" (tiny on purpose: the assertion is byte identity, not image validity).
+//   PNG_BYTES - a complete minimal PNG (signature + IEND) the fs bridge "returns from disk" (tiny on purpose: the assertion is byte identity).
 //   PNG_B64 - base64 form of PNG_BYTES, the byte-identical data-URL payload.
 //   DOC - the consent-free in-scope document of the C-SELF-CONTAINED-HTML-EXPORT pin (relative sibling + remote image).
 //   OUTSIDE_BYTES - distinct fixture bytes for the out-of-directory file; byte identity proves the right file's bytes.
@@ -49,7 +49,9 @@ import { bootEditor, openFileTab } from './fixtures/helpers'
 
 // The PNG signature bytes the fs bridge "returns from disk". Tiny on
 // purpose: the assertion is byte identity, not image validity.
-const PNG_BYTES = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+// Complete minimal PNGs (signature + IEND): the local image loader re-reads
+// a PNG that has no IEND yet, so a bare signature would look half-written.
+const PNG_BYTES = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82]
 const PNG_B64 = Buffer.from(PNG_BYTES).toString('base64')
 
 const DOC = [
@@ -149,7 +151,7 @@ test.describe('export to HTML embeds local images (C-SELF-CONTAINED-HTML-EXPORT)
 
 // Distinct fixture bytes for the out-of-directory file — byte identity
 // proves the pass embedded the right file's bytes through the bridge.
-const OUTSIDE_BYTES = [0x42, 0x4d, 0x36, 0x00, 0x00, 0x00]
+const OUTSIDE_BYTES = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82]
 const OUTSIDE_B64 = Buffer.from(OUTSIDE_BYTES).toString('base64')
 const OUTSIDE_PATH = '/tmp/html-flow-outside/secret.png'
 

@@ -13,7 +13,7 @@
 //   __i18nState - mutable UI language returned by the mocked getCurrentLanguage.
 //   __utilMock - mutable platform flags (isOsx / isWindows / isLinux) for the mocked @/util.
 //   __ipcPrefsMock - ipcPrefs double (lastUpdateAt gate).
-//   __ipcRecentMock - ipcRecent double (M-017 remove/insert).
+//   __ipcRecentMock - ipcRecent double with receipt-aware remove and restore.
 //   __ipcFsMock - ipcFs double (stat for mtime + missing-path drop-off).
 //   __busMock - bus double; captures the 'mt::native-drag' subscription.
 //   __notifyMock - notification double (the fe f-020 write-failure warning).
@@ -116,8 +116,8 @@ const __ipcRecentMock = {
   add: vi.fn(),
   list: vi.fn().mockResolvedValue([]),
   clear: vi.fn(),
-  remove: vi.fn().mockResolvedValue(0),
-  insert: vi.fn().mockResolvedValue()
+  removeWithReceipt: vi.fn().mockResolvedValue(null),
+  restore: vi.fn().mockResolvedValue(true)
 }
 const __ipcFsMock = {
   read: vi.fn(),
@@ -278,10 +278,10 @@ describe('recent/index.vue welcome screen (C-46)', () => {
     __projectStoreMock.SET_RECENT_FOLDERS.mockImplementation(async (list) => list)
     __projectStoreMock.ASK_FOR_OPEN_PROJECT.mockClear()
     __projectStoreMock.OPEN_RECENT_FOLDER.mockClear()
-    __ipcRecentMock.remove.mockResolvedValue(0)
-    __ipcRecentMock.insert.mockResolvedValue()
-    __ipcRecentMock.remove.mockClear()
-    __ipcRecentMock.insert.mockClear()
+    __ipcRecentMock.removeWithReceipt.mockImplementation(async (path) => ({ path, index: 0, promotedAt: null, epoch: 0 }))
+    __ipcRecentMock.restore.mockResolvedValue(true)
+    __ipcRecentMock.removeWithReceipt.mockClear()
+    __ipcRecentMock.restore.mockClear()
     __ipcPrefsMock.get.mockResolvedValue(null)
     __ipcFsMock.stat.mockResolvedValue(null)
     __busMock.emit.mockClear()
@@ -452,6 +452,37 @@ describe('recent/index.vue welcome screen (C-46)', () => {
     expect(times[0].text()).toBe('just now')
   })
 
+  it('keeps the latest Recent list when an older native refresh finishes last', async () => {
+    const wrapper = await hydrateWith({ files: ['/p/initial.md'] })
+    const [, refresh] = window.electron.ipcRenderer.on.mock.calls.find(([event]) => event === 'mt::recent::changed')
+    const olderRead = Promise.withResolvers()
+    __editorStoreMock.GET_RECENT_FILES
+      .mockReturnValueOnce(olderRead.promise)
+      .mockResolvedValueOnce(['/p/latest.md'])
+
+    const olderRefresh = refresh()
+    await refresh()
+    olderRead.resolve(['/p/obsolete.md'])
+    await olderRefresh
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.findAll('.row-name').map((node) => node.text())).toEqual(['latest.md'])
+  })
+
+  it('preserves the visible Recent list if a native refresh fails', async () => {
+    const wrapper = await hydrateWith({ files: ['/p/current.md'] })
+    const [, refresh] = window.electron.ipcRenderer.on.mock.calls.find(([event]) => event === 'mt::recent::changed')
+    const failure = new Error('history read refused')
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    __editorStoreMock.GET_RECENT_FILES.mockRejectedValueOnce(failure)
+
+    await refresh()
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.findAll('.row-name').map((node) => node.text())).toEqual(['current.md'])
+    expect(warning).toHaveBeenCalledWith(expect.stringContaining('BLOCK_RECENT_READ_FAILED'), failure)
+  })
+
   it('opens a recent file on row click (click and Enter)', async () => {
     const wrapper = await hydrateWith({ files: ['/Users/<fixture>/doc.md'] })
     await wrapper.find('.recent-item .row-button').trigger('click')
@@ -480,20 +511,27 @@ describe('recent/index.vue welcome screen (C-46)', () => {
       files: paths,
       statByPath: Object.fromEntries(paths.map((p) => [p, stat]))
     })
-    __ipcRecentMock.remove.mockResolvedValueOnce(1)
+    __ipcRecentMock.removeWithReceipt.mockImplementationOnce(async () => {
+      __editorStoreMock.GET_RECENT_FILES.mockResolvedValue(['/p/a.md', '/p/c.md'])
+      return { path: '/p/b.md', index: 1, promotedAt: 1200, epoch: 4 }
+    })
 
     await wrapper.findAll('.row-remove')[1].trigger('click')
     await flushPromises()
 
-    expect(__ipcRecentMock.remove).toHaveBeenCalledWith('/p/b.md')
+    expect(__ipcRecentMock.removeWithReceipt).toHaveBeenCalledWith('/p/b.md')
     expect(wrapper.findAll('.row-name').map((n) => n.text())).toEqual(['a.md', 'c.md'])
     const toast = wrapper.find('.undo-toast')
     expect(toast.exists()).toBe(true)
     expect(toast.text()).toContain('Removed "b.md" from Recent')
 
+    __ipcRecentMock.restore.mockImplementationOnce(async () => {
+      __editorStoreMock.GET_RECENT_FILES.mockResolvedValue(paths)
+      return true
+    })
     await wrapper.find('.toast-undo').trigger('click')
     await flushPromises()
-    expect(__ipcRecentMock.insert).toHaveBeenCalledWith('/p/b.md', 1)
+    expect(__ipcRecentMock.restore).toHaveBeenCalledWith({ path: '/p/b.md', index: 1, promotedAt: 1200, epoch: 4 })
     // Exact order restored — b back in the middle, not at the head.
     expect(wrapper.findAll('.row-name').map((n) => n.text())).toEqual(['a.md', 'b.md', 'c.md'])
     expect(wrapper.find('.undo-toast').exists()).toBe(false)
@@ -558,16 +596,17 @@ describe('recent/index.vue welcome screen (C-46)', () => {
     expect(folderNames()).toEqual(['one', 'two', 'three'])
   })
 
-  it('Undo after a remove that M-017 did not have (null index) inserts nothing', async () => {
+  it('does not offer Undo when another window has already removed the row', async () => {
     const wrapper = await hydrateWith({ files: ['/p/a.md', '/p/b.md'] })
-    __ipcRecentMock.remove.mockResolvedValueOnce(null)
+    __ipcRecentMock.removeWithReceipt.mockImplementationOnce(async () => {
+      __editorStoreMock.GET_RECENT_FILES.mockResolvedValue(['/p/a.md'])
+      return null
+    })
     await wrapper.findAll('.row-remove')[1].trigger('click')
     await flushPromises()
-    await wrapper.find('.toast-undo').trigger('click')
-    await flushPromises()
-    expect(__ipcRecentMock.insert).not.toHaveBeenCalled()
-    // The visible row comes back (it was on screen), storage untouched.
-    expect(wrapper.findAll('.row-name').map((n) => n.text())).toEqual(['a.md', 'b.md'])
+    expect(wrapper.find('.undo-toast').exists()).toBe(false)
+    expect(__ipcRecentMock.restore).not.toHaveBeenCalled()
+    expect(wrapper.findAll('.row-name').map((n) => n.text())).toEqual(['a.md'])
   })
 
   // ── Guard audit fe f-020: a refused write never presents the removal ──
@@ -578,7 +617,7 @@ describe('recent/index.vue welcome screen (C-46)', () => {
 
   it('a refused file-remove keeps the row and reports the failure (guard audit fe f-020)', async () => {
     const wrapper = await hydrateWith({ files: ['/p/a.md', '/p/b.md'] })
-    __ipcRecentMock.remove.mockRejectedValueOnce(new Error('disk refused'))
+    __ipcRecentMock.removeWithReceipt.mockRejectedValueOnce(new Error('disk refused'))
     await wrapper.findAll('.row-remove')[1].trigger('click')
     await flushPromises()
     // The row stays — the removal never became truth on disk.
@@ -602,17 +641,18 @@ describe('recent/index.vue welcome screen (C-46)', () => {
     )
   })
 
-  it('a refused undo keeps the restored row and reports the failure (guard audit fe f-020)', async () => {
+  it('a refused undo leaves the row removed and reports the failure (guard audit fe f-020)', async () => {
     const wrapper = await hydrateWith({ files: ['/p/a.md', '/p/b.md'] })
-    __ipcRecentMock.remove.mockResolvedValueOnce(1)
+    __ipcRecentMock.removeWithReceipt.mockImplementationOnce(async () => {
+      __editorStoreMock.GET_RECENT_FILES.mockResolvedValue(['/p/a.md'])
+      return { path: '/p/b.md', index: 1, promotedAt: 1200, epoch: 4 }
+    })
     await wrapper.findAll('.row-remove')[1].trigger('click')
     await flushPromises()
-    __ipcRecentMock.insert.mockRejectedValueOnce(new Error('disk refused'))
+    __ipcRecentMock.restore.mockRejectedValueOnce(new Error('disk refused'))
     await wrapper.find('.toast-undo').trigger('click')
     await flushPromises()
-    // The visible list is restored…
-    expect(wrapper.findAll('.row-name').map((n) => n.text())).toEqual(['a.md', 'b.md'])
-    // …but the user learns the restore did not persist.
+    expect(wrapper.findAll('.row-name').map((n) => n.text())).toEqual(['a.md'])
     expect(__notifyMock).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'warning', source: 'recent' })
     )
@@ -644,10 +684,33 @@ describe('recent/index.vue welcome screen (C-46)', () => {
     await flushPromises()
     expect(window.electron.shell.showItemInFolder).toHaveBeenCalledWith('/p/doc.md')
 
+    __ipcRecentMock.removeWithReceipt.mockImplementationOnce(async (path) => {
+      __editorStoreMock.GET_RECENT_FILES.mockResolvedValue([])
+      return { path, index: 0, promotedAt: null, epoch: 0 }
+    })
     invoke.mockResolvedValueOnce('removeFromList')
     await wrapper.find('.recent-item').trigger('contextmenu', { clientX: 0, clientY: 0 })
     await flushPromises()
     expect(wrapper.find('.no-recent').exists()).toBe(true)
+  })
+
+  it('ignores Remove from list if the native menu returns after the row disappeared', async () => {
+    const wrapper = await hydrateWith({ files: ['/p/doc.md'] })
+    const [, refresh] = window.electron.ipcRenderer.on.mock.calls.find(([event]) => event === 'mt::recent::changed')
+    const popup = Promise.withResolvers()
+    window.electron.ipcRenderer.invoke.mockReturnValueOnce(popup.promise)
+
+    await wrapper.get('.recent-item').trigger('contextmenu', { clientX: 10, clientY: 10 })
+    __editorStoreMock.GET_RECENT_FILES.mockResolvedValue([])
+    await refresh()
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('.recent-item').exists()).toBe(false)
+
+    popup.resolve('removeFromList')
+    await flushPromises()
+
+    expect(__ipcRecentMock.removeWithReceipt).not.toHaveBeenCalled()
+    expect(wrapper.find('.undo-toast').exists()).toBe(false)
   })
 
   it('anchors a keyboard-opened context menu (clientX/Y = 0) at the row', async () => {

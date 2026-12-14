@@ -112,8 +112,7 @@ const RENDERER_ONLY_ALLOWLIST = new Set([
   'view.toggle-markdown-lint',
   // C-NOTIFICATION-SYSTEM: palette-only session history surface
   'view.notifications-history',
-  // Multi-window not yet implemented
-  'file.new-window',
+  // Window Close uses the system window control or the command palette.
   'file.close-window',
   // Uses electron IPC — not yet ported to Tauri
   'file.toggle-auto-save',

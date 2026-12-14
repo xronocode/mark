@@ -1,0 +1,244 @@
+<GraceChangePlan graceVersion="4.0" status="approved">
+  <C-EDITOR-MULTIWINDOW-REBASED>
+    <Supersedes>C-EDITOR-MULTIWINDOW</Supersedes>
+    <IntentSummary>Implement two real native editor windows for the approved tab-strip and sidebar candidate. Add a single native ownership registry, explicit per-window routing, compatible session persistence, and transactional app Quit. Baseline commit a70a02e9f48effb1512c48590431a0abdba13c4c has production and test tree 37aa32353f421080efb43e5fe0e2d6aaf46b683a. Keep editor creation internal until close, permissions and session paths are wired. Complete the installed AC-14 matrix before archive.</IntentSummary>
+    <BaselineAssertions>
+      <MustExist><Value>M-001</Value></MustExist>
+      <MustExist><Value>M-002</Value></MustExist>
+      <MustExist><Value>M-005</Value></MustExist>
+      <MustExist><Value>M-009</Value></MustExist>
+      <MustExist><Value>M-011</Value></MustExist>
+      <MustExist><Value>M-070</Value></MustExist>
+      <MustExist><Value>M-013-A</Value></MustExist>
+      <MustExist><Value>M-013-B</Value></MustExist>
+      <MustExist><Value>M-020</Value></MustExist>
+      <MustExist><Value>M-025</Value></MustExist>
+      <MustExist><Value>M-047</Value></MustExist>
+      <MustExist><Value>M-055</Value></MustExist>
+      <MustExist><Value>M-057</Value></MustExist>
+      <MustPassCommand>
+        <Command budgetSeconds="20">git merge-base --is-ancestor a70a02e9f48effb1512c48590431a0abdba13c4c HEAD</Command>
+      </MustPassCommand>
+    </BaselineAssertions>
+    <TargetAssertions>
+      <MustVerify><Module>M-001</Module></MustVerify>
+      <MustVerify><Module>M-002</Module></MustVerify>
+      <MustVerify><Module>M-005</Module></MustVerify>
+      <MustVerify><Module>M-009</Module></MustVerify>
+      <MustVerify><Module>M-011</Module></MustVerify>
+      <MustVerify><Module>M-070</Module></MustVerify>
+      <MustVerify><Module>M-013-A</Module></MustVerify>
+      <MustVerify><Module>M-013-B</Module></MustVerify>
+      <MustVerify><Module>M-020</Module></MustVerify>
+      <MustVerify><Module>M-025</Module></MustVerify>
+      <MustVerify><Module>M-047</Module></MustVerify>
+      <MustVerify><Module>M-055</Module></MustVerify>
+      <MustVerify><Module>M-057</Module></MustVerify>
+      <MustPassCommand><Command budgetSeconds="90">npm run typecheck:ipc</Command></MustPassCommand>
+      <MustPassCommand><Command budgetSeconds="180">npm run build</Command></MustPassCommand>
+      <MustPassCommand>
+        <Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m001_editor_</Command>
+      </MustPassCommand>
+      <MustPassCommand>
+        <Command budgetSeconds="120">node node_modules/vitest/vitest.mjs run tests/renderer/store/editor-multiwindow.test.js tests/renderer/store/session-restore.test.js tests/renderer/store/preferences-write-truth.test.js tests/renderer/store/pinned.test.js tests/renderer/ipc/contract-listener.test.ts tests/renderer/ipc/contract-correlated.test.ts tests/renderer/commands/menu-consistency.test.js src/renderer/__tests__/bootstrap-ipc.test.js src/renderer/__tests__/pending_opens_invariants.test.js tests/renderer/bookmark-persistence-warning.test.js tests/renderer/bootstrap-ipc.test.ts tests/renderer/store/bootstrap-ipc-coverage.test.js tests/renderer/pages/app-deep.test.js</Command>
+      </MustPassCommand>
+    </TargetAssertions>
+    <DurableScope>
+      <GraphAnchors>
+        <M-001 /><M-002 /><M-005 /><M-006 /><M-009 /><M-011 /><M-013-A /><M-013-B /><M-020 /><M-025 /><M-032 /><M-047 /><M-055 /><M-057 /><M-058 /><M-069 /><M-070 />
+      </GraphAnchors>
+      <VerificationAnchors>
+        <V-M-001 /><V-M-002 /><V-M-005 /><V-M-006 /><V-M-009 /><V-M-011 /><V-M-013-A /><V-M-013-B /><V-M-020 /><V-M-025 /><V-M-032 /><V-M-047 /><V-M-055 /><V-M-057 /><V-M-058 /><V-M-069 /><V-M-070 />
+      </VerificationAnchors>
+    </DurableScope>
+    <ObservedWriteScope>
+      <File>src-tauri/src/main.rs</File>
+      <File>src-tauri/src/m001_editor_windows.rs</File>
+      <File>src-tauri/src/m001_editor_sessions.rs</File>
+      <File>src-tauri/src/m001_save_close.rs</File>
+      <File>src-tauri/src/m001_validate.rs</File>
+      <File>src-tauri/src/m005_prefs.rs</File>
+      <File>src-tauri/src/m006_shortcuts.rs</File>
+      <File>src-tauri/src/m009_menu.rs</File>
+      <File>src-tauri/src/m013b/fs.rs</File>
+      <File>src-tauri/src/m013b/search.rs</File>
+      <File>src-tauri/src/m013b/state.rs</File>
+      <File>src-tauri/src/m013b/watch.rs</File>
+      <File>src-tauri/src/m020_cli.rs</File>
+      <File>src-tauri/src/m032_share.rs</File>
+      <File>src-tauri/src/m047_bookmarks.rs</File>
+      <File>src-tauri/src/m058_window_effects.rs</File>
+      <File>src-tauri/src/m069_dev_badge.rs</File>
+      <File>src-tauri/src/m_v1_compat.rs</File>
+      <File>src-tauri/tauri.conf.json</File>
+      <File>src-tauri/tauri.windows.conf.json</File>
+      <File>src-tauri/capabilities/default.json</File>
+      <File>src-tauri/capabilities/mas.json</File>
+      <File>src/renderer/src/_shims/install-window-globals.js</File>
+      <File>src/renderer/src/_shims/preferences/schema.json</File>
+      <File>src/renderer/src/bootstrap-ipc.js</File>
+      <File>src/renderer/src/components/sideBar/fileSections.vue</File>
+      <File>src/renderer/src/components/editorWithTabs/unsavedCloseDialog.js</File>
+      <File>src/renderer/src/commands/index.js</File>
+      <File>src/renderer/src/commands/descriptions.js</File>
+      <File>src/renderer/src/menu-bridge.js</File>
+      <File>src/renderer/src/pages/app.vue</File>
+      <File>src/renderer/src/pages/preference.vue</File>
+      <File>src/renderer/src/services/windowMenuAccelerators.js</File>
+      <File>src/renderer/src/store/editor.js</File>
+      <File>src/renderer/src/store/layout.js</File>
+      <File>src/renderer/src/store/project.js</File>
+      <File>src/renderer/src/store/preferences.js</File>
+      <File>src/renderer/src/store/pinned.js</File>
+      <File>src/renderer/src/store/recentlyClosed.js</File>
+      <File>src/renderer/src/util/filePositionStore.js</File>
+      <File>tests/renderer/ipc/runtime-fs.test.ts</File>
+      <File>src/renderer/src/util/documentOperations.js</File>
+      <File>src/renderer/src/util/menuChecks.js</File>
+      <Glob>src/renderer/src/ipc/contract/*.ts</Glob>
+      <Glob>src/renderer/src/ipc/runtime/*.ts</Glob>
+      <Glob>static/locales/*.json</Glob>
+      <File>test/fixtures/ipc-channels/tauri.v2.json</File>
+      <File>tests/renderer/store/editor-multiwindow.test.js</File>
+      <File>tests/renderer/store/editor-deep.test.js</File>
+      <File>tests/renderer/store/editor-deep2.test.js</File>
+      <File>tests/renderer/store/editor.test.ts</File>
+      <File>tests/renderer/pages/app-deep.test.js</File>
+      <File>tests/renderer/store/session-restore.test.js</File>
+      <File>tests/renderer/store/preferences-write-truth.test.js</File>
+      <File>tests/renderer/store/preferences.test.ts</File>
+      <File>tests/renderer/store/pinned.test.js</File>
+      <File>tests/renderer/store/bootstrap-ipc-coverage.test.js</File>
+      <File>tests/renderer/bootstrap-ipc.test.ts</File>
+      <File>tests/renderer/bookmark-persistence-warning.test.js</File>
+      <File>src/renderer/__tests__/bootstrap-ipc.test.js</File>
+      <File>src/renderer/__tests__/pending_opens_invariants.test.js</File>
+      <File>src/renderer/__tests__/editor-store.pending-opens.test.js</File>
+      <File>tests/renderer/commands/menu-consistency.test.js</File>
+      <File>tests/renderer/menu-bridge.test.js</File>
+      <File>tests/renderer/store/layout.test.ts</File>
+      <File>tests/renderer/components/sideBar/fileSections.test.js</File>
+      <Glob>tests/renderer/ipc/contract-*.test.ts</Glob>
+      <File>tests/e2e/fixtures/tauri-shim.ts</File>
+      <File>tests/e2e/fixtures/native-ipc-parity.json</File>
+      <File>tests/e2e/editor-multiwindow.spec.ts</File>
+      <File>tests/e2e/editor-tab-strip.spec.ts</File>
+      <File>tests/e2e/recently-closed.spec.ts</File>
+      <File>tests/e2e/perf/characterization-save-close.spec.ts</File>
+      <File>tests/e2e/session-close-commit.spec.ts</File>
+      <File>tests/e2e/session-restore.spec.ts</File>
+      <File>tests/e2e/windows-accelerators.spec.ts</File>
+      <File>tests/e2e/open-file-timing.spec.ts</File>
+      <File>playwright.config.ts</File>
+      <File>.github/workflows/test.yml</File>
+      <File>.grace/graph/runtime.xml</File>
+      <File>.grace/graph/features.xml</File>
+      <File>.grace/graph/performance.xml</File>
+      <File>.grace/verification/runtime.xml</File>
+      <File>.grace/verification/features.xml</File>
+      <File>.grace/verification/performance.xml</File>
+      <File>.grace/changes/active/C-EDITOR-MULTIWINDOW-REBASED/verification.md</File>
+      <File>tests/e2e/titlebar-mode-chips.spec.ts</File>
+      <File>tests/renderer/i18n/locale-keys.test.js</File>
+      <File>tests/tools/ci-rust-receipt-retention.test.mjs</File>
+      <File>tests/tools/ci-rust-test-lifecycle.test.mjs</File>
+    </ObservedWriteScope>
+    <ImplementationPlan>
+      <T-001>
+        <Title>Register native editor lifetimes and bind events to their window</Title>
+        <DependsOn></DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>Preserve the existing characterization baseline and add failed-before tests proving Settings exclusion, distinct editor IDs, failed creation and stale target refusal. Add a registry in m001_editor_windows.rs. Map an authorized native window label to a fresh lifetime ID and stable session ID. Bind explicit private event targets and the receiving listener. Allow registry tests to run without OS GUI creation. Leave the user-facing New Window route disabled until T-006.</Criterion>
+          <Criterion>Use the existing platform window setup, including minimum dimensions and Mac App Store and standard capability parity. Validate the actual capability allowlists against editor and auxiliary labels. Test attention and menu routing separately from webview focus telemetry.</Criterion>
+          <Criterion>Enqueue runtime window creation off synchronous native and menu event handlers, including the single-instance callback. Drop registry locks before calling OS window creation or focus APIs. Verify Windows native File menu and CLI creation both complete within the recorded test budget.</Criterion>
+          <Criterion>Keep readiness bounded and tied to the exact native lifetime. Use the longer measured bootstrap budget only when the x64 Windows build runs on an ARM64 host. Verify that an unavailable host query uses the default and a pending, failed, cancelled or replaced window gains no authority without readiness.</Criterion>
+        </AcceptanceCriteria>
+        <Verification><Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m001_editor_windows::registry</Command></Verification>
+      </T-001>
+      <T-002>
+        <Title>Scope workspace permission, watcher and search leases to the caller</Title>
+        <DependsOn>T-001</DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>Key temporary roots and grant leases by caller lifetime. Preserve explicit authorized bookmark reuse. Release only the departing owner's watches, grants and jobs, and retain active coverage from another independently authorized editor. Bind search IDs and cancel operations to the owner rather than renderer-generated identifiers alone.</Criterion>
+          <Criterion>Resolve the caller at the registered native filesystem entry points for reading, writing, listing and moving. Route the shared SecurityCtx through caller-owned scopes. Start a durable macOS bookmark security scope only when authorized acquisition succeeds and release it after the final owner. Test direct native entry points, independent grants on a shared root, failed acquisition and final-owner release.</Criterion>
+          <Criterion>Use one shared-root and one disjoint-root fault fixture, including a late update, duplicated request ID, foreign cancellation, reused label and disappearance of the last subscriber. A private event addressed to A cannot be observed by B.</Criterion>
+        </AcceptanceCriteria>
+        <Verification>
+          <Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m001_editor_windows::workspace_leases</Command>
+          <Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m013b::watch::tests::simultaneous_first_subscribers_keep_one_native_watch_group</Command>
+        </Verification>
+      </T-002>
+      <T-003>
+        <Title>Resolve file ownership, pending opens and path mutation reservations</Title>
+        <DependsOn>T-001, T-002</DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>Route launches, File Open and CLI requests by origin. Reserve the authorized canonical document key before delivery and commit it on acknowledged adoption. Handle owned and unowned batch entries, failed creation, duplicate events, target teardown and late acknowledgements. Preserve the existing cold external launch behavior before automatic restore.</Criterion>
+          <Criterion>Update M-025 and V-M-025 for per-editor pending-open ownership while preserving the parallel drain, listener readiness and established performance budget. Check exact captured listener and ready-marker traces per window type, including Settings exclusion and genuine authorized first-open controls.</Criterion>
+          <Criterion>Validate caller-specific authorization before reserving a target. Capture requester and target lifetime for Save As and rename. Exercise direct native write and move commands, competing reservations, alias equivalence, Save As cancellation, and rename, move or trash on another editor's owned file or parent. Native picker ownership preserves the existing platform-safe dialog path and return focus.</Criterion>
+          <Criterion>Test remote-owned trash through an explicit ownership refusal before route execution. Where a native mutation route already exists, prove the same operation succeeds for an authorized eligible path. For a host where desktop trash is unavailable, record that baseline limitation and assert the distinct owner-conflict verdict separately from the existing unsupported-operation result.</Criterion>
+          <Criterion>Verify the predecessor's AC-10 pinned reopen on two installed editors. The Pinned row marks an explicit open and the native handler rechecks exact committed membership before acquiring a request-local bookmark and canonical document reservation. Maintain one live owner, and refuse stale pin opens and unproven paths without transferring another editor's temporary scope. Pin addition must come from the editor owning the saved file. Generic preference writes cannot mint pin membership. Unpin and reorder stay app-wide for absent files; old profile pins remain readable.</Criterion>
+          <Criterion>Keep Recently Closed history with its owning editor. Consume successful reopens and confirmed-missing entries, with the existing missing notice. Retain unverified, denied or transient failures. Reopen Closed Tab selects the current document owner. Reopen All resolves the full batch in recorded strip order and selects the rightmost successful was-active entry or, when none succeeds, the last successful entry. Apply that selection once to its actual owner.</Criterion>
+        </AcceptanceCriteria>
+        <Verification>
+          <Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m001_editor_windows::open_ownership</Command>
+          <Command budgetSeconds="120">node node_modules/vitest/vitest.mjs run tests/renderer/components/sideBar/fileSections.test.js tests/renderer/ipc/runtime-fs.test.ts tests/renderer/util/file-position-store.test.js tests/renderer/store/recently-closed.test.js</Command>
+        </Verification>
+      </T-003>
+      <T-004>
+        <Title>Store per-editor sessions in the native atomic preference transaction</Title>
+        <DependsOn>T-002, T-003</DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>Add m001_editor_sessions.rs with revision-checked owned session updates and one atomic persisted snapshot. Read legacy sessions without rewriting at hydration, retain the previous-version primary projection, and preserve a secondary record after another editor persists. Restore once with explicit owner handoff, accepted Finder/CLI boot policy, and Welcome Last session behavior.</Criterion>
+          <Criterion>Prove the legacy reader, two-window save/restore, disabled auto-restore, stale late writes, crash-safe metadata replacement and atomic-write failure without treating never-saved text as persisted. Verify closed and explicitly discarded windows do not reappear.</Criterion>
+          <Criterion>Order session records by the last committed editor focus. Automatic and explicit Last session restore focus the first successfully resolved saved editor once after the batch, retaining its restored active tab. When a file already has a live owner, focus that owner if it resolves the highest-ranked saved editor. A failed or empty restore leaves the current Welcome or active editor in place.</Criterion>
+        </AcceptanceCriteria>
+        <Verification>
+          <Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m001_editor_sessions</Command>
+          <Command budgetSeconds="120">node node_modules/vitest/vitest.mjs run tests/renderer/store/session-restore.test.js</Command>
+        </Verification>
+      </T-004>
+      <T-005>
+        <Title>Protect native window Close and app Quit over live drafts</Title>
+        <DependsOn>T-003, T-004</DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>Issue Close only to the registered editor lifetime. Register its listener before the pending-open drain marks the renderer ready. Verify a Close at that handshake reaches the editor before Vue finishes mounting. Preserve the correlated request and snapshot guards and native Save As parenting. Commit destruction only on the correct acknowledgement. Timeout, changed or composing buffer, cancellation, and failed write leave the correct draft available.</Criterion>
+          <Criterion>For app Quit gather fresh approved dispositions and freeze final mutation ownership before any destroy. Validate every live participant through the final session commit. Keep earlier confirmed saves, hold queued discards until the global commit, and let valid external opens cancel reversible Quit. Exercise duplicate Close and Quit, cancellation after an earlier Save or Discard, failed final persistence, stale acknowledgement and auxiliary window closure.</Criterion>
+          <Criterion>Invoke the guarded application Quit from the native Windows and Linux File menu. Verify exit and persistence of the complete restored profile after Quit. Individual window Close continues to retire only its own record.</Criterion>
+          <Criterion>Retain a system Quit received while the sole initial editor registers its listeners. Use the bounded readiness wait for that exact lifetime, allow a valid external open to cancel it, and recapture participants before collecting verdicts. Verify the first native Quit during startup closes a clean editor after readiness without requiring another request.</Criterion>
+        </AcceptanceCriteria>
+        <Verification>
+          <Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m001_editor_windows::close_quit</Command>
+          <Command budgetSeconds="120">node node_modules/vitest/vitest.mjs run tests/renderer/bootstrap-ipc.test.ts tests/renderer/store/editor-multiwindow.test.js tests/renderer/ipc/contract-correlated.test.ts</Command>
+        </Verification>
+      </T-005>
+      <T-006>
+        <Title>Enable File New Window and synchronize committed shared preferences</Title>
+        <DependsOn>T-002, T-005</DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>Expose File New Window through current native and renderer command routes with localized names and existing shortcut assignments. Route application menu editor commands to the focused editor and refresh native check state on focus. For the title bar popup, validate the captured invoking editor lifetime before delivering the selection. Cover a dismissed or stale popup and keep routing correct when the native menu temporarily takes focus. Confirm native View and Settings visibility mutations and path-keyed pin operations update both editors without changing their active tab or moving focus.</Criterion>
+          <Criterion>Exercise second-editor Welcome, file owner focus fallback, auxiliary Settings, real Save/Close/View commands, denied preference write, missed broadcast, rollback and persisted restart. Keep actual native menu behavior and supported Linux custom menu routing in the installed acceptance ledger.</Criterion>
+          <Criterion>File New Window is an application creation action when no editor remains and the app is still running, including a Settings-only state. macOS native application reopen creates Welcome when the editor registry has no live editor. On platforms where closing the last window exits the application, preserve the existing platform exit and ordinary relaunch behavior. Exercise these paths without treating Settings as an editor target.</Criterion>
+        </AcceptanceCriteria>
+        <Verification>
+          <Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m009_menu::tests::native_command_label_checks_blank_controls_and_unicode_length</Command>
+          <Command budgetSeconds="120">node node_modules/vitest/vitest.mjs run tests/renderer/store/preferences-write-truth.test.js tests/renderer/store/pinned.test.js tests/renderer/commands/menu-consistency.test.js</Command>
+          <Command budgetSeconds="90">npm run typecheck:ipc</Command>
+          <Command budgetSeconds="180">npm run build</Command>
+        </Verification>
+      </T-006>
+      <T-007>
+        <Title>Record acceptance, native evidence and changed-source coverage</Title>
+        <DependsOn>T-006</DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>Before archive require verified completion in verification.md of AC-MW-01 through AC-MW-08, the predecessor's full AC-14, the AC-10 second-window case, and AC-15 changed production coverage. Record immutable candidate and artifact digests, trace IDs, real native window IDs, checked bytes, screenshots and cleanup. Keep the approved predecessor specs and plans immutable.</Criterion>
+          <Criterion>Require the Chromium and WebKit regression runs and installed macOS and Windows acceptance plus supported Linux native smoke. In each required installed lane verify first external open, menu routing, hide persistence, New Tab, pin/unpin and group gesture, Escape and focus, app Quit, OS-level Close, Save, Discard, Cancel, write failure, cancelled Save As and cross-window state. The ledger records the applicable Linux smoke cases separately. Missing required UI, results or coverage keeps the corresponding criterion open.</Criterion>
+          <Criterion>Route editor-multiwindow and session-close-commit into the existing webkit-session project already selected in normal CI. Also invoke webkit-tab-strip in the CI WebKit step. Before collecting browser evidence verify each project selects the expected tests. Keep the other project matchers and existing gates.</Criterion>
+        </AcceptanceCriteria>
+        <Verification>
+          <Command budgetSeconds="30">git diff --check</Command>
+          <Command budgetSeconds="90">npm run typecheck:ipc</Command>
+        </Verification>
+      </T-007>
+    </ImplementationPlan>
+  </C-EDITOR-MULTIWINDOW-REBASED>
+</GraceChangePlan>

@@ -48,7 +48,7 @@ describe('src-tauri/capabilities/default.json — ACL coverage (C-15 Phase W QA 
     }
   })
 
-  it('keeps the capability scoped to main + settings windows', () => {
+  it('includes the main and settings window labels in the capability', () => {
     const caps = loadCapabilities()
     expect(caps.windows).toEqual(expect.arrayContaining(['main', 'settings']))
   })

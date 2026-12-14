@@ -148,17 +148,18 @@ test.describe('titlebar mode chips (C-TITLEBAR-MODE-CHIPS)', () => {
     await invokeCommand(page, 'view.focus-mode')
     await expect(chips(page).first()).toHaveAttribute('aria-label', 'Changes')
 
-    // The native menu row dispatches view.standard-mode through the same
-    // mt::menu-invoked route the m009 item rides.
-    await invokeCommand(page, 'view.standard-mode')
+    await page.evaluate(() => {
+      ;(window as any).__emitFakeEvent('mt::editor-menu-invoked', 'view.standard-mode')
+    })
 
     await expect(page.locator('[data-testid="mode-chips"]')).toHaveCount(1)
-    const state = await editorState(page)
-    expect(state.splitView).toBe(false)
-    expect(state.diffMode).toBe(false)
-    expect(state.sourceCode).toBe(false)
-    expect(state.typewriter).toBe(false)
-    expect(state.focus).toBe(false)
+    await expect.poll(() => editorState(page)).toMatchObject({
+      splitView: false,
+      diffMode: false,
+      sourceCode: false,
+      typewriter: false,
+      focus: false
+    })
   })
 
   test('6. the open menu updates while a mode toggles elsewhere', async ({ page }) => {

@@ -53,6 +53,22 @@ describe('M-028 boot phase deferral', () => {
     }
   }
 
+  it.each([[undefined, true], [false, false], [true, true]])(
+    'uses canonical tab visibility %s while opening saved and untitled tabs',
+    async (tabBarVisibility, expected) => {
+      const { useLayoutStore } = await import('@/store/layout')
+      const layout = useLayoutStore()
+      const dispatched = vi.spyOn(layout, 'DISPATCH_LAYOUT_MENU_ITEMS')
+      editor.APPLY_BOOTSTRAP_EDITOR({ tabBarVisibility })
+      expect(layout.showTabBar).toBe(expected)
+      await editor.NEW_TAB_WITH_CONTENT({ markdownDocument: makeDoc('first-visible'), selected: true })
+      editor.NEW_UNTITLED_TAB({ selected: true })
+      expect(editor.tabs).toHaveLength(2)
+      expect(layout.showTabBar).toBe(expected)
+      expect(dispatched).toHaveBeenCalledTimes(1)
+    }
+  )
+
   it('suppresses bus.emit(file-changed) during boot phase', async () => {
     await editor.NEW_TAB_WITH_CONTENT({ markdownDocument: makeDoc('boot-test'), selected: true })
 

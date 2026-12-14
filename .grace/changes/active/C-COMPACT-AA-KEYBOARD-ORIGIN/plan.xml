@@ -1,0 +1,32 @@
+<GraceChangePlan graceVersion="4.0" status="approved">
+  <C-COMPACT-AA-KEYBOARD-ORIGIN>
+    <IntentSummary>Repair the compact Quick settings test's keyboard starting point and prove Space activation through the same navigation path.</IntentSummary>
+    <ApprovalBasis>Owner-delegated stabilization. The test retains actual Tab navigation, visibility, screenshots, geometry, outline, write and activation checks.</ApprovalBasis>
+    <BaselineAssertions>
+      <MustExist><Value>M-061</Value><Value>tests/e2e/compact-windows-fit.spec.ts</Value></MustExist>
+      <MustContain><File>tests/e2e/compact-windows-fit.spec.ts</File><Text>document.activeElement as HTMLElement | null)?.blur()</Text></MustContain>
+    </BaselineAssertions>
+    <TargetAssertions>
+      <MustVerify><Module>M-061</Module></MustVerify>
+      <MustContain><File>tests/e2e/compact-windows-fit.spec.ts</File><Text>toolbar.getByRole('button', { name: 'Standard', exact: true })</Text></MustContain>
+      <MustPassCommand><Command budgetSeconds="120">npm run build</Command></MustPassCommand>
+      <MustPassCommand><Command budgetSeconds="90">node node_modules/@playwright/test/cli.js test tests/e2e/compact-windows-fit.spec.ts --project=chromium --grep "shows keyboard focus on the quick-settings Aa button"</Command></MustPassCommand>
+    </TargetAssertions>
+    <DurableScope><GraphAnchors><M-061/></GraphAnchors><VerificationAnchors><V-M-061/></VerificationAnchors></DurableScope>
+    <ObservedWriteScope>
+      <File>tests/e2e/compact-windows-fit.spec.ts</File>
+      <File>.grace/verification/performance.xml</File>
+      <Glob>.grace/changes/active/C-COMPACT-AA-KEYBOARD-ORIGIN/**</Glob>
+    </ObservedWriteScope>
+    <ImplementationPlan>
+      <T-001>
+        <Title>Use adjacent title-bar controls for the keyboard focus test</Title>
+        <DependsOn/>
+        <AcceptanceCriteria><Criterion>The compact test proves the real Tab route and Space activation while preserving the existing visual and state assertions.</Criterion></AcceptanceCriteria>
+        <Verification>
+          <Command budgetSeconds="90">node node_modules/@playwright/test/cli.js test tests/e2e/compact-windows-fit.spec.ts --project=chromium --grep "shows keyboard focus on the quick-settings Aa button"</Command>
+        </Verification>
+      </T-001>
+    </ImplementationPlan>
+  </C-COMPACT-AA-KEYBOARD-ORIGIN>
+</GraceChangePlan>

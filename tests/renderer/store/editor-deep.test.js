@@ -14,7 +14,7 @@
  *   - EXIT_PREVIEW_MODE — previewModeOnFinderOpen false → restore snapshot
  *   - APPLY_SAVE_OUTCOME — lastSavedHistoryId update
  *   - loadChange — with history stack for old history restoration
- *   - LISTEN_FOR_CLOSE — all dialog branches
+ *   - APPLY_WINDOW_CLOSE — all dialog branches
  *   - EXCHANGE_TABS_BY_ID — fromIndex > toIndex path
  *   - NEW_TAB_WITH_CONTENT — replace untitled blank tab
  *   - SWITCH_TAB_BY_INDEX — error when current tab not found
@@ -733,25 +733,16 @@ describe('store/editor — deep coverage', () => {
     })
   })
 
-  // ─── LISTEN_FOR_CLOSE — dialog branches ──────────────────────────
+  // ─── APPLY_WINDOW_CLOSE — dialog branches ──────────────────────────
 
-  describe('LISTEN_FOR_CLOSE — dialog branches', () => {
+  describe('APPLY_WINDOW_CLOSE — dialog branches', () => {
     it('closes window immediately when no unsaved files', async () => {
       const savedTab = makeTab({ id: 's1', isSaved: true })
       editor.tabs = [savedTab]
       editor.currentFile = savedTab
       editor.updateTabIdToIndex()
 
-      editor.LISTEN_FOR_CLOSE()
-
-      // Get the handler that was registered on mt::ask-for-close
-      const onCall = window.electron.ipcRenderer.on.mock.calls.find(
-        (c) => c[0] === 'mt::ask-for-close'
-      )
-      expect(onCall).toBeDefined()
-      const handler = onCall[1]
-
-      await handler()
+      await editor.APPLY_WINDOW_CLOSE()
       expect((await import('@tauri-apps/api/core')).invoke).toHaveBeenCalledWith('mt_close_window')
     })
 
@@ -764,12 +755,7 @@ describe('store/editor — deep coverage', () => {
       // "Don't Save" → cancel
       askDocumentClose.mockResolvedValue('discard')
 
-      editor.LISTEN_FOR_CLOSE()
-      const handler = window.electron.ipcRenderer.on.mock.calls.find(
-        (c) => c[0] === 'mt::ask-for-close'
-      )[1]
-
-      await handler()
+      await editor.APPLY_WINDOW_CLOSE()
       expect((await import('@tauri-apps/api/core')).invoke).toHaveBeenCalledWith('mt_close_window')
     })
 
@@ -782,13 +768,8 @@ describe('store/editor — deep coverage', () => {
       // X/Escape → 'close'
       askDocumentClose.mockResolvedValue('cancel')
 
-      editor.LISTEN_FOR_CLOSE()
-      const handler = window.electron.ipcRenderer.on.mock.calls.find(
-        (c) => c[0] === 'mt::ask-for-close'
-      )[1]
-
       window.electron.ipcRenderer.send.mockClear()
-      await handler()
+      await editor.APPLY_WINDOW_CLOSE()
       // Should NOT close window
       expect((await import('@tauri-apps/api/core')).invoke).not.toHaveBeenCalledWith('mt_close_window')
     })
@@ -801,12 +782,7 @@ describe('store/editor — deep coverage', () => {
 
       askDocumentClose.mockResolvedValue('save')
 
-      editor.LISTEN_FOR_CLOSE()
-      const handler = window.electron.ipcRenderer.on.mock.calls.find(
-        (c) => c[0] === 'mt::ask-for-close'
-      )[1]
-
-      await handler()
+      await editor.APPLY_WINDOW_CLOSE()
       // namedCount = 0 → "Discard & Close" → just close
       expect((await import('@tauri-apps/api/core')).invoke).toHaveBeenCalledWith('mt_close_window')
     })
@@ -821,12 +797,7 @@ describe('store/editor — deep coverage', () => {
       askDocumentClose.mockResolvedValue('save')
       ;(await import('@tauri-apps/api/core')).invoke.mockRejectedValueOnce(new Error('save failed'))
 
-      editor.LISTEN_FOR_CLOSE()
-      const handler = window.electron.ipcRenderer.on.mock.calls.find(
-        (c) => c[0] === 'mt::ask-for-close'
-      )[1]
-
-      await handler()
+      await editor.APPLY_WINDOW_CLOSE()
       expect(notice.notify).toHaveBeenCalledWith(
         expect.objectContaining({ severity: 'error' })
       )

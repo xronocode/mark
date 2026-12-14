@@ -4,7 +4,7 @@
       ref="folderEl"
       class="folder-name"
       :class="[{ active: folder.id === activeItem.id, 'drop-target': isDropTarget }]"
-      :title="folder.pathname"
+      :title="displayPath(folder.pathname)"
       @click="folderNameClick"
       @dragover="handleDragOver"
       @dragleave="handleDragLeave"
@@ -93,6 +93,7 @@ import { showContextMenu } from '../../contextMenu/sideBar'
 import bus from '../../bus'
 import File from './treeFile.vue'
 import { ChromeIcon } from '../icons/chromeIcons.js'
+import { displayPath } from '@/util/pathDisplay'
 
 const props = defineProps({
   folder: {

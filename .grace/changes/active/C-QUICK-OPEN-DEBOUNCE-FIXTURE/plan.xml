@@ -1,0 +1,21 @@
+<GraceChangePlan graceVersion="4.0" status="approved">
+  <C-QUICK-OPEN-DEBOUNCE-FIXTURE>
+    <IntentSummary>Bound the test lifetime by mirroring the rejection of the production cancel function and waiting for it explicitly.</IntentSummary>
+    <BaselineAssertions><MustExist><Value>M-011</Value></MustExist></BaselineAssertions>
+    <TargetAssertions>
+      <MustVerify><Module>M-011</Module></MustVerify>
+      <MustPassCommand><Command budgetSeconds="90">node node_modules/vitest/vitest.mjs run tests/renderer/commands/quickOpen-deep.test.js tests/renderer/commands/quickOpen.test.js</Command></MustPassCommand>
+    </TargetAssertions>
+    <DurableScope><GraphAnchors><M-011/></GraphAnchors><VerificationAnchors><V-M-011/></VerificationAnchors></DurableScope>
+    <ObservedWriteScope>
+      <File>.grace/verification/runtime.xml</File>
+      <File>tests/renderer/commands/quickOpen-deep.test.js</File>
+    </ObservedWriteScope>
+    <ImplementationPlan>
+      <T-001><Title>Await cancellation of the debounce fixture</Title><DependsOn></DependsOn>
+        <AcceptanceCriteria><Criterion>Observe the rejection, check no walk started and leave no scheduled timer after test completion.</Criterion></AcceptanceCriteria>
+        <Verification><Command budgetSeconds="90">node node_modules/vitest/vitest.mjs run tests/renderer/commands/quickOpen-deep.test.js tests/renderer/commands/quickOpen.test.js</Command></Verification>
+      </T-001>
+    </ImplementationPlan>
+  </C-QUICK-OPEN-DEBOUNCE-FIXTURE>
+</GraceChangePlan>

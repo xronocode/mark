@@ -79,6 +79,12 @@ export default defineConfig({
     // (WKWebView is the engine the macOS build ships, where the native
     // menu lives).
     { name: 'webkit-menu-checks', use: { browserName: 'webkit' }, testMatch: 'view-menu-checks.spec.ts' },
+    {
+      name: 'webkit-tab-strip',
+      use: { browserName: 'webkit' },
+      testMatch: /(editor-tab-strip|compact-windows-fit|recently-closed)\.spec\.ts/,
+      grep: /editor-tab-strip|Open documents at the editor minimum|recently closed tabs/
+    },
     // C-38 T-006: the native chrome pass (system font stack, AccentColor /
     // color-mix resolution, drawn icon set) also gates in WebKit — the
     // engine the macOS build ships, where AccentColor + color-mix
@@ -127,6 +133,10 @@ export default defineConfig({
     // C-SEC-STREAM-TABS: stream updates must stay within their owned document.
     { name: 'webkit-live-stream', use: { browserName: 'webkit' }, testMatch: 'live-stream-ownership.spec.ts' },
     // Session restore and close/edit ownership in WKWebView's browser engine.
-    { name: 'webkit-session', use: { browserName: 'webkit' }, testMatch: 'session-restore.spec.ts' }
+    {
+      name: 'webkit-session',
+      use: { browserName: 'webkit' },
+      testMatch: ['session-restore.spec.ts', 'session-close-commit.spec.ts', 'editor-multiwindow.spec.ts']
+    }
   ]
 })

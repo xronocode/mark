@@ -146,7 +146,16 @@
     "alignCenter": "居中对齐",
     "alignRight": "右对齐"
   },
+  "openDocuments": {
+    "empty": "没有打开的文档",
+    "untitled": "无标题文档",
+    "unsaved": "未保存的更改",
+    "closeDocument": "关闭 {name}",
+    "saveAll": "保存全部",
+    "closeAll": "关闭全部"
+  },
   "titleBar": {
+    "applicationMenu": "应用菜单",
     "popover": {
       "rename": "重命名…",
       "words": "词数",
@@ -545,6 +554,7 @@
         "title": "窗口与面板",
         "titleBarStyle": "窗口标题栏",
         "titleBarStyleNative": "系统",
+        "showEditorTabs": "显示编辑器标签页",
         "statusBarHelp": "在窗口底部显示行数、词数、字符数和阅读时间（也可通过「视图 › 状态栏」切换）。",
         "titleBarStyleCustom": "自定义",
         "statusBar": "显示状态栏",
@@ -706,6 +716,7 @@
         "autoPairQuote": "自动闭合引号",
         "textDirection": "文本方向",
         "imagePreferRelativeDirectory": "将图片保存到文档旁边",
+        "tabBarVisibility": "显示编辑器标签页",
         "statusBarVisibility": "显示状态栏（行数、词数、字符数、阅读时间）",
         "language": "应用语言",
         "codeFontSize": "代码文字大小",
@@ -776,6 +787,9 @@
     "addToDictionary": "添加到词典",
     "cut": "剪切",
     "tabs": {
+      "pinUnavailableUntitled": "添加到“已固定”（请先保存文档）",
+      "pinUnavailableFormat": "添加到“已固定”（仅限 Markdown）",
+      "pinUnavailableMissing": "添加到“已固定”（找不到文件）",
       "showInFolder": "在文件夹中显示",
       "close": "关闭",
       "rename": "重命名",
@@ -1037,6 +1051,7 @@
       "help": "帮助"
     },
     "view": {
+      "openDocuments": "已打开的文档",
       "focus": "专注模式",
       "toggleSidebar": "切换侧边栏",
       "reloadWindow": "重新加载窗口",
@@ -1299,6 +1314,9 @@
     "copyright": "Copyright © Jocs 2017+, tkaixiang 2024+, xronocode 2026+"
   },
   "workspace": {
+    "fileOwnedByAnotherEditor": "此操作涉及的某个文件已在另一个窗口中打开。请先在那个窗口关闭文件，然后重试。",
+    "sessionRecoveryTitle": "无法读取已保存的会话",
+    "sessionRecoveryMessage": "上次会话中的部分文件或文件夹可能不会显示。保存新会话时，Mark 会保留原始会话数据的备份。",
     "bookmarkPersistenceFailedTitle": "未能保存文件访问权限",
     "bookmarkPersistenceFailedMessage": "您可以继续工作。重新启动 Mark 后，可能需要再次选择此文件或文件夹。请检查可用磁盘空间和写入权限，然后重新选择以保存访问权限。",
     "chooser": {
@@ -1317,6 +1335,9 @@
     },
     "restoreSkippedFoldersTitle": "文件夹不可用",
     "restoreSkippedFolders": "以下文件夹无法恢复：{paths}。",
+    "watchInterrupted": "文件夹更新已中断（{name}）",
+    "watchReconnecting": "Mark 正在重新连接。中断期间的更改可能未显示。",
+    "watchUnavailable": "实时更新已暂停。请重试以恢复。",
     "fileOpenFailedTitle": "无法打开文件",
     "cloudRootHintTitle": "云端文件夹",
     "cloudRootHint": "部分文件可能仅保存在云端——下载到本机后才会显示在目录树中。"
@@ -1753,6 +1774,29 @@
     "heading4": "四级标题"
   },
   "sideBar": {
+    "panes": {
+      "label": "侧边栏",
+      "noPinned": "将已保存的 Markdown 标签页拖到这里，或在标签页菜单中选择“{action}”。",
+      "noPinnedHidden": "打开已保存的 Markdown 文件的文档信息，然后选择“{action}”。",
+      "noPinnedTitle": "没有已固定的文件",
+      "historyEmpty": "历史记录为空",
+      "historyEmptyHint": "打开或保存的文件会显示在这里。",
+      "historyDates": "日期表示文件最近加入历史记录或移到列表顶部的时间。",
+      "today": "今天",
+      "yesterday": "昨天",
+      "unknownDate": "日期未知",
+      "removeHistory": "从历史记录中移除 · {name}",
+      "rowActions": "操作 · {name}",
+      "moveUp": "上移",
+      "moveDown": "下移",
+      "fileMissing": "找不到文件",
+      "historyReadFailed": "无法加载最近使用的文件。",
+      "historyWriteFailed": "无法更新最近使用的文件。",
+      "retry": "重试",
+      "fileUnavailable": "无法检查文件是否可用。",
+      "pinDropCue": "松开以固定文件",
+      "showRecentTab": "显示“最近使用”标签页"
+    },
     "tree": {
       "closeAll": "关闭全部",
       "openFolder": "打开文件夹",
@@ -1790,8 +1834,11 @@
       "toc": "目录"
     },
     "pinned": {
+      "retryWrite": "重试",
+      "dropAdded": "已固定文件",
+      "dropAlreadyPinned": "文件已固定",
       "writeFailedTitle": "固定未保存",
-      "writeFailedBody": "无法保存固定列表 — 更改保留在此窗口中，并将在下一次固定操作时重试。"
+      "writeFailedBody": "上次更改未保存。请重试。"
     }
   },
   "rollback": {
@@ -1890,6 +1937,8 @@
     "stale": "文档已更改或重新打开。请重新开始操作：{names}",
     "unavailable": "编辑器正在切换文档。完成后请重试：{names}",
     "failed": "保存或关闭失败。文档保持打开：{names}",
+    "durability-uncertain": "Mark 已写入新内容，但无法确认内容已持久保存到磁盘。文档仍处于打开状态。\n{names}",
+    "incompatible": "无法在当前位置安全地替换此文件（存在硬链接、属于其他用户或文件夹不可读）。文件未被更改，文档仍保持打开。请使用“另存为”选择其他位置：{names}",
     "retryClose": "重新保存并关闭",
     "retrySave": "重新保存"
   },

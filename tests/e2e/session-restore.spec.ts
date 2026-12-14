@@ -69,7 +69,7 @@ async function installSessionShim(page: Page, seed: Record<string, unknown>, doc
   }, { root: ROOT, seedPrefs: seed, documents })
 }
 
-async function boot(page: Page, { addBlankTab = true } = {}) {
+async function boot(page: Page, { addBlankTab = true, nativeSessionRole = undefined as string | undefined, restoreOnLaunch = undefined as boolean | undefined } = {}) {
   await page.goto('/?type=editor&wid=0&udp=/tmp/mark-e2e&debug=0')
   await page.waitForFunction(() => {
     const ls = (window as any).__shimListeners
@@ -77,23 +77,28 @@ async function boot(page: Page, { addBlankTab = true } = {}) {
     for (const m of ls.values()) if (m.event === 'mt::bootstrap-editor') return true
     return false
   }, undefined, { timeout: 15_000 })
-  await page.evaluate((blank) => {
+  await page.evaluate(({ blank, nativeSessionRole, restoreOnLaunch }) => {
     // The visible first tab may precede completion of the startup restore.
     // This suite exercises post-boot session autosave, so await its actual boundary.
     const w=window as any
     const store=(document.querySelector('#app') as any).__vue_app__.config.globalProperties.$pinia._s.get('editor')
+    if (restoreOnLaunch !== undefined) {
+      const preferences = (document.querySelector('#app') as any).__vue_app__.config.globalProperties.$pinia._s.get('preferences')
+      preferences.SET_USER_PREFERENCE({ restoreSessionOnLaunch: restoreOnLaunch })
+    }
     const bootSession=store.BOOT_SESSION
     w.__sessionBootFinished=false
     store.BOOT_SESSION=async(...args:any[])=>{try{return await bootSession(...args)}finally{w.__sessionBootFinished=true}}
     ;(window as any).__emitFakeEvent('mt::bootstrap-editor', {
       addBlankTab: blank,
+      nativeSessionRole,
       markdownList: blank ? [] : [''],
       lineEnding: 'lf',
       sideBarVisibility: true,
       tabBarVisibility: true,
       sourceCodeModeEnabled: false
     })
-  }, addBlankTab)
+  }, { blank: addBlankTab, nativeSessionRole, restoreOnLaunch })
   await page.waitForFunction(()=>(window as any).__sessionBootFinished,undefined,{timeout:10_000})
 }
 
@@ -234,6 +239,29 @@ test.describe('session restore (C-69)', () => {
     }
   })
   // END_BLOCK_STRUCTURED_DOCUMENT_CLOSE
+
+  test('a disabled automatic restore offers the native frozen session', async ({ page }) => {
+    await installSessionShim(page, {})
+    await page.addInitScript(() => {
+      const w = window as any
+      w.__invokeLog = []
+      w.__mockInvoke.mt_editor_restore_offer = () => ['saved-before-launch.md']
+      w.__mockInvoke.mt_restore_editor_profile = () => {
+        w.__emitFakeEvent('mt::open-new-tab', {
+          pathname: '/tmp/saved-before-launch.md', filename: 'saved-before-launch.md',
+          markdown: '# Frozen at launch'
+        })
+        return { tabs: 1, folders: 0, skipped: 0 }
+      }
+    })
+    await boot(page, { nativeSessionRole: 'primary', restoreOnLaunch: false })
+    expect(await page.evaluate(() => (window as any).__invokeLog)).not.toContain('mt_restore_editor_profile')
+    await page.getByText(/Last session/i).click()
+    await expect.poll(async () => (await tabNames(page)).active).toContain('saved-before-launch.md')
+    const calls = await page.evaluate(() => (window as any).__invokeLog as string[])
+    expect(calls.filter(command => command === 'mt_restore_editor_profile')).toHaveLength(1)
+    expect(calls).not.toContain('mt_open_file')
+  })
 
   test('a launch with files does not restore the session', async ({ page }) => {
     await installSessionShim(page, { lastSessionTabs: [`${ROOT}/alpha.md`] })

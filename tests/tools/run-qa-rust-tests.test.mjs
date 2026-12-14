@@ -15,6 +15,7 @@
 //   qaCliFixture - Real QA CLI/controller with synthetic Cargo/executable process adapters and external finally receipts.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
+//   - 2026-12-04: the real CLI fixture waits for a complete state snapshot before triggering the controlled pipe failure.
 //   - 2026-11-15 C-QA-INSTALLER-ARTIFACTS: exact lifecycle fixture evidence; native acceptance remains separate.
 // END_CHANGE_SUMMARY
 import { afterEach, describe, expect, it } from 'vitest'
@@ -126,8 +127,23 @@ async function qaCliFixture(phase, closePipe) {
     const statePath=${JSON.stringify(statePath)},ready=${JSON.stringify(ready)},start=${JSON.stringify(start)},stopped=${JSON.stringify(stopped)};
     process.stderr.on('error',()=>{});
     process.on('SIGTERM',()=>{fs.writeFileSync(stopped,JSON.stringify({pid:process.pid,signal:'SIGTERM'}));process.exit(0)});
-    const recorded=async()=>{for(let i=0;i<200;i++){const s=JSON.parse(fs.readFileSync(statePath));if(s.processes.some(p=>p.pid===process.pid))return;await new Promise(r=>setTimeout(r,5))}process.exit(98)};
-    const pending=async()=>{await recorded();fs.writeFileSync(ready,JSON.stringify({pid:process.pid,beforeOutputIdentityRecorded:true}));const timer=setInterval(()=>{if(fs.existsSync(start))process.stderr.write('actual stderr pipe fixture\\n')},10);await new Promise(()=>{})};`
+    const recorded = async () => {
+      let incompleteReads = 0;
+      for (let attempt = 0; attempt < 200; attempt++) {
+        const bytes = fs.readFileSync(statePath);
+        // The compile-pending case also exercises a controlled incomplete first read.
+        const snapshot = ${phase === 'compile-pending'} && attempt === 0 ? bytes.subarray(0, 1) : bytes;
+        let state;
+        try { state = JSON.parse(snapshot) } catch (error) {
+          if (!(error instanceof SyntaxError)) throw error;
+          incompleteReads++;
+        }
+        if (state?.processes.some(entry => entry.pid === process.pid)) return incompleteReads;
+        await new Promise(resolve => setTimeout(resolve, 5));
+      }
+      process.exit(98);
+    };
+    const pending=async()=>{const incompleteReads=await recorded();fs.writeFileSync(ready,JSON.stringify({pid:process.pid,beforeOutputIdentityRecorded:true,incompleteReads}));const timer=setInterval(()=>{if(fs.existsSync(start))process.stderr.write('actual stderr pipe fixture\\n')},10);await new Promise(()=>{})};`
   writeFileSync(cargo, runtime + (phase === 'compile-pending' ? '\nawait pending();' : `\nconsole.log(${JSON.stringify(JSON.stringify(f.metadata[0]))});`))
   writeFileSync(harness, runtime + (phase === 'native-active' ? '\nawait pending();' : `\nawait recorded();process.stderr.write('ordinary stderr positive control\\n');`))
   // Real CLI/default runCommand; only the OS executable boundary is translated
@@ -143,7 +159,12 @@ async function qaCliFixture(phase, closePipe) {
   const child = spawn(process.execPath, [gate], { cwd: f.workspace, env: process.env, stdio: ['pipe', 'pipe', 'pipe'] })
   let closed = false, result, failure, readyProof
   const finished = new Promise(resolve => child.once('close', (code, signal) => { closed = true; result = { code, signal }; resolve() }))
-  child.stdout.resume(); child.stderr.on('error', () => {}); child.stderr.resume()
+  let startupStderr = ''
+  child.stdout.resume()
+  child.stderr.on('error', () => {})
+  child.stderr.on('data', bytes => {
+    if (startupStderr.length < 4096) startupStderr += bytes.toString().slice(0, 4096 - startupStderr.length)
+  })
   const beforeExec = { pid: child.pid, source, gatedBeforeProductionImport: true }
   writeFileSync(join(f.root, 'before-exec.json'), JSON.stringify(beforeExec))
   child.stdin.end('run')
@@ -155,8 +176,9 @@ async function qaCliFixture(phase, closePipe) {
         if (closed) return true
         try { readyProof = JSON.parse(readFileSync(ready)); return true } catch { return false }
       }, 'real child did not reach fixture readiness')
-      expect(closed).toBe(false)
+      expect(closed, startupStderr).toBe(false)
       expect(readyProof.beforeOutputIdentityRecorded).toBe(true)
+      if (phase === 'compile-pending') expect(readyProof.incompleteReads).toBeGreaterThan(0)
       child.stderr.destroy(); writeFileSync(start, 'closed-reader')
     }
     await qaWait(() => closed, 'QA CLI did not settle after output control')
@@ -181,11 +203,11 @@ async function qaCliFixture(phase, closePipe) {
     }
     await finished
     await qaWait(() => pids.every(pid => { try { process.kill(pid, 0); return false } catch (error) { if (error.code !== 'ESRCH') throw error; return true } }), 'owned synthetic PID remains')
-    const evidence = { ...beforeExec, readyProof, result, failure: failure?.message, stateBeforeFixtureRemoval: state,
+    const evidence = { ...beforeExec, readyProof, result, failure: failure?.message, startupStderr, stateBeforeFixtureRemoval: state,
       uncaught: existsSync(crash) ? JSON.parse(readFileSync(crash)) : null, stopped: existsSync(stopped) ? JSON.parse(readFileSync(stopped)) : null,
       remainingGeneratedBeforeFixtureRemoval: f.files.filter(existsSync), allOwnedPidsAbsent: true, fixture: f.root }
     rmSync(f.root, { recursive: true, force: true }); evidence.fixtureRemoved = !existsSync(f.root)
-    const sink = process.env.MARK_RUST_TEST_EVIDENCE_ROOT
+    const sink = process.env.MARK_RUST_TEST_EVIDENCE_ROOT || process.env.MARK_QA_CORE_EVIDENCE_ROOT
     if (sink) { mkdirSync(sink, { recursive: true }); appendFileSync(join(sink, 'qa-output-failure-receipts.jsonl'), JSON.stringify(evidence) + '\n') }
     else console.log(`[QaOutputFailureFixture] ${JSON.stringify(evidence)}`)
   }

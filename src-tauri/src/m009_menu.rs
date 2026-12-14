@@ -23,7 +23,9 @@
 //            (tauri 2's Menu::get only matches top-level items, so the
 //            old mt_update_sidebar_menu lookup never found
 //            view.toggle-sidebar inside the View submenu); the walker
-//            is shared with the v1-compat mt_update_sidebar_menu shim.
+//            is shared with the v1-compat mt_update_sidebar_menu shim;
+//            (e) Windows and Linux File > Quit Mark uses the same
+//            app-wide transaction as the macOS Mark menu.
 //   DEPENDS: serde, tauri (Runtime, AppHandle, menu::* in target build).
 //   LINKS:   docs/development-plan.xml M-009; docs/knowledge-graph.xml
 //            M-009; docs/verification-plan.xml V-M-009. Renderer command
@@ -43,16 +45,24 @@
 //   ContextMenuItemSpec - Validated renderer payload for a native context-menu row.
 //   standard_menu - Returns the renderer-facing application-menu taxonomy.
 //   mt_menu_taxonomy - Exposes the application-menu taxonomy through Tauri IPC.
-//   build_native_menu - Builds the installed native application menu.
-//   mt_window_popup_app_menu - Opens the installed application menu at renderer coordinates.
+//   build_native_menu - Builds the native application menu with the committed startup tab-bar check.
+//   dispatch_application_menu - Route application actions and addressed editor menu commands.
+//   dispatch_focused_editor_command - Emit a menu command only to the captured or last-focused editor.
+//   mt_menu_set_open_documents_label - Updates the native Open documents label to match the renderer locale.
+//   mt_window_popup_app_menu - Opens the application menu at renderer coordinates and binds targeted View actions to that window.
 //   mt_window_popup_context_menu - Opens a dynamic native context menu and returns the selected public id.
 //   capture_context_menu_selection - Diverts dynamic context-menu events from the global app-menu bus.
 //   mt_update_line_ending_menu - Synchronizes native LF/CRLF checked state for the active document.
 //   set_app_menu_check - Testable core of mt_menu_set_checked: recursive allow-listed checkmark sync.
 //   mt_menu_set_checked - Renderer-facing command re-syncing one View CheckMenuItem's checked state.
+//   mt_menu_set_new_window_label - Update the native New Window item after locale changes.
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-TAB-STRIP-DEFAULT: seed Toggle Tab Bar from the committed choice before the first native View menu opens.
+//   - C-EDITOR-TAB-STRIP-DEFAULT T-020: bind popup View actions to the invoking window across native menu focus changes.
+//   - 2026-12-03 C-SIDEBAR-FILES-RECENTS T-040: route View › Open documents
+//     once to the originating editor and synchronize its localized label.
 //   - 2026-11-17 FIX-SIDEBAR-BOLD-CONFLICT: View › Toggle Sidebar moves from
 //     CmdOrCtrl+B to CmdOrCtrl+Shift+B — the native menu was intercepting the
 //     plain chord before the webview could apply strong emphasis, so the
@@ -211,6 +221,15 @@ const CONTEXT_MENU_EVENT_PREFIX: &str = "__mt_context__:";
 static NEXT_CONTEXT_MENU_TOKEN: AtomicU64 = AtomicU64::new(1);
 static PENDING_CONTEXT_MENUS: OnceLock<Mutex<HashMap<u64, PendingContextMenu>>> = OnceLock::new();
 
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum ContextMenuAppearance {
+    Pin,
+    Unpin,
+    Lock,
+    Unlock,
+}
+
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ContextMenuItemSpec {
@@ -223,6 +242,7 @@ pub struct ContextMenuItemSpec {
     /// "select_all") — OS-localized label, native enablement, and
     /// responder-chain action; the click is not reported to JS.
     pub role: Option<String>,
+    pub appearance: Option<ContextMenuAppearance>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -239,6 +259,7 @@ enum ValidatedContextMenuItem {
         id: String,
         label: String,
         enabled: bool,
+        appearance: Option<ContextMenuAppearance>,
     },
     Role(ContextMenuRole),
     Separator,
@@ -317,6 +338,7 @@ fn validate_context_menu_items(
             id,
             label,
             enabled: item.enabled.unwrap_or(true),
+            appearance: item.appearance,
         });
     }
 
@@ -329,6 +351,60 @@ fn validate_context_menu_items(
     Ok(validated)
 }
 // END_BLOCK_VALIDATE_CONTEXT_MENU
+
+// START_BLOCK_SIDEBAR_CONTEXT_ICONS
+// Each 16×16 alpha mask comes from the corresponding named symbol in the
+// approved 2026-11-24 sidebar mock. The renderer can select only a known ID
+// and one of the finite pin/lock states, never an asset path or icon bytes.
+#[repr(usize)]
+enum SidebarMenuGlyph {
+    Close, CloseOthers, CloseSaved, CloseAll, Lock, Unlock, Split, Copy,
+    Rename, Path, Reveal, Export, NewFile, NewFolder, Cut, Paste, Trash, Pin, PinSolid,
+}
+
+fn sidebar_menu_glyph(id: &str, appearance: Option<ContextMenuAppearance>) -> Option<SidebarMenuGlyph> {
+    use ContextMenuAppearance::{Unlock, Unpin};
+    use SidebarMenuGlyph as Glyph;
+    Some(match (id, appearance) {
+        ("pinFile", Some(Unpin)) => Glyph::PinSolid,
+        ("pinFile", _) => Glyph::Pin,
+        ("closeThisTab", _) => Glyph::Close,
+        ("closeOtherTabs", _) => Glyph::CloseOthers,
+        ("closeSavedTabs", _) => Glyph::CloseSaved,
+        ("closeAllTabs", _) => Glyph::CloseAll,
+        ("lockDocument", Some(Unlock)) => Glyph::Unlock,
+        ("lockDocument", _) => Glyph::Lock,
+        ("splitView", _) => Glyph::Split,
+        ("copyAsMarkdown" | "copyAsHtml" | "copyAsStructuredText" | "copyMenuItem", _) => Glyph::Copy,
+        ("renameFile" | "renameMenuItem", _) => Glyph::Rename,
+        ("copyPath", _) => Glyph::Path,
+        ("showInFolder" | "showInFolderMenuItem", _) => Glyph::Reveal,
+        ("tabExportPdf" | "tabExportHtml" | "tabExportDocx", _) => Glyph::Export,
+        ("newFileMenuItem", _) => Glyph::NewFile,
+        ("newDirectoryMenuItem", _) => Glyph::NewFolder,
+        ("cutMenuItem", _) => Glyph::Cut,
+        ("pasteMenuItem", _) => Glyph::Paste,
+        ("deleteMenuItem", _) => Glyph::Trash,
+        _ => return None,
+    })
+}
+
+impl SidebarMenuGlyph {
+    fn image(self, dark: bool) -> tauri::image::Image<'static> {
+        const SIZE: usize = 16;
+        const PIXELS: usize = SIZE * SIZE;
+        const MASKS: &[u8; PIXELS * (SidebarMenuGlyph::PinSolid as usize + 1)] =
+            &include!("../icons/sidebar-context-menu-alpha.in");
+        let offset = self as usize * PIXELS;
+        let gray = if dark { 232 } else { 47 };
+        let rgba = MASKS[offset..offset + PIXELS]
+            .iter()
+            .flat_map(|alpha| [gray, gray, gray, *alpha])
+            .collect();
+        tauri::image::Image::new_owned(rgba, SIZE as u32, SIZE as u32)
+    }
+}
+// END_BLOCK_SIDEBAR_CONTEXT_ICONS
 
 fn context_menu_native_id(token: u64, item_index: usize) -> String {
     format!("{CONTEXT_MENU_EVENT_PREFIX}{token}:{item_index}")
@@ -480,6 +556,13 @@ pub fn standard_menu() -> Vec<MenuItem> {
                     label: "New Tab".to_string(),
                     command: Some("newTab".to_string()),
                     accelerator: Some("CmdOrCtrl+N".to_string()),
+                    items: None,
+                },
+                MenuItem {
+                    id: "file.new-window".to_string(),
+                    label: "New Window".to_string(),
+                    command: Some("newWindow".to_string()),
+                    accelerator: Some("CmdOrCtrl+Shift+N".to_string()),
                     items: None,
                 },
                 MenuItem {
@@ -684,6 +767,13 @@ pub fn standard_menu() -> Vec<MenuItem> {
                     id: "view.toggle-tabbar".to_string(),
                     label: "Toggle Tab Bar".to_string(),
                     command: Some("toggleTabBar".to_string()),
+                    accelerator: None,
+                    items: None,
+                },
+                MenuItem {
+                    id: "view.open-documents".to_string(),
+                    label: "Open documents".to_string(),
+                    command: None,
                     accelerator: None,
                     items: None,
                 },
@@ -1007,12 +1097,20 @@ pub fn build_native_menu<R: tauri::Runtime>(
     handle: &tauri::AppHandle<R>,
 ) -> tauri::Result<tauri::menu::Menu<R>> {
     use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
+    use tauri::Manager;
+
+    let tab_bar_checked = handle.state::<crate::m005_prefs::PrefsState>().startup_tab_bar_visibility();
 
     // ── File menu ────────────────────────────────────────────────────
-    let file_submenu = SubmenuBuilder::new(handle, "File")
+    let file_submenu = SubmenuBuilder::with_id(handle, "file", "File")
         .item(
             &MenuItemBuilder::with_id("file.new-tab", "New Tab")
                 .accelerator("CmdOrCtrl+N")
+                .build(handle)?,
+        )
+        .item(
+            &MenuItemBuilder::with_id("file.new-window", "New Window")
+                .accelerator("CmdOrCtrl+Shift+N")
                 .build(handle)?,
         )
         .item(
@@ -1114,8 +1212,14 @@ pub fn build_native_menu<R: tauri::Runtime>(
                         .build(handle)?,
                 )
                 .build()?,
-        )
-        .build()?;
+        );
+
+    #[cfg(not(target_os = "macos"))]
+    let file_submenu = file_submenu.separator().item(
+        &MenuItemBuilder::with_id("file.quit", "Quit Mark").build(handle)?,
+    );
+
+    let file_submenu = file_submenu.build()?;
 
     // ── Edit menu ────────────────────────────────────────────────────
     let edit_submenu = SubmenuBuilder::new(handle, "Edit")
@@ -1284,7 +1388,7 @@ pub fn build_native_menu<R: tauri::Runtime>(
         ])
         .build()?;
 
-    let view_submenu = SubmenuBuilder::new(handle, "View")
+    let view_submenu = SubmenuBuilder::with_id(handle, "view", "View")
         .item(
             &tauri::menu::CheckMenuItemBuilder::with_id("view.toggle-sidebar", "Toggle Sidebar")
                 .checked(true)
@@ -1293,9 +1397,10 @@ pub fn build_native_menu<R: tauri::Runtime>(
         )
         .item(
             &tauri::menu::CheckMenuItemBuilder::with_id("view.toggle-tabbar", "Toggle Tab Bar")
-                .checked(true)
+                .checked(tab_bar_checked)
                 .build(handle)?,
         )
+        .item(&MenuItemBuilder::with_id("view.open-documents", "Open documents").build(handle)?)
         .item(
             // C-40 T-003: the «On this page» outline rail (default on —
             // matches the renderer's outlineRailVisible default). The
@@ -1576,6 +1681,149 @@ pub fn build_native_menu<R: tauri::Runtime>(
 
 // END_BLOCK build_native_menu
 
+pub(crate) fn dispatch_application_menu(
+    app: &tauri::AppHandle,
+    command: &str,
+    origin: Option<&crate::m001_editor_windows::EditorTarget>,
+) {
+    use tauri::Manager;
+
+    let editors = app.state::<crate::m001_editor_windows::EditorWindows>();
+    if origin.is_some_and(|editor| editors.ready_target(editor.label()).as_ref() != Some(editor)) {
+        return;
+    }
+    if command == "file.new-window" {
+        let handle = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(error) = crate::m_v1_compat::mt_cmd_new_editor_window(handle).await {
+                safe_eprintln!("[menu][new_window][BLOCK_CREATE_FAILED reason={error}]");
+            }
+        });
+        return;
+    }
+    if command == "file.quit" {
+        let quit = crate::m001_save_close::run_application_quit(app.clone());
+        tauri::async_runtime::spawn(async move {
+            if let Err(error) = quit.await {
+                safe_eprintln!("[menu][quit][BLOCK_QUIT_FAILED reason={error}]");
+            }
+        });
+        return;
+    }
+    if command == "file.preferences" {
+        let handle = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(error) = crate::m_v1_compat::mt_open_setting_window(handle).await {
+                safe_eprintln!("[menu][settings][BLOCK_OPEN_FAILED reason={error}]");
+            }
+        });
+        return;
+    }
+
+    if origin.is_none() {
+        if let Some(settings) = app.get_webview_window("settings").filter(|window| window.is_focused().unwrap_or(false)) {
+            if command == "file.close-tab" {
+                let _ = settings.close();
+            }
+            return;
+        }
+    }
+    dispatch_focused_editor_command(app, command, origin);
+}
+
+pub(crate) fn dispatch_focused_editor_command<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    command: &str,
+    origin: Option<&crate::m001_editor_windows::EditorTarget>,
+) {
+    use tauri::Manager;
+
+    let editors = app.state::<crate::m001_editor_windows::EditorWindows>();
+    let target = origin.cloned().or_else(|| editors.attention_target());
+    let Some(target) = target else { return; };
+    let event = match command {
+        "view.open-documents" => "mt::open-documents-menu-invoked",
+        "view.toggle-tabbar" => "mt::toggle-tabbar-menu-invoked",
+        _ => "mt::editor-menu-invoked",
+    };
+    if let Err(error) = target.emit_private(app, event, command) {
+        safe_eprintln!("[menu][focused_editor][BLOCK_EMIT_FAILED reason={error}]");
+    }
+}
+
+fn valid_native_command_label(label: &str) -> bool {
+    !label.trim().is_empty() && label.chars().count() <= 80 && !label.chars().any(char::is_control)
+}
+
+#[tauri::command]
+pub async fn mt_menu_set_open_documents_label(
+    app: tauri::AppHandle,
+    label: String,
+) -> Result<(), String> {
+    if !valid_native_command_label(&label) {
+        return Err("invalid Open documents menu label".into());
+    }
+    let menu = app.menu().ok_or("no app menu")?;
+    let view = menu.get("view").ok_or("missing View menu")?;
+    let submenu = view.as_submenu().ok_or("invalid View menu")?;
+    let item = submenu.get("view.open-documents").ok_or("missing Open documents menu item")?;
+    let command = item.as_menuitem().ok_or("invalid Open documents menu item")?;
+    command.set_text(label).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn mt_menu_set_new_window_label(app: tauri::AppHandle, label: String) -> Result<(), String> {
+    if !valid_native_command_label(&label) {
+        return Err("invalid New Window menu label".into());
+    }
+    let menu = app.menu().ok_or("no app menu")?;
+    let file = menu.get("file").ok_or("missing File menu")?;
+    let submenu = file.as_submenu().ok_or("invalid File menu")?;
+    let item = submenu.get("file.new-window").ok_or("missing New Window menu item")?;
+    item.as_menuitem().ok_or("invalid New Window menu item")?
+        .set_text(label).map_err(|error| error.to_string())
+}
+
+fn is_application_action(command: &str) -> bool {
+    matches!(command, "file.new-window" | "file.preferences" | "file.quit")
+}
+
+fn copy_application_popup_item<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    item: &tauri::menu::MenuItemKind<R>,
+    token: u64,
+    commands: &mut Vec<String>,
+    can_edit: bool,
+) -> tauri::Result<tauri::menu::MenuItemKind<R>> {
+    use tauri::menu::{CheckMenuItemBuilder, MenuItemBuilder, MenuItemKind, Submenu};
+    let command = item.id().as_ref();
+    let enabled = can_edit || is_application_action(command);
+    match item {
+        MenuItemKind::Submenu(original) => {
+            let submenu = Submenu::new(app, original.text()?, original.is_enabled()?)?;
+            for child in original.items()? {
+                submenu.append(&copy_application_popup_item(app, &child, token, commands, can_edit)?)?;
+            }
+            Ok(MenuItemKind::Submenu(submenu))
+        }
+        MenuItemKind::MenuItem(original) => {
+            let id = context_menu_native_id(token, commands.len());
+            let copy = MenuItemBuilder::with_id(id, original.text()?)
+                .enabled(enabled && original.is_enabled()?).build(app)?;
+            commands.push(command.into());
+            Ok(MenuItemKind::MenuItem(copy))
+        }
+        MenuItemKind::Check(original) => {
+            let id = context_menu_native_id(token, commands.len());
+            let copy = CheckMenuItemBuilder::with_id(id, original.text()?)
+                .enabled(enabled && original.is_enabled()?).checked(original.is_checked()?).build(app)?;
+            commands.push(command.into());
+            Ok(MenuItemKind::Check(copy))
+        }
+        _ => Ok(item.clone()),
+    }
+}
+
 #[tauri::command]
 pub async fn mt_window_popup_app_menu(
     app: tauri::AppHandle,
@@ -1584,12 +1832,33 @@ pub async fn mt_window_popup_app_menu(
     y: f64,
 ) -> Result<(), String> {
     use tauri::menu::{ContextMenu, Menu};
-    use tauri::{LogicalPosition, Position};
+    use tauri::{LogicalPosition, Manager, Position};
 
-    let menu: Menu<tauri::Wry> = app.menu().ok_or("no app menu set")?;
+    let installed = app.menu().ok_or("no app menu set")?;
+    let editors = app.state::<crate::m001_editor_windows::EditorWindows>();
+    let origin = editors.ready_target(window.label());
+    let token = NEXT_CONTEXT_MENU_TOKEN.fetch_add(1, Ordering::Relaxed);
+    let mut commands = Vec::new();
+    let mut run = || -> tauri::Result<_> {
+        let popup = Menu::new(&app)?;
+        for item in installed.items()? {
+            popup.append(&copy_application_popup_item(&app, &item, token, &mut commands, origin.is_some())?)?;
+        }
+        Ok(popup)
+    };
+    let menu = run().map_err(|error| format!("popup setup failed: {error}"))?;
+    register_pending_context_menu(token, commands);
     let pos = Position::Logical(LogicalPosition::new(x, y));
-    menu.popup_at(window, pos)
-        .map_err(|e| format!("popup failed: {e}"))
+    if let Err(error) = menu.popup_at(window, pos) {
+        take_pending_context_menu(token);
+        return Err(format!("popup failed: {error}"));
+    }
+    if let Some(command) = await_pending_context_menu(token, CONTEXT_MENU_SELECTION_GRACE).await {
+        if origin.is_some() || is_application_action(&command) {
+            dispatch_application_menu(&app, &command, origin.as_ref());
+        }
+    }
+    Ok(())
 }
 
 // START_CONTRACT: mt_window_popup_context_menu
@@ -1607,8 +1876,9 @@ pub async fn mt_window_popup_context_menu(
     items: Vec<ContextMenuItemSpec>,
     x: f64,
     y: f64,
+    with_icons: Option<bool>,
 ) -> Result<Option<String>, String> {
-    use tauri::menu::{ContextMenu, Menu, MenuItemBuilder, PredefinedMenuItem};
+    use tauri::menu::{ContextMenu, IconMenuItemBuilder, Menu, MenuItemBuilder, PredefinedMenuItem};
     use tauri::{LogicalPosition, Position};
 
     let validated = validate_context_menu_items(items)?;
@@ -1616,6 +1886,7 @@ pub async fn mt_window_popup_context_menu(
     let menu = Menu::new(&app)
         .map_err(|error| format!("{MT_CONTEXT_MENU_POPUP_FAILED}: {error}"))?;
     let mut public_ids = Vec::new();
+    let dark = with_icons == Some(true) && window.theme().ok() == Some(tauri::Theme::Dark);
 
     for item in validated {
         match item {
@@ -1639,14 +1910,26 @@ pub async fn mt_window_popup_context_menu(
                 menu.append(&native_item)
                     .map_err(|error| format!("{MT_CONTEXT_MENU_POPUP_FAILED}: {error}"))?;
             }
-            ValidatedContextMenuItem::Item { id, label, enabled } => {
+            ValidatedContextMenuItem::Item { id, label, enabled, appearance } => {
                 let native_id = context_menu_native_id(token, public_ids.len());
-                let native_item = MenuItemBuilder::with_id(native_id, label)
-                    .enabled(enabled)
-                    .build(&app)
-                    .map_err(|error| format!("{MT_CONTEXT_MENU_POPUP_FAILED}: {error}"))?;
-                menu.append(&native_item)
-                    .map_err(|error| format!("{MT_CONTEXT_MENU_POPUP_FAILED}: {error}"))?;
+                let glyph = if with_icons == Some(true) { sidebar_menu_glyph(&id, appearance) } else { None };
+                let icon_item = glyph.and_then(|glyph| {
+                    IconMenuItemBuilder::with_id(native_id.clone(), label.clone())
+                        .enabled(enabled)
+                        .icon(glyph.image(dark))
+                        .build(&app)
+                        .ok()
+                });
+                let append = if let Some(icon_item) = icon_item {
+                    menu.append(&icon_item)
+                } else {
+                    let native_item = MenuItemBuilder::with_id(native_id, label)
+                        .enabled(enabled)
+                        .build(&app)
+                        .map_err(|error| format!("{MT_CONTEXT_MENU_POPUP_FAILED}: {error}"))?;
+                    menu.append(&native_item)
+                };
+                append.map_err(|error| format!("{MT_CONTEXT_MENU_POPUP_FAILED}: {error}"))?;
                 public_ids.push(id);
             }
         }
@@ -1810,16 +2093,38 @@ pub(crate) fn set_app_menu_check<R: tauri::Runtime>(
 #[tauri::command]
 pub async fn mt_menu_set_checked(
     app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
     id: String,
     checked: bool,
 ) -> Result<bool, String> {
+    use tauri::Manager;
+
+    let editors = app.state::<crate::m001_editor_windows::EditorWindows>();
+    if editors.attention_target().as_ref().is_none_or(|editor| editor.label() != window.label()) {
+        return Ok(false);
+    }
     set_app_menu_check(&app, &id, checked)
 }
+
 // END_BLOCK_MT_MENU_SET_CHECKED
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_command_label_checks_blank_controls_and_unicode_length() {
+        assert!(valid_native_command_label("New Window"));
+        assert!(valid_native_command_label("Открытые документы…"));
+        let limit = "文".repeat(80);
+        assert!(valid_native_command_label(&limit));
+        assert!(!valid_native_command_label(&(limit + "文")));
+
+        assert!(!valid_native_command_label(""));
+        assert!(!valid_native_command_label("    "));
+        assert!(!valid_native_command_label("Open\nDocuments"));
+        assert!(!valid_native_command_label("New\u{007f}Window"));
+    }
 
     fn ctx_item(id: &str, label: &str) -> ContextMenuItemSpec {
         ContextMenuItemSpec {
@@ -1828,6 +2133,7 @@ mod tests {
             item_type: None,
             enabled: None,
             role: None,
+            appearance: None,
         }
     }
 
@@ -1838,6 +2144,7 @@ mod tests {
             item_type: None,
             enabled: None,
             role: Some(role.to_string()),
+            appearance: None,
         }
     }
 
@@ -1932,6 +2239,7 @@ mod tests {
                     // id to the renderer help.rollback command.
                     | "help.rollback"
                     | "view.command-palette"
+                    | "view.open-documents"
                     | "view.outline"
                     | "view.status-bar"
                     | "view.lock-document"
@@ -2350,6 +2658,26 @@ mod tests {
     // END_BLOCK_HELP_C57_TESTS
 
     #[test]
+    fn sidebar_context_icons_are_fixed_and_preserve_pin_state() {
+        let normal = sidebar_menu_glyph("pinFile", Some(ContextMenuAppearance::Pin))
+            .unwrap().image(false);
+        let dark = sidebar_menu_glyph("pinFile", Some(ContextMenuAppearance::Pin))
+            .unwrap().image(true);
+        let pinned = sidebar_menu_glyph("pinFile", Some(ContextMenuAppearance::Unpin))
+            .unwrap().image(false);
+        assert_eq!((normal.width(), normal.height()), (16, 16));
+        assert_eq!((dark.width(), dark.height()), (16, 16));
+        assert_ne!(normal.rgba(), pinned.rgba());
+        assert!(normal.rgba().chunks_exact(4).any(|pixel| pixel[3] > 0));
+        for (light_pixel, dark_pixel) in normal.rgba().chunks_exact(4).zip(dark.rgba().chunks_exact(4)) {
+            assert_eq!(light_pixel[3], dark_pixel[3]);
+            assert_eq!(light_pixel[..3], [47; 3]);
+            assert_eq!(dark_pixel[..3], [232; 3]);
+        }
+        assert!(sidebar_menu_glyph("other", Some(ContextMenuAppearance::Unpin)).is_none());
+    }
+
+    #[test]
     fn context_menu_payload_preserves_item_separator_and_enabled_state() {
         let items = vec![
             ContextMenuItemSpec {
@@ -2357,6 +2685,7 @@ mod tests {
                 label: Some("Copy Path".into()),
                 item_type: None,
                 role: None,
+                appearance: None,
                 enabled: Some(false),
             },
             ContextMenuItemSpec {
@@ -2364,6 +2693,7 @@ mod tests {
                 label: None,
                 item_type: Some("separator".into()),
                 role: None,
+                appearance: None,
                 enabled: None,
             },
         ];
@@ -2375,6 +2705,7 @@ mod tests {
                     id: "copyPath".into(),
                     label: "Copy Path".into(),
                     enabled: false,
+                    appearance: None,
                 },
                 ValidatedContextMenuItem::Separator,
             ]
@@ -2388,6 +2719,7 @@ mod tests {
             label: Some("Copy Path".into()),
             item_type: None,
             role: None,
+            appearance: None,
             enabled: None,
         };
         let duplicate_error = validate_context_menu_items(vec![duplicate.clone(), duplicate])
@@ -2400,6 +2732,7 @@ mod tests {
             label: None,
             item_type: Some("separator".into()),
             role: None,
+            appearance: None,
             enabled: None,
         }])
         .unwrap_err();
@@ -2417,6 +2750,21 @@ mod tests {
         assert_eq!(take_pending_context_menu(token).as_deref(), Some("copyPath"));
         assert!(!capture_context_menu_selection("file.save"));
         assert!(!capture_context_menu_selection(&native_id));
+    }
+
+    #[test]
+    fn popup_view_selections_stay_with_their_own_invocations() {
+        let first = NEXT_CONTEXT_MENU_TOKEN.fetch_add(1, Ordering::Relaxed);
+        let second = NEXT_CONTEXT_MENU_TOKEN.fetch_add(1, Ordering::Relaxed);
+        let view_items = vec!["view.toggle-tabbar".into(), "view.open-documents".into()];
+        register_pending_context_menu(first, view_items.clone());
+        register_pending_context_menu(second, view_items);
+
+        assert!(capture_context_menu_selection(&context_menu_native_id(second, 1)));
+        assert!(!pending_context_menu_has_selection(first));
+        assert!(capture_context_menu_selection(&context_menu_native_id(first, 0)));
+        assert_eq!(take_pending_context_menu(first).as_deref(), Some("view.toggle-tabbar"));
+        assert_eq!(take_pending_context_menu(second).as_deref(), Some("view.open-documents"));
     }
 
     #[tokio::test]
@@ -2486,6 +2834,7 @@ mod tests {
                 item_type: None,
                 enabled: None,
                 role: None,
+                appearance: None,
             },
             ContextMenuItemSpec {
                 id: None,
@@ -2493,6 +2842,7 @@ mod tests {
                 item_type: Some("separator".to_string()),
                 enabled: None,
                 role: None,
+                appearance: None,
             },
         ])
         .expect("mixed spec must validate");

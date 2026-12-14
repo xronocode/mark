@@ -110,6 +110,7 @@
 //   captureExportPin - C-EXPORT-DOCUMENT-PIN: one immutable per-run pin captured at handleExport entry (owner, contentRevision, pathname, documentDir, filename, firstHeading, baselineDigest, baselineStat) and never re-derived from live state.
 //   verifyExportPin - C-EXPORT-DOCUMENT-PIN: post-await identity guard compared against the pin (rendered surface once established plus live tab token/revision); refusal = exactly one localized notice plus the count-only BLOCK_EXPORT_PIN_MISMATCH marker, no dispatch and no embed pass.
 //   handleCopyAsHtml - Copies selection (or whole document) to the clipboard as rich text/html (C-3).
+//   matchesRenderedCopy - Validates a tab-menu copy request against the selected and rendered document lifetimes.
 //   copyRenderedAsPlainText - Shared C-12/C-32 render → convert → single text/plain write pipeline.
 //   diffGuarded - M-031: document-mutating bus handlers become no-ops while the diff view replaces the editing surface.
 //   handleCopyAsPlainText - Copies selection (or whole document) as markup-free plain text (C-12).
@@ -146,6 +147,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-TAB-STRIP-DEFAULT: guard rendered tab-menu copy and its fallback with document ownership.
 //   2026-11-24 heading-jump alignment fix: a heading jump (scroll-to-header — outline rail, Go to Heading, anchor links, guide deep link, problems panel) lands its heading 60 px below the scroll container's top edge (HEADING_JUMP_OFFSET_Y, measured from the same edge as the C-19 scrollspy band, now the named TOC_ACTIVE_BAND_Y = 80). The jump used to land the heading at the viewport-absolute STANDAR_Y (320) — below the 80 px band — so the outline kept the PREVIOUS section current after a click. Search-highlight and cursor scrolls keep STANDAR_Y.
 //   2026-11-24 C-SURFACE-OWNERSHIP (v1.37.0): the four surface answers are
 //   owned in one place — the START_BLOCK_SURFACE_OWNERSHIP block defines
@@ -1643,15 +1645,23 @@ const handleCopyPaste = (type) => {
 
 // START_CONTRACT: handleCopyAsHtml
 //   PURPOSE: Put the selection (or whole document when nothing is selected) on the clipboard as rich HTML for email paste.
-//   INPUTS: { none - reads Muya selection state (range / table cells / image) }
+//   INPUTS: { optional owner - require the exact rendered tab-menu target; reads Muya selection state (range / table cells / image) }
 //   OUTPUTS: { Promise<void> - resolves after the clipboard write attempt }
 //   SIDE_EFFECTS: Regenerates HTML from the markdown via muya's marked (editor options), sanitizes with DOMPurify EXPORT config, writes text/html + text/plain via the native clipboard-manager plugin; on plugin failure warns, notifies, and retries through Muya's execCommand copy event if the editor is still alive.
 //   LINKS: C-3; .grace/graph/runtime.xml M-011 fn-handleCopyAsHtml; commands/index.js edit.copy-as-html
 // END_CONTRACT: handleCopyAsHtml
 // START_BLOCK_COPY_AS_HTML
-const handleCopyAsHtml = async () => {
+const matchesRenderedCopy = (owner) => {
+  if (!owner) return true
+  const file = currentFile.value
+  return !isMirrorSurface.value && !editorStore.documentWindowClosing &&
+    renderedTabId === owner.id && renderedDocumentOwner?.documentToken === owner.documentToken &&
+    file?.documentToken === owner.documentToken && file?.pathname === owner.pathname
+}
+
+const handleCopyAsHtml = async (owner) => {
   const ed = editor.value
-  if (!ed) return
+  if (!ed || !matchesRenderedCopy(owner)) return
   // Markdown text of whatever is selected — DOM range, table cells,
   // or image (muya getCopyData mirrors the copy handlers' special
   // cases). Falls back to the whole document when nothing is selected.
@@ -1681,7 +1691,7 @@ const handleCopyAsHtml = async () => {
     // execCommand only works under a webview gesture (command palette);
     // from the menu it will silently no-op, so always tell the user.
     notice.notify({ title: t('error.copyError'), type: 'warning' })
-    if (editor.value) {
+    if (editor.value && matchesRenderedCopy(owner)) {
       editor.value.copyAsRich()
     }
   }
@@ -1740,18 +1750,20 @@ const handleCopyAsPlainText = () =>
 
 // START_CONTRACT: handleCopyAsStructuredText
 //   PURPOSE: Put the selection (or whole document) on the clipboard as plain text that keeps the document structure.
-//   INPUTS: { none - reads Muya selection state via getCopyData }
+//   INPUTS: { optional owner - require the exact rendered tab-menu target; reads Muya selection state via getCopyData }
 //   OUTPUTS: { Promise<void> - resolves after the clipboard write attempt }
 //   SIDE_EFFECTS: copyRenderedAsPlainText with util/structuredText.js htmlToStructuredText; failure warns with the anchored marker and notifies.
 //   LINKS: C-32; util/structuredText.js; C-12 handleCopyAsPlainText; commands/index.js edit.copy-as-structured-text
 // END_CONTRACT: handleCopyAsStructuredText
 // START_BLOCK_COPY_AS_STRUCTURED_TEXT
-const handleCopyAsStructuredText = () =>
-  copyRenderedAsPlainText(
+const handleCopyAsStructuredText = (owner) => {
+  if (!matchesRenderedCopy(owner)) return
+  return copyRenderedAsPlainText(
     htmlToStructuredText,
     '[Editor][handleCopyAsStructuredText][BLOCK_COPY_AS_STRUCTURED_TEXT]',
     structuredMarkedOptions
   )
+}
 // END_BLOCK_COPY_AS_STRUCTURED_TEXT
 
 // START_CONTRACT: handleCopyAsMarkdown

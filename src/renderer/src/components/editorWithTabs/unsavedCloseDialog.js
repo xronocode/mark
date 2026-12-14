@@ -15,6 +15,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   C-EDITOR-MULTIWINDOW: an aborted App Quit closes only its own confirmation.
 //   LAST_CHANGE: v1.0.0 - 2026-10-20 FIX-011 (C-FIX-011-UNTITLED-CLOSE-ACTIONS):
 //   new module. The dirty-tab close confirm now exposes the owner-approved
 //   action model — default Save & Close (for an untitled tab it leads into
@@ -40,7 +41,11 @@ export const UNSAVED_CLOSE_ACTIONS = Object.freeze({
 // finish(), which is idempotent: Escape, the close glyph and a backdrop
 // click resolve CANCEL — the nondestructive default for an ambiguous
 // dismissal — never discard.
-export const askUnsavedClose = ({ filename = '', named = false, kind = 'close', filenames = [] } = {}) => new Promise((resolve) => {
+export const askUnsavedClose = ({ filename = '', named = false, kind = 'close', filenames = [], signal } = {}) => new Promise((resolve) => {
+  if (signal?.aborted) {
+    resolve(UNSAVED_CLOSE_ACTIONS.CANCEL)
+    return
+  }
   const t = (key, values) => i18n.global.t(`documentOperations.${key}`, values)
   const priorFocus = document.activeElement
   const overlay = document.createElement('div')
@@ -100,6 +105,7 @@ export const askUnsavedClose = ({ filename = '', named = false, kind = 'close', 
   const finish = (action) => {
     if (finished) return
     finished = true
+    signal?.removeEventListener('abort', onAbort)
     box.removeEventListener('keydown', onKeydown)
     overlay.removeEventListener('mousedown', onBackdrop)
     overlay.remove()
@@ -126,6 +132,7 @@ export const askUnsavedClose = ({ filename = '', named = false, kind = 'close', 
   const onBackdrop = (event) => {
     if (event.target === overlay) finish(UNSAVED_CLOSE_ACTIONS.CANCEL)
   }
+  const onAbort = () => finish(UNSAVED_CLOSE_ACTIONS.CANCEL)
 
   discardBtn.addEventListener('click', () => finish(UNSAVED_CLOSE_ACTIONS.DISCARD))
   cancelBtn.addEventListener('click', () => finish(UNSAVED_CLOSE_ACTIONS.CANCEL))
@@ -133,6 +140,7 @@ export const askUnsavedClose = ({ filename = '', named = false, kind = 'close', 
   closeBtn.addEventListener('click', () => finish(UNSAVED_CLOSE_ACTIONS.CANCEL))
   box.addEventListener('keydown', onKeydown)
   overlay.addEventListener('mousedown', onBackdrop)
+  signal?.addEventListener('abort', onAbort, { once: true })
 
   // The default action is focused, so Enter saves; nothing defaults to a
   // discard path.

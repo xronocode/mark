@@ -10,10 +10,10 @@
  *
  * Usage:
  *   npx playwright test tests/e2e/showcase-screenshots.spec.ts
+ * The frames are saved in the Playwright run's output directory.
  */
 import { test } from '@playwright/test'
 import { installTauriShim } from './fixtures/tauri-shim'
-import * as fs from 'fs'
 
 // --- Frame content: each highlights a different feature at viewport top ---
 
@@ -481,11 +481,9 @@ test.describe('showcase screenshots', () => {
 
       await page.waitForTimeout(500)
 
-      fs.mkdirSync('screenshots', { recursive: true })
-
       const idx = String(i).padStart(2, '0')
       await page.screenshot({
-        path: `screenshots/showcase-${idx}-${name}.png`,
+        path: test.info().outputPath(`showcase-${idx}-${name}.png`),
         type: 'png',
         clip: { x: 0, y: 0, width: 1280, height: 800 }
       })

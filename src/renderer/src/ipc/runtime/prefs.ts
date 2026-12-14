@@ -7,6 +7,7 @@
 //   STATUS:  Phase-B3 step-1 lite shipped.
 //
 // CHANGE_SUMMARY:
+//   - C-READING-POSITION-CAS: expose a conditional committed write of the position key.
 //   - 2026-04-29 B3-step-1: initial facade.
 //   - 2026-11-21 C-SESSION-WRITE-ATOMICITY: add the setMany batch wrapper —
 //     the session profile goes to the backend as ONE mt_prefs_set_many
@@ -22,9 +23,15 @@
 //     M-013-A contract stays untouched.
 
 import { ipcInvoke } from '../contract'
+import type { PinIntent } from '../contract'
 import { invoke as rawInvoke } from '@tauri-apps/api/core'
 
 export const ipcPrefs = {
+  mutatePin(intent: PinIntent): Promise<boolean> {
+    return ipcInvoke('mt::prefs::mutate_pin', { intent })
+  },
+
+
   /** Read a single pref. Returns null if key is absent. */
   async get<T = unknown>(key: string): Promise<T | null> {
     const v = await ipcInvoke('mt::prefs::get', { key })
@@ -32,8 +39,14 @@ export const ipcPrefs = {
   },
 
   /** Write a single pref. Persists synchronously to disk (atomic). */
-  set(key: string, value: unknown): Promise<void> {
-    return ipcInvoke('mt::prefs::set', { key, value })
+  async set(key: string, value: unknown): Promise<void> {
+    await ipcInvoke('mt::prefs::set', { key, value })
+  },
+
+  async compareFilePositions(expected: unknown, value: unknown): Promise<boolean> {
+    return (await ipcInvoke('mt::prefs::set', {
+      key: 'filePositions', value, positionCompare: { expected }
+    })) === true
   },
 
   /**

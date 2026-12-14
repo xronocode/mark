@@ -74,8 +74,19 @@ const installBackend = (docs: Record<string, string>) => {
       const raw = localStorage.getItem('e2e-prefs:' + key)
       return raw === null ? null : JSON.parse(raw)
     },
-    mt_prefs_set: ({ key, value }: { key: string; value: unknown }) => {
-      localStorage.setItem('e2e-prefs:' + key, JSON.stringify(value))
+    mt_prefs_set: ({ key, value, positionCompare }: {
+      key: string
+      value: unknown
+      positionCompare?: { expected: unknown }
+    }) => {
+      const storageKey = 'e2e-prefs:' + key
+      if (positionCompare) {
+        if (key !== 'filePositions') throw Error('MT_PREFS_POSITION_COMPARE_KEY')
+        const committed = localStorage.getItem(storageKey)
+        if (JSON.stringify(positionCompare.expected) !== (committed ?? 'null')) return false
+      }
+      localStorage.setItem(storageKey, JSON.stringify(value))
+      return positionCompare ? true : null
     },
     mt_fs_stat: (arg: unknown) => {
       const a = arg as any
@@ -320,7 +331,7 @@ test('C-5: a stale entry from a longer revision clamps into the document', async
   expect(landed === 'NOT FOUND' || landed.startsWith(paraText.slice(0, 10))).toBe(true)
 })
 
-test('C-9: a navigation burst coalesces to at most one prefs write', async ({ page }) => {
+test('C-9: a navigation burst coalesces to one committed prefs write', async ({ page }) => {
   const B = '/tmp/pm-burst-b.md'
   await page.addInitScript(installBackend, { [B]: doc(B, 'Burst Doc') })
   await bootEditor(page)
@@ -336,5 +347,5 @@ test('C-9: a navigation burst coalesces to at most one prefs write', async ({ pa
   expect(during - writesBefore).toBe(0) // nothing per-event
   await page.waitForTimeout(1500) // flush fires
   const after = await page.evaluate(() => (window as any).__positionWrites)
-  expect(after - writesBefore).toBeLessThanOrEqual(1) // one coalesced write
+  expect(after - writesBefore).toBe(1)
 })

@@ -1,0 +1,44 @@
+<GraceChangePlan graceVersion="4.0" status="approved">
+  <C-FS-SAVE-DURABILITY-NOTICE>
+    <IntentSummary>Carry the native uncertainty signal through the editor's existing failure, notice and retry paths.</IntentSummary>
+    <BaselineAssertions><MustExist><Value>M-011</Value></MustExist></BaselineAssertions>
+    <TargetAssertions>
+      <MustVerify><Module>M-011</Module></MustVerify>
+      <MustPassCommand><Command budgetSeconds="120">node node_modules/vitest/vitest.mjs run tests/renderer/util/document-operations.test.js tests/renderer/i18n/locale-keys.test.js tests/renderer/components/document-save-surfaces.test.js</Command></MustPassCommand>
+    </TargetAssertions>
+    <DurableScope>
+      <GraphAnchors><M-011 /></GraphAnchors>
+      <VerificationAnchors><V-M-011 /></VerificationAnchors>
+    </DurableScope>
+    <ObservedWriteScope>
+      <File>.grace/graph/runtime.xml</File>
+      <File>.grace/verification/runtime.xml</File>
+      <File>src/renderer/src/util/documentOperations.js</File>
+      <File>src/renderer/src/store/editor.js</File>
+      <File>tests/renderer/util/document-operations.test.js</File>
+      <File>tests/renderer/i18n/locale-keys.test.js</File>
+      <File>static/locales/de.json</File>
+      <File>static/locales/en.json</File>
+      <File>static/locales/es.json</File>
+      <File>static/locales/fr.json</File>
+      <File>static/locales/ja.json</File>
+      <File>static/locales/ko.json</File>
+      <File>static/locales/pt.json</File>
+      <File>static/locales/ru.json</File>
+      <File>static/locales/zh-CN.json</File>
+      <File>static/locales/zh-TW.json</File>
+    </ObservedWriteScope>
+    <ImplementationPlan>
+      <T-001>
+        <Title>Explain a visible write whose durability remains uncertain</Title>
+        <DependsOn></DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>Recognize the native uncertainty code using the existing failure path. Report a dedicated localized message with the normal retry action.</Criterion>
+          <Criterion>Prove Save As does not change the path or checkpoint and Close and Quit cannot commit on an uncertain result. Retry after editing and verify the fresh snapshot is acknowledged.</Criterion>
+          <Criterion>Check all ten shipped locale tables for a nonempty message distinct from the generic failure notice.</Criterion>
+        </AcceptanceCriteria>
+        <Verification><Command budgetSeconds="120">node node_modules/vitest/vitest.mjs run tests/renderer/util/document-operations.test.js tests/renderer/i18n/locale-keys.test.js tests/renderer/components/document-save-surfaces.test.js</Command></Verification>
+      </T-001>
+    </ImplementationPlan>
+  </C-FS-SAVE-DURABILITY-NOTICE>
+</GraceChangePlan>

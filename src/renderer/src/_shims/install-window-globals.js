@@ -62,10 +62,12 @@
 //     from the backend's matchStart/matchEnd bounds; the fabricated
 //     "column + snippet.length" end is gone.
 
+//   - 2026-12-13 Retry incomplete local PNG reads before creating a blob URL.
 // END_MODULE_CONTRACT
 // START_MODULE_MAP
 //   MAP_MODE: SIDE_EFFECT — installs window.* globals on import; exports nothing.
 //   window.electron / window.fileUtils / window.path / window.commandExists / window.i18nUtils — the installed surface.
+//   window.__markImageLoader — read local image bytes and return a blob URL.
 // END_MODULE_MAP
 //
 import * as posixPath from 'path-browserify'
@@ -96,6 +98,7 @@ import { listen as _tauriListen, once as _tauriOnce, emit as _tauriEmit } from '
 // import-time window.electron readers; pinned by
 // tests/renderer/_shims/install-window-globals.test.js).
 import { translateSearchEvent } from './search-event-translation'
+import { listenEditorEvent, PRIVATE_EDITOR_CHANNELS } from '@/ipc/contract/listener'
 
 // ─── URL args parity with v1.2.3 main process ─────────────────────────
 // In Electron, the main process appended `?udp=<path>&wid=0&type=editor`
@@ -360,13 +363,22 @@ const fileUtils = {
 //   - tmpDir / resourcesPath → static lookups; OS.tempdir() via
 //     @tauri-apps/plugin-os when wired
 
+let editorSessionRevision = 0
+
 const electron = {
+  commitEditorSession: snapshot => _tauriInvoke('mt_commit_editor_session', {
+    revision: ++editorSessionRevision, snapshot
+  }),
+  reopenClosedFiles: (entries) => _tauriInvoke('mt_reopen_closed_files', { entries }),
   // ipcRenderer surface — minimal compat with v1 raw access
   ipcRenderer: {
     invoke: async (channel, ...args) => {
       // v1 channels use mt::xxx-yyy::zzz; Tauri commands cannot contain
       // hyphens (Rust identifier rules), so we map '::' AND '-' to '_'.
       const invoke = _tauriInvoke
+      if (channel === 'mt::fs-trash-item') {
+        return invoke('mt_fs_trash_item', { path: args[0] })
+      }
       const tauriCmd = channel.replace(/::/g, '_').replace(/-/g, '_')
       // Tauri 2 invoke requires the body to be a JSON OBJECT (named
       // params). v1 IPC convention sent positional args. Wrap in
@@ -407,7 +419,7 @@ const electron = {
       const listen = _tauriListen
       let wrappedListener
       if (channel === 'mt::search-event') {
-        wrappedListener = listen(channel, (event) => {
+        wrappedListener = listenEditorEvent(channel, (event) => {
           const m = event.payload
           if (!m) return
           // C-SEARCH-RESULT-CONTRACT: the payload translation lives in
@@ -417,6 +429,9 @@ const electron = {
           // jsdom there.
           for (const d of translateSearchEvent(m)) handler(event, d)
         })
+      } else if (PRIVATE_EDITOR_CHANNELS.has(channel)) {
+        // Tauri delivers addressed events to Any listeners too.
+        wrappedListener = listenEditorEvent(channel, (event) => handler(event, event.payload))
       } else {
         wrappedListener = listen(channel, (event) => handler(event, event.payload))
       }
@@ -587,12 +602,36 @@ const MIME_BY_EXT = {
   tiff: 'image/tiff'
 }
 
+// WebKit fires load even for a PNG prefix, leaving the remaining rows
+// transparent in Muya's cache. Skip chunk payloads to find a complete IEND.
+const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10]
+const isIncompletePng = (bytes, ext) => {
+  if (bytes.length < pngSignature.length) return ext === 'png'
+  if (!pngSignature.every((byte, i) => bytes[i] === byte)) return false
+
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  let offset = pngSignature.length
+  while (offset + 12 <= bytes.length) {
+    const length = view.getUint32(offset)
+    if (length === 0 && view.getUint32(offset + 4) === 0x49454e44) return false // IEND
+    offset += 12 + length // length, type, payload, CRC
+  }
+  return true
+}
+
 const __markImageLoader = async (filePath) => {
-  const raw = await ipc.fs.readBinary(filePath)
-  const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw)
   const ext = (filePath.split('.').pop() || '').toLowerCase()
   const mime = MIME_BY_EXT[ext] || 'application/octet-stream'
-  return URL.createObjectURL(new Blob([bytes], { type: mime }))
+  // A generator may still be writing the image when the document opens.
+  for (const delay of [0, 100, 200, 400, 800]) {
+    if (delay) await new Promise(resolve => setTimeout(resolve, delay))
+    const raw = await ipc.fs.readBinary(filePath)
+    const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw)
+    if (!isIncompletePng(bytes, ext)) {
+      return URL.createObjectURL(new Blob([bytes], { type: mime }))
+    }
+  }
+  throw new Error('Incomplete PNG')
 }
 
 // ─── install ────────────────────────────────────────────────────────

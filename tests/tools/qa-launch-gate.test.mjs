@@ -37,6 +37,7 @@ import { delimiter, dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
 import { EventEmitter } from 'node:events'
+import { syncBuiltinESMExports } from 'node:module'
 import { cleanupSmokeQa, smokeWithSignals } from '../../tools/qa-artifact-smoke.mjs'
 import { createHash } from 'node:crypto'
 import { prepareQa, qaIdentity, beginSmokeCleanup, saveQaState, cleanupGenerated } from '../../tools/prepare-qa-artifacts.mjs'
@@ -423,6 +424,38 @@ describe('gate refusal, recovery and independent cleanup faults', () => {
     expect(result.processSafe).toBe(true); expect(result.windowSafe).toBe(false); expect(result.errors.join(';')).toContain('window uncertainty')
     expect(isGateStopProof(result.proof, f.state)).toBe(true); expect(gatePresent(f.installed)).toBe(false)
     expect(gatePresent(session.guard)).toBe(true); expect(gatePresent(session.intent)).toBe(true)
+  })
+  it.each([true, false])('restores the signature only when exact file identities differ (%s)', async distinct => {
+    const f = fixture(), session = await prepareLaunchGate(f.options)
+    const restored = join(session.root, 'restore-signature')
+    const lstat = fs.lstatSync
+    const sourceInode = 2n ** 54n
+    const copyInode = distinct ? sourceInode + 1n : sourceInode
+    const stat = vi.spyOn(fs.default, 'lstatSync').mockImplementation((path, options) => {
+      const info = lstat(path, options)
+      if (path === session.signatureBackup || path === restored) {
+        const inode = path === restored ? copyInode : sourceInode
+        info.ino = options?.bigint ? inode : Number(inode)
+      }
+      return info
+    })
+    syncBuiltinESMExports()
+    try {
+      if (distinct) {
+        await launchGate(session, f.boundaries)
+        await f.task()
+        expect(f.calls).toContain('native-exec')
+      } else {
+        await expect(launchGate(session, f.boundaries)).rejects.toThrow('copy-alias')
+        expect(f.calls).not.toContain('native-exec')
+      }
+    } finally {
+      stat.mockRestore()
+      syncBuiltinESMExports()
+      const result = await finishGate(session, f.boundaries)
+      await f.task()
+      expect(result.processSafe).toBe(true)
+    }
   })
   it.each(['checkpoint', 'export'])('continues every known-copy deletion independently of %s evidence failure', async fault => {
     const f = fixture(), session = await execute(f)

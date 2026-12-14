@@ -29,6 +29,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-FS-SAVE-DURABILITY-NOTICE: distinguish uncertain durability from generic save failure in every shipped locale.
 //   - 2026-11-23 v1.6.0 C-PREFS-WRITE-TRUTH: the write-failure notice
 //     pin — preferences.writeFailure.title and
 //     preferences.writeFailure.body present and non-empty in all ten
@@ -79,7 +80,8 @@ const FEEDBACK_KEYS = [
   'notifications.actionFailedTitle', 'notifications.actionFailedBody',
   'notifications.source.rollback',
   'extensions.disableFailed',
-  'extensions.revokePending'
+  'extensions.revokePending',
+  'workspace.fileOwnedByAnotherEditor'
 ]
 const UPDATER_KEYS = [
   'updater.failureTitle', 'updater.failureBody',
@@ -260,5 +262,63 @@ describe('preferences.writeFailure notice keys (C-PREFS-WRITE-TRUTH)', () => {
       expect(readKey(table, 'preferences.writeFailure.body'), `${locale}.writeFailure.body`)
         .not.toBe(readKey(table, 'rollback.prefsSkippedBody'))
     }
+  })
+})
+
+it.each(LOCALES)('explains uncertain save durability separately from generic failure in %s', (locale) => {
+  const table = readTable(locale)
+  const notice = readKey(table, 'documentOperations.durability-uncertain')
+  expect(notice).toBeTypeOf('string')
+  expect(notice.trim()).not.toBe('')
+  expect(notice).toContain('{names}')
+  expect(notice).not.toBe(readKey(table, 'documentOperations.failed'))
+})
+
+it.each(LOCALES)('explains an incompatible save destination separately from generic failure in %s', (locale) => {
+  const table = readTable(locale)
+  const notice = readKey(table, 'documentOperations.incompatible')
+  expect(notice).toBeTypeOf('string')
+  expect(notice.trim()).not.toBe('')
+  expect(notice).toContain('{names}')
+  expect(notice).not.toBe(readKey(table, 'documentOperations.failed'))
+})
+
+it.each(LOCALES)('names the same Pin action when the tab Pin item is unavailable in %s', (locale) => {
+  const table = readTable(locale)
+  const action = readKey(table, 'contextMenu.tabs.pin')
+  for (const reason of ['pinUnavailableUntitled', 'pinUnavailableFormat', 'pinUnavailableMissing']) {
+    const label = readKey(table, `contextMenu.tabs.${reason}`)
+    expect(label.startsWith(action), `${reason}: ${label}`).toBe(true)
+    expect(label.length).toBeGreaterThan(action.length)
+  }
+})
+
+describe('locale key parity with en.json (B13)', () => {
+  // CLDR plural categories are language-specific: ru carries few/many forms
+  // that en does not, and en carries one/other forms. Parity compares the
+  // base key paths, with a trailing plural category collapsed onto its base.
+  const PLURAL_CATEGORIES = new Set(['zero', 'one', 'two', 'few', 'many', 'other'])
+  const flattenKeys = (node, prefix = '', out = new Set()) => {
+    for (const [key, value] of Object.entries(node)) {
+      const path = prefix ? `${prefix}.${key}` : key
+      if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+        flattenKeys(value, path, out)
+      } else {
+        const parts = path.split('.')
+        if (parts.length > 1 && PLURAL_CATEGORIES.has(parts[parts.length - 1])) parts.pop()
+        out.add(parts.join('.'))
+      }
+    }
+    return out
+  }
+  const keySet = (locale) => flattenKeys(readTable(locale))
+  const PARITY_LOCALES = ['de', 'ru']
+
+  it.each(PARITY_LOCALES)('%s has exactly the key set of en.json', (locale) => {
+    const expected = [...keySet('en')].sort()
+    const actual = [...keySet(locale)].sort()
+    const missing = expected.filter((key) => !actual.includes(key))
+    const extra = actual.filter((key) => !expected.includes(key))
+    expect({ missing, extra }, locale).toEqual({ missing: [], extra: [] })
   })
 })

@@ -3,7 +3,7 @@
 // START_MODULE_CONTRACT
 //   PURPOSE: Run cancellable content searches and stream bounded result batches to the renderer.
 //   SCOPE: Tauri search commands, rg JSON-process transport (exit-status honesty, bounded stderr capture, cancel watcher), embedded ignore/regex fallback, the files-mode session (mode "files": path-only walker leg without body reads, `rg --files` listing transport, shared inclusion/exclusion glob compilation, FILES_RESULT_CAP delivered-hits honesty), shared exclusion-mask compilation, search-session coordination (session-wide seq, exactly one terminal), cancellation, and search-event payloads (additive optional partial flag; additive optional honest matchStart/matchEnd hit bounds). C-SEARCH-ENGINE-PARITY: one documented engine-parity table (START_BLOCK_ENGINE_PARITY_TABLE) governs both engines across all four transport legs, resolve_engine_flags is the single flag source feeding both WalkBuilder chains and both rg command builders, the case mode is explicit-option-only (--smart-case removed), both rg transports pass --no-require-git (gitignore outside git honored identically to the walker), and the walker's snippet truncation is boundary-safe (floor_to_char_boundary floors the 1 MB byte cut to the last UTF-8 character boundary at or before the cap).
-//   DEPENDS: ignore, regex, serde_json, tauri, m010_security, m013b::error, m013b::state.
+//   DEPENDS: ignore, regex, serde_json, tauri, m001_editor_windows, m010_security, m013b::error, m013b::state.
 //   LINKS: M-004, V-M-004, Phase-B2 step-4, C-SEARCH-SESSION-COMPLETION, C-SEARCH-ERROR-VISIBILITY, C-SEARCH-RESULT-CONTRACT, C-QUICKOPEN-FILES-MODE, C-SEARCH-ENGINE-PARITY.
 //   ROLE: RUNTIME
 //   MAP_MODE: EXPORTS
@@ -17,7 +17,7 @@
 //   SearchHit - One normalized text-match result (additive optional matchStart/matchEnd first-submatch bounds within the delivered snippet, UTF-16 code units; wire-absent when unavailable; in files mode the path-only hit: line 0, column 0, empty snippet, bounds wire-absent).
 //   SearchEvent - Batched search-event wire payload (additive optional partial flag on terminals).
 //   SearchSink - Event-sink abstraction shared by Tauri and tests.
-//   SearchRegistry - Registry of cancellable in-flight searches.
+//   SearchRegistry - Registry of cancellable in-flight searches keyed by editor lifetime and request ID.
 //   SearchTerminal - Which single terminal kind (complete/cancelled/error) ends a session.
 //   SearchSessionCoordinator - Session-wide owner of the seq counter and the single terminal.
 //   run_session - Execute one full search session across every validated root.
@@ -37,6 +37,8 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - 2026-12-05 C-EDITOR-MULTIWINDOW: bind native search results, cancellation and duplicate IDs to the originating editor lifetime.
+//     Keep directory grants live through the worker and send results only to the addressed editor.
 //   LAST_CHANGE: 2.7.0-beta - C-SEARCH-ENGINE-PARITY T-001..T-006: engine parity across all four transport legs — one documented engine-parity table (START_BLOCK_ENGINE_PARITY_TABLE) over both engines; one shared flag source resolve_engine_flags (one START_CONTRACT) feeding both WalkBuilder chains and both rg command builders; case-mode unification: --smart-case removed (its pattern-dependent implicit mode overrode the renderer's explicit isCaseSensitive toggle on the rg leg only), explicit-option-only canon — explicit --case-sensitive on the toggle, explicit --ignore-case otherwise, the walker's build_matcher semantics unchanged as the canon; --no-require-git delivered on both rg transports through the shared flag source, making the walker legs' "(matches ripgrep --no-require-git)" comments true with no walker line touched; boundary-safe snippet truncation: floor_to_char_boundary floors the MAX_LINE_BYTES byte cut to the last UTF-8 character boundary at or before the cap, closing the recorded triple-debt entry (the UTF-8 truncation item named verbatim in the NonGoals of #303, #324 and #333), pinned by the failing-first Cyrillic/emoji walker_utf8_boundary_truncation_does_not_panic; the parameterized parity suite (ParityRow::run_both_engines — one fixture set, both engines, identical expectations per table row, walker leg always, rg leg availability-guarded) with the T-001 red receipts preserved as pre-change evidence; the files-mode size row resolved as documented divergence (walker metadata skip canon, rg listing not size-filtered, quickOpen never sends maxFileSize).
 //   PREVIOUS: 2.6.0-beta - C-QUICKOPEN-FILES-MODE T-002: real files mode — mt_search_spawn dispatches the discriminator (START_BLOCK_FILES_MODE_DISPATCH) instead of discarding it; mode "files" runs the mirrored run_session_files(_with_program) session over the same coordinator/warm-up/registry/engine selection with a path-only walker leg (START_BLOCK_WALKER_PATH_LEG — no File::open, no line reading, no matcher) and the `rg --files` listing transport (START_BLOCK_BUILD_RIPGREP_FILES_COMMAND) inheriting #303's honesty machinery (bounded stderr capture, cancel watcher, 0/1-vs-error exit gate, injection seam); path-only SearchHits (line 0, column 0, empty snippet, wire-absent bounds) ride the existing match envelope so the #320 contract keeps working unchanged.
 //   PREVIOUS: 2.5.0-beta - C-SEARCH-RESULT-CONTRACT T-001/T-002: SearchHit grows two additive optional match-bound fields (matchStart/matchEnd, wire-absent via skip_serializing_if) — the first submatch's span within the DELIVERED snippet text, in UTF-16 code-unit offsets (0-based start, exclusive end; the renderer substring index space) computed by one shared byte_offset_to_utf16_units conversion; filled by BOTH engines (rg --json first-submatch start/end replacing the reserved pattern_len placeholder, embedded walker match span), honest-or-absent when the match is not fully inside the delivered snippet (walker byte truncation; defensively for rg too); legacy column per-leg values untouched.
@@ -47,7 +49,7 @@
 //   PREVIOUS: 2026-04-28 B2-step-4 - Replaced stubs with ignore/regex fallback, streaming batches, cancellation, and SearchRegistry.
 // END_CHANGE_SUMMARY
 
-use crate::m010_security;
+use crate::m001_editor_windows::{EditorTarget, EditorWindows};
 use crate::m013b::error::IpcError;
 use crate::m013b::state::SecurityCtx;
 use ignore::WalkBuilder;
@@ -58,7 +60,7 @@ use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
 
 /// Tauri event channel for streaming search results.
 pub const SEARCH_EVENT_CHANNEL: &str = "mt::search-event";
@@ -192,63 +194,62 @@ pub trait SearchSink: Send + Sync {
 
 struct TauriSearchSink {
     app: AppHandle,
+    owner: EditorTarget,
 }
 impl SearchSink for TauriSearchSink {
     fn emit(&self, event: &SearchEvent) {
-        if let Err(e) = self.app.emit(SEARCH_EVENT_CHANNEL, event.clone()) {
+        if let Err(e) = self.owner.emit_private(&self.app, SEARCH_EVENT_CHANNEL, event.clone()) {
             safe_eprintln!("[Search][emit][BLOCK_EMIT_FAILED reason={e}]");
         }
     }
 }
 
-/// Per-search cancellation token + AppHandle holder. Registry keeps
-/// these so mt_search_cancel can flip the bool.
-struct SearchHandle {
-    cancel: Arc<AtomicBool>,
-}
-
-/// Process-global registry of active searches. Tauri-managed state.
+/// Each renderer can reuse the same wire request ID independently.
+#[derive(Default)]
 pub struct SearchRegistry {
-    entries: Mutex<HashMap<String, SearchHandle>>,
-}
-
-impl Default for SearchRegistry {
-    fn default() -> Self {
-        Self {
-            entries: Mutex::new(HashMap::new()),
-        }
-    }
+    entries: Mutex<HashMap<EditorTarget, HashMap<String, Arc<AtomicBool>>>>,
 }
 
 impl SearchRegistry {
-    fn insert(&self, search_id: &str) -> Arc<AtomicBool> {
-        let cancel = Arc::new(AtomicBool::new(false));
+    pub(crate) fn insert(&self, owner: &EditorTarget, search_id: &str) -> Option<Arc<AtomicBool>> {
+        use std::collections::hash_map::Entry;
         let mut guard = self.entries.lock().expect("SearchRegistry poisoned");
-        guard.insert(
-            search_id.to_string(),
-            SearchHandle {
-                cancel: cancel.clone(),
-            },
-        );
-        cancel
+        let Entry::Vacant(entry) = guard.entry(owner.clone()).or_default().entry(search_id.into()) else {
+            return None;
+        };
+        let cancel = Arc::new(AtomicBool::new(false));
+        entry.insert(cancel.clone());
+        Some(cancel)
     }
 
-    fn cancel(&self, search_id: &str) {
+    pub(crate) fn cancel(&self, owner: &EditorTarget, search_id: &str) {
         let guard = self.entries.lock().expect("SearchRegistry poisoned");
-        if let Some(h) = guard.get(search_id) {
-            h.cancel.store(true, Ordering::SeqCst);
+        if let Some(cancel) = guard.get(owner).and_then(|searches| searches.get(search_id)) {
+            cancel.store(true, Ordering::SeqCst);
             safe_eprintln!("[Search][cancel][BLOCK_CANCEL_OBSERVED search_id={search_id}]");
         }
     }
 
-    fn remove(&self, search_id: &str) {
+    pub(crate) fn remove(&self, owner: &EditorTarget, search_id: &str) {
         let mut guard = self.entries.lock().expect("SearchRegistry poisoned");
-        guard.remove(search_id);
+        if let Some(searches) = guard.get_mut(owner) {
+            searches.remove(search_id);
+            if searches.is_empty() {
+                guard.remove(owner);
+            }
+        }
+    }
+
+    pub(crate) fn cancel_owner(&self, owner: &EditorTarget) {
+        let searches = self.entries.lock().expect("SearchRegistry poisoned").remove(owner);
+        for cancel in searches.into_iter().flat_map(HashMap::into_values) {
+            cancel.store(true, Ordering::SeqCst);
+        }
     }
 
     #[cfg(test)]
     pub fn len(&self) -> usize {
-        self.entries.lock().expect("SearchRegistry poisoned").len()
+        self.entries.lock().expect("SearchRegistry poisoned").values().map(HashMap::len).sum()
     }
 }
 
@@ -1147,6 +1148,15 @@ pub fn run_search(
 /// Spawn a search across one or more directories. Returns immediately;
 /// results stream via mt::search-event events. Renderer's
 /// RipgrepDirectorySearcher subscribes via M-013-A useIpcListener.
+fn search_owner_error(command: &str, message: &str) -> IpcError {
+    IpcError {
+        code: "MT_SEARCH_OWNER_UNAVAILABLE".into(),
+        message: message.into(),
+        command: command.into(),
+        planned_phase: String::new(),
+    }
+}
+
 #[tauri::command]
 pub async fn mt_search_spawn(
     search_id: String,
@@ -1157,20 +1167,18 @@ pub async fn mt_search_spawn(
     sec: State<'_, SecurityCtx>,
     registry: State<'_, SearchRegistry>,
     app: AppHandle,
+    window: WebviewWindow,
 ) -> Result<(), IpcError> {
     let cmd = "mt::search::spawn";
+    let editors = app.state::<EditorWindows>();
+    let owner = editors.ready_target(window.label())
+        .ok_or_else(|| search_owner_error(cmd, "The editor window is unavailable"))?;
 
     let opts = options.unwrap_or_default();
-    let sandbox = sec.sandbox();
-
-    // Validate every root through M-010 BEFORE registering the search.
-    let mut validated_roots: Vec<PathBuf> = Vec::with_capacity(directories.len());
-    for dir in &directories {
-        let p = Path::new(dir);
-        let v = m010_security::check_path(&sandbox, p)
-            .map_err(|e| IpcError::from_security_path(cmd, e))?;
-        validated_roots.push(v);
-    }
+    // Retain the caller's directory permissions until the worker exits.
+    let roots = directories.iter()
+        .map(|dir| sec.workspace_access(&owner, dir, false, cmd))
+        .collect::<Result<Vec<_>, _>>()?;
 
     // C-15 T-M4: App Store builds spawn no binaries — the same wire
     // contract streams from an in-process ignore+regex walker instead.
@@ -1188,8 +1196,20 @@ pub async fn mt_search_spawn(
         !have_rg
     };
 
-    let cancel = registry.insert(&search_id);
-    let sink: Arc<dyn SearchSink> = Arc::new(TauriSearchSink { app: app.clone() });
+    let cancel = registry.insert(&owner, &search_id).ok_or_else(|| IpcError {
+        code: "MT_SEARCH_DUPLICATE_ID".into(),
+        message: "The editor already has an active search with this ID".into(),
+        command: cmd.into(),
+        planned_phase: String::new(),
+    })?;
+    if editors.ready_target(window.label()).as_ref() != Some(&owner) {
+        registry.remove(&owner, &search_id);
+        return Err(search_owner_error(cmd, "The editor window is unavailable"));
+    }
+    let sink: Arc<dyn SearchSink> = Arc::new(TauriSearchSink {
+        app: app.clone(),
+        owner: owner.clone(),
+    });
 
     // F-SEARCH-RIPGREP-SHELLOUT (closes F-SEARCH-DISABLED-FOR-ALPHA on
     // 2026-04-30): shell out to system `rg` with --json streaming
@@ -1199,6 +1219,7 @@ pub async fn mt_search_spawn(
     let search_id_for_thread = search_id.clone();
     let registry_app_handle = app.clone();
     std::thread::spawn(move || {
+        let validated_roots: Vec<_> = roots.iter().map(|root| root.path.clone()).collect();
         // 120 ms warm-up so the renderer's listen() registration
         // completes before any event fires (see RACE rationale in
         // F-SEARCH-DISABLED-FOR-ALPHA followup).
@@ -1227,7 +1248,8 @@ pub async fn mt_search_spawn(
             "[Search][run][BLOCK_RIPGREP_DONE search_id={search_id_for_thread} hits={total_hits} kind={kind}]"
         );
         let registry: tauri::State<'_, SearchRegistry> = registry_app_handle.state();
-        registry.remove(&search_id_for_thread);
+        registry.remove(&owner, &search_id_for_thread);
+        drop(roots);
     });
 
     Ok(())
@@ -1849,8 +1871,13 @@ fn run_ripgrep_files_with_program(
 pub async fn mt_search_cancel(
     search_id: String,
     registry: State<'_, SearchRegistry>,
+    editors: State<'_, EditorWindows>,
+    window: WebviewWindow,
 ) -> Result<(), IpcError> {
-    registry.cancel(&search_id);
+    let owner = editors.ready_target(window.label()).ok_or_else(|| {
+        search_owner_error("mt::search::cancel", "The editor window is unavailable")
+    })?;
+    registry.cancel(&owner, &search_id);
     Ok(())
 }
 
@@ -2156,12 +2183,13 @@ mod tests {
     #[test]
     fn registry_insert_remove() {
         let r = SearchRegistry::default();
-        let cancel = r.insert("s-1");
+        let owner = EditorWindows::default().register_primary().unwrap();
+        let cancel = r.insert(&owner, "s-1").unwrap();
         assert_eq!(r.len(), 1);
         assert!(!cancel.load(Ordering::SeqCst));
-        r.cancel("s-1");
+        r.cancel(&owner, "s-1");
         assert!(cancel.load(Ordering::SeqCst));
-        r.remove("s-1");
+        r.remove(&owner, "s-1");
         assert_eq!(r.len(), 0);
     }
 
@@ -2371,9 +2399,10 @@ mod tests {
     #[test]
     fn registry_cancel_unknown_id_is_noop() {
         let r = SearchRegistry::default();
+        let owner = EditorWindows::default().register_primary().unwrap();
         // No insert — cancel an id that was never registered. Must not panic.
-        r.cancel("ghost-id");
-        r.remove("ghost-id");
+        r.cancel(&owner, "ghost-id");
+        r.remove(&owner, "ghost-id");
         assert_eq!(r.len(), 0);
     }
 

@@ -14,7 +14,7 @@ vi.mock('vue', () => ({
 }))
 
 // Must import AFTER mocks are set up
-import { useIpcListener, _refcountSnapshot } from '@/ipc/contract/listener'
+import { useIpcListener, _refcountSnapshot, PRIVATE_EDITOR_CHANNELS } from '@/ipc/contract/listener'
 import { IpcError, IpcErrorCode } from '@/ipc/contract/types'
 
 describe('useIpcListener', () => {
@@ -35,6 +35,26 @@ describe('useIpcListener', () => {
     await useIpcListener('test-ch-listen', handler, { manual: true })
 
     expect(listen).toHaveBeenCalledWith('test-ch-listen', expect.any(Function))
+  })
+
+  it('lists every backend-private editor stream once for both subscription paths', () => {
+    expect([...PRIVATE_EDITOR_CHANNELS].sort())
+      .toEqual(['mt::ask-for-close', 'mt::search-event', 'mt::watch::event'])
+  })
+
+  it.each(['mt::search-event', 'mt::watch::event', 'mt::ask-for-close'])('receives and disposes the local %s stream', async (channel) => {
+    const handler = vi.fn()
+    const dispose = await useIpcListener(channel, handler, { manual: true })
+    const detail = { searchId: 'same-search' }
+    const name = `mark:native:${channel}`
+
+    expect(listen).not.toHaveBeenCalled()
+    window.dispatchEvent(new CustomEvent(name, { detail }))
+    expect(handler).toHaveBeenCalledExactlyOnceWith(detail, channel)
+
+    dispose()
+    window.dispatchEvent(new CustomEvent(name, { detail }))
+    expect(handler).toHaveBeenCalledTimes(1)
   })
 
   it('invokes handler with payload and event name', async () => {

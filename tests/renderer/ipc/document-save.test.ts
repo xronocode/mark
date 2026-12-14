@@ -14,6 +14,26 @@ describe('registered document save wire',()=>{
     await expect(ipcDocumentSave.writeSnapshot(request)).rejects.toThrow()
     expect(invoke).toHaveBeenCalledWith('mt_document_write_snapshot',{request})
   })
+
+  it('forwards the source owner ticket with a correlated Save As write', async () => {
+    const request = {
+      requestId: 'save-as',
+      documentToken: 'owner',
+      id: 'a',
+      revision: 2,
+      sourcePath: '/workspace/a.md',
+      targetPath: '/workspace/copy.md',
+      markdown: 'current draft',
+      format: { encoding: 'utf8', isBom: false, lineEnding: 'lf' as const, finalNewline: 3 as const },
+      ownedPaths: [{ documentToken: 'other', pathname: '/workspace/other.md' }],
+      nativeOpenTicket: 'existing-reservation'
+    }
+    const response = { ...request, pathname: request.targetPath, openTicket: 'destination-reservation' }
+    vi.mocked(invoke).mockResolvedValueOnce(response)
+
+    await expect(ipcDocumentSave.writeSnapshot(request)).resolves.toEqual(response)
+    expect(invoke).toHaveBeenLastCalledWith('mt_document_write_snapshot', { request })
+  })
 })
 
 it('defensively copies the complete format and rejects invalid policy before invoke', async () => {

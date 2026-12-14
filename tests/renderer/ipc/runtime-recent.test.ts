@@ -134,6 +134,19 @@ describe('ipcRecent', () => {
     })
   })
 
+  it('reads dated history and transports an opaque removal receipt back to Undo', async () => {
+    const row = { path: '/docs/a.md', promotedAt: 1_200 }
+    const receipt = { ...row, index: 2, epoch: 5 }
+    ;(tauriInvoke as any).mockResolvedValueOnce([row]).mockResolvedValueOnce(receipt).mockResolvedValueOnce(true)
+
+    await expect(ipcRecent.listDated()).resolves.toEqual([row])
+    await expect(ipcRecent.removeWithReceipt(row.path)).resolves.toEqual(receipt)
+    await expect(ipcRecent.restore(receipt)).resolves.toBe(true)
+    expect(tauriInvoke).toHaveBeenCalledWith('mt_recent_list_dated', {})
+    expect(tauriInvoke).toHaveBeenCalledWith('mt_recent_remove_with_receipt', { path: row.path })
+    expect(tauriInvoke).toHaveBeenCalledWith('mt_recent_restore', { receipt })
+  })
+
   describe('insert', () => {
     it('calls ipcInvoke with mt::recent::insert, path and index', async () => {
       ;(tauriInvoke as any).mockResolvedValueOnce(undefined)

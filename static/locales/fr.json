@@ -146,7 +146,16 @@
     "alignCenter": "Aligner au Centre",
     "alignRight": "Aligner à Droite"
   },
+  "openDocuments": {
+    "empty": "Aucun document ouvert",
+    "untitled": "Document sans titre",
+    "unsaved": "Modifications non enregistrées",
+    "closeDocument": "Fermer {name}",
+    "saveAll": "Tout enregistrer",
+    "closeAll": "Tout fermer"
+  },
   "titleBar": {
+    "applicationMenu": "Menu de l’application",
     "popover": {
       "rename": "Renommer…",
       "words": "mots",
@@ -545,6 +554,7 @@
         "title": "Fenêtre et panneaux",
         "titleBarStyle": "Barre de titre de la fenêtre",
         "titleBarStyleNative": "Système",
+        "showEditorTabs": "Afficher les onglets de l’éditeur",
         "statusBarHelp": "Lignes, mots, caractères et temps de lecture en bas de la fenêtre (aussi dans Affichage › Barre d'état).",
         "titleBarStyleCustom": "Personnalisée",
         "statusBar": "Afficher la barre d'état",
@@ -706,6 +716,7 @@
         "autoPairQuote": "Fermer automatiquement les guillemets",
         "textDirection": "Direction du texte",
         "imagePreferRelativeDirectory": "Enregistrer les images à côté du document",
+        "tabBarVisibility": "Afficher les onglets de l’éditeur",
         "statusBarVisibility": "Afficher la barre d'état (lignes, mots, caractères, temps de lecture)",
         "language": "Langue de l'application",
         "codeFontSize": "Taille du texte du code",
@@ -778,6 +789,9 @@
     "addToDictionary": "Ajouter au dictionnaire",
     "cut": "Couper",
     "tabs": {
+      "pinUnavailableUntitled": "Ajouter aux Épinglés (enregistrez-le d’abord)",
+      "pinUnavailableFormat": "Ajouter aux Épinglés (Markdown uniquement)",
+      "pinUnavailableMissing": "Ajouter aux Épinglés (fichier introuvable)",
       "showInFolder": "Afficher dans le dossier",
       "close": "Fermer",
       "rename": "Renommer",
@@ -1039,6 +1053,7 @@
       "help": "Aide"
     },
     "view": {
+      "openDocuments": "Documents ouverts",
       "focus": "Mode focus",
       "toggleSidebar": "Basculer la barre latérale",
       "reloadWindow": "Recharger la fenêtre",
@@ -1301,6 +1316,9 @@
     "copyright": "Copyright © Jocs 2017+, tkaixiang 2024+, xronocode 2026+"
   },
   "workspace": {
+    "fileOwnedByAnotherEditor": "Un fichier concerné par cette action est ouvert dans une autre fenêtre. Fermez-le dans cette fenêtre et réessayez.",
+    "sessionRecoveryTitle": "Impossible de lire la session enregistrée",
+    "sessionRecoveryMessage": "Certains fichiers ou dossiers de la dernière session peuvent manquer. Lors de l’enregistrement d’une nouvelle session, Mark conserve une copie de sauvegarde des données d’origine.",
     "bookmarkPersistenceFailedTitle": "L’autorisation d’accès n’a pas été enregistrée",
     "bookmarkPersistenceFailedMessage": "Vous pouvez continuer à travailler. Après avoir redémarré Mark, vous devrez peut-être sélectionner à nouveau ce fichier ou dossier. Vérifiez l’espace disque et les droits d’écriture, puis sélectionnez-le à nouveau pour enregistrer l’accès.",
     "chooser": {
@@ -1319,6 +1337,9 @@
     },
     "restoreSkippedFoldersTitle": "Dossiers indisponibles",
     "restoreSkippedFolders": "Ces dossiers n'ont pas pu être restaurés : {paths}.",
+    "watchInterrupted": "Mises à jour du dossier interrompues ({name})",
+    "watchReconnecting": "Mark se reconnecte. Des modifications apportées pendant l’interruption peuvent manquer.",
+    "watchUnavailable": "Les mises à jour en direct sont suspendues. Réessayez pour les reprendre.",
     "fileOpenFailedTitle": "Impossible d'ouvrir le fichier",
     "cloudRootHintTitle": "Dossier cloud",
     "cloudRootHint": "Certains fichiers peuvent n’exister qu’en ligne — ils apparaîtront dans l’arbre une fois téléchargés sur ce Mac."
@@ -1762,6 +1783,29 @@
     "heading4": "Titre 4"
   },
   "sideBar": {
+    "panes": {
+      "label": "Barre latérale",
+      "noPinned": "Déposez ici un onglet Markdown enregistré ou choisissez « {action} » dans son menu.",
+      "noPinnedHidden": "Ouvrez les informations d’un fichier Markdown enregistré et choisissez « {action} ».",
+      "noPinnedTitle": "Aucun fichier épinglé",
+      "historyEmpty": "L’historique est vide",
+      "historyEmptyHint": "Les fichiers ouverts ou enregistrés apparaissent ici.",
+      "historyDates": "La date indique le dernier ajout ou la dernière remontée du fichier dans l’historique.",
+      "today": "Aujourd’hui",
+      "yesterday": "Hier",
+      "unknownDate": "Date inconnue",
+      "removeHistory": "Retirer de l’historique · {name}",
+      "rowActions": "Actions · {name}",
+      "moveUp": "Monter",
+      "moveDown": "Descendre",
+      "fileMissing": "Fichier introuvable",
+      "historyReadFailed": "Impossible de charger les fichiers récents.",
+      "historyWriteFailed": "Impossible de mettre à jour les fichiers récents.",
+      "retry": "Réessayer",
+      "fileUnavailable": "Impossible de vérifier la disponibilité du fichier.",
+      "pinDropCue": "Déposez pour épingler",
+      "showRecentTab": "Afficher l’onglet Récents"
+    },
     "tree": {
       "closeAll": "Tout fermer",
       "openFolder": "Ouvrir un dossier",
@@ -1799,8 +1843,11 @@
       "toc": "Table des matières"
     },
     "pinned": {
+      "retryWrite": "Réessayer",
+      "dropAdded": "Fichier épinglé",
+      "dropAlreadyPinned": "Le fichier est déjà épinglé",
       "writeFailedTitle": "Pin non enregistré",
-      "writeFailedBody": "La liste des épingles n’a pas pu être enregistrée — la modification est conservée dans cette fenêtre et sera retentée à la prochaine action d’épinglage."
+      "writeFailedBody": "La dernière modification n’a pas été enregistrée. Réessayez."
     }
   },
   "rollback": {
@@ -1899,6 +1946,8 @@
     "stale": "Le document a changé ou a été rouvert. Relancez l’action : {names}",
     "unavailable": "L’éditeur change encore de document. Réessayez ensuite : {names}",
     "failed": "L’enregistrement ou la fermeture a échoué. Les documents restent ouverts : {names}",
+    "durability-uncertain": "Mark a écrit le nouveau contenu, mais n’a pas pu confirmer son enregistrement durable. Le document reste ouvert.\n{names}",
+    "incompatible": "Ce fichier ne peut pas être remplacé en toute sécurité à son emplacement actuel (liens physiques, autre propriétaire ou dossier illisible). Le fichier est inchangé et le document reste ouvert. Utilisez Enregistrer sous pour choisir un autre emplacement : {names}",
     "retryClose": "Enregistrer à nouveau et fermer",
     "retrySave": "Enregistrer à nouveau"
   },

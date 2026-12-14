@@ -108,7 +108,7 @@ const i18n = createI18n({
           daysAgo: '{count} days ago'
         }
       },
-      contextMenu: { tabs: { copyPath: 'Copy Path' } }
+      contextMenu: { tabs: { copyPath: 'Copy Path', pin: 'Add to Pinned', unpin: 'Remove from Pinned', pinUnavailableMissing: 'File is missing' } }
     }
   }
 })
@@ -179,6 +179,22 @@ describe('titleBar trim + document info popover (C-40 T-002)', () => {
       expect(wrapper.findAll('.caption-glyph').length).toBe(0)
       expect(wrapper.find('.frameless-titlebar-theme').exists()).toBe(true)
       expect(wrapper.find('.right-toolbar svg').exists()).toBe(true)
+    })
+
+    it('passes the prior focus owner when the application menu gains keyboard focus', async () => {
+      const wrapper = mountBar()
+      const { usePreferencesStore } = await import('@/store/preferences')
+      usePreferencesStore().titleBarStyle = 'custom'
+      await flushPromises()
+      const previous = document.createElement('button')
+      bus.emit.mockClear()
+      try {
+        const menu = wrapper.get('.titlebar-nav-menu')
+        await menu.trigger('focus', { relatedTarget: previous })
+        expect(bus.emit).toHaveBeenCalledExactlyOnceWith('mt::application-menu-focus', previous)
+      } finally {
+        wrapper.unmount()
+      }
     })
 
     it('the Files and TOC buttons, the breadcrumb and the word count are gone', () => {
@@ -294,6 +310,80 @@ describe('titleBar trim + document info popover (C-40 T-002)', () => {
 
   // START_BLOCK_POPOVER_ACTIONS
   describe('popover actions', () => {
+    it.each([
+      ['changed', 'Add to Pinned', false],
+      ['unchanged', 'Remove from Pinned', true],
+      ['failed', 'Add to Pinned', false]
+    ])('handles a %s write from %s for the captured file', async (result, label, wasPinned) => {
+      const path = '/tmp/notes.md'
+      const wrapper = mountBar({ pathname: path })
+      const { useEditorStore } = await import('@/store/editor')
+      const { usePinnedStore } = await import('@/store/pinned')
+      const editor = useEditorStore()
+      editor.tabs = [{ id: 'notes', pathname: path }]
+      editor.currentFile = editor.tabs[0]
+      const pins = usePinnedStore()
+      pins.pinnedFiles = wasPinned ? [path] : []
+      const apply = vi.spyOn(pins, 'APPLY_PIN_INTENT').mockResolvedValue(result)
+
+      await openPopover(wrapper)
+      const button = wrapper.get('.document-info-pin')
+      expect(button.text()).toBe(label)
+      await button.trigger('click')
+      await flushPromises()
+
+      expect(apply).toHaveBeenCalledWith({ kind: 'set', path, pinned: !wasPinned }, expect.any(Function))
+      expect(wrapper.find('.doc-info-popover').exists()).toBe(result === 'failed')
+      wrapper.unmount()
+    })
+
+    it('requires a fresh disclosure after a missing file becomes available again', async () => {
+      const path = '/tmp/notes.md'
+      const wrapper = mountBar({ pathname: path })
+      const { useEditorStore } = await import('@/store/editor')
+      const { usePinnedStore } = await import('@/store/pinned')
+      const editor = useEditorStore()
+      editor.tabs = [{ id: 'notes', pathname: path }]
+      editor.currentFile = editor.tabs[0]
+      const pins = usePinnedStore()
+      const apply = vi.spyOn(pins, 'APPLY_PIN_INTENT').mockResolvedValue('changed')
+      try {
+        await openPopover(wrapper)
+        expect(wrapper.get('.document-info-pin').attributes('aria-disabled')).toBeUndefined()
+
+        pins.SET_PATH_AVAILABILITY(path, 'missing')
+        await flushPromises()
+        expect(wrapper.get('.document-info-pin').attributes('aria-disabled')).toBe('true')
+        expect(wrapper.get('.doc-info-popover').text()).toContain('File is missing')
+
+        pins.SET_PATH_AVAILABILITY(path, 'present')
+        await flushPromises()
+        const stale = wrapper.get('.document-info-pin')
+        expect(stale.attributes('aria-disabled')).toBe('true')
+        await stale.trigger('click')
+        expect(apply).not.toHaveBeenCalled()
+
+        pins.SET_PATH_AVAILABILITY(path, 'missing')
+        await wrapper.get('.titlebar-title-btn').trigger('click')
+        await openPopover(wrapper)
+        expect(wrapper.get('.document-info-pin').attributes('aria-disabled')).toBe('true')
+        pins.SET_PATH_AVAILABILITY(path, 'present')
+        await flushPromises()
+        expect(wrapper.get('.document-info-pin').attributes('aria-disabled')).toBe('true')
+
+        await wrapper.get('.titlebar-title-btn').trigger('click')
+        await openPopover(wrapper)
+        const fresh = wrapper.get('.document-info-pin')
+        expect(fresh.attributes('aria-disabled')).toBeUndefined()
+        await fresh.trigger('click')
+        await flushPromises()
+        expect(apply).toHaveBeenCalledExactlyOnceWith({ kind: 'set', path, pinned: true }, expect.any(Function))
+      } finally {
+        apply.mockRestore()
+        wrapper.unmount()
+      }
+    })
+
     it('Rename reuses RESPONSE_FOR_RENAME and closes the popover', async () => {
       // Mount first: each mount installs a fresh pinia, and the component
       // binds the editor store of that instance.
@@ -364,17 +454,170 @@ describe('titleBar trim + document info popover (C-40 T-002)', () => {
       expect(writeClipboardTextMock).toHaveBeenCalledWith('/tmp/home/<fixture>/Notes/notes.md')
       expect(wrapper.find('.doc-info-popover').exists()).toBe(false)
     })
+
+    it('ignores a delayed Copy path click after the active document becomes untitled', async () => {
+      const wrapper = mountBar()
+      await openPopover(wrapper)
+      const formerCopy = wrapper.findAll('.doc-info-action').find((action) => action.text() === 'Copy path')
+      expect(formerCopy).toBeTruthy()
+      writeClipboardTextMock.mockClear()
+
+      await wrapper.setProps({ pathname: '', filename: 'Untitled-1' })
+      await openPopover(wrapper)
+      expect(wrapper.findAll('.doc-info-action').some((action) => action.text() === 'Copy path')).toBe(false)
+      await formerCopy.trigger('click')
+      await flushPromises()
+
+      expect(writeClipboardTextMock).not.toHaveBeenCalled()
+      expect(wrapper.get('.doc-info-name').text()).toBe('Untitled-1')
+      expect(wrapper.get('.titlebar-title-btn').attributes('aria-expanded')).toBe('true')
+    })
+
+    it.each([
+      { outcome: 'successful', changeFile: true },
+      { outcome: 'failed', changeFile: false }
+    ])('keeps the next disclosure open after a $outcome clipboard reply', async ({ outcome, changeFile }) => {
+      const path = '/tmp/notes.md'
+      const wrapper = mountBar({ pathname: path })
+      const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      let resolveCopy, rejectCopy
+      writeClipboardTextMock.mockImplementationOnce(() => new Promise((resolve, reject) => {
+        resolveCopy = resolve
+        rejectCopy = reject
+      }))
+      try {
+        await openPopover(wrapper)
+        const copy = wrapper.findAll('.doc-info-action').find((action) => action.text() === 'Copy path')
+        await copy.trigger('click')
+        expect(writeClipboardTextMock).toHaveBeenCalledExactlyOnceWith(path)
+
+        if (changeFile) await wrapper.setProps({ pathname: '/tmp/other.md', filename: 'other.md' })
+        else await wrapper.get('.titlebar-title-btn').trigger('click')
+        await openPopover(wrapper)
+        expect(wrapper.get('.titlebar-title-btn').attributes('aria-expanded')).toBe('true')
+
+        if (outcome === 'successful') resolveCopy()
+        else rejectCopy(new Error('Clipboard unavailable'))
+        await flushPromises()
+
+        expect(wrapper.get('.titlebar-title-btn').attributes('aria-expanded')).toBe('true')
+        expect(wrapper.get('.doc-info-name').text()).toBe(changeFile ? 'other.md' : 'notes.md')
+        if (outcome === 'failed') {
+          expect(warning).toHaveBeenCalledWith('[TitleBar][handleCopyPathClick][BLOCK_COPY_PATH] copied=false', expect.any(Error))
+        }
+      } finally {
+        warning.mockRestore()
+        wrapper.unmount()
+      }
+    })
   })
   // END_BLOCK_POPOVER_ACTIONS
 
   // START_BLOCK_POPOVER_CLOSE
   describe('close behavior', () => {
+    it('dismisses document info when Open documents takes ownership', async () => {
+      const wrapper = mountBar()
+      try {
+        await openPopover(wrapper)
+        await wrapper.setProps({ openDocuments: true })
+        expect(wrapper.find('.doc-info-popover').exists()).toBe(false)
+
+        await wrapper.setProps({ openDocuments: false })
+        expect(wrapper.get('.titlebar-title-btn').attributes('aria-expanded')).toBe('false')
+      } finally {
+        wrapper.unmount()
+      }
+    })
+
     it('Escape closes the popover', async () => {
       const wrapper = mountBar()
       await openPopover(wrapper)
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
       await flushPromises()
       expect(wrapper.find('.doc-info-popover').exists()).toBe(false)
+    })
+
+    it('consumes only the disclosure Escape release and clears it on blur or unmount', async () => {
+      for (const interruption of [null, 'blur', 'unmount']) {
+        const wrapper = mountBar()
+        document.body.append(wrapper.element)
+        const releases = vi.fn()
+        document.addEventListener('keyup', releases)
+        try {
+          await openPopover(wrapper)
+          const action = wrapper.get('.doc-info-popover button').element
+          action.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+          await flushPromises()
+          const release = (key) => document.activeElement.dispatchEvent(
+            new KeyboardEvent('keyup', { key, bubbles: true })
+          )
+
+          release('Tab')
+          expect(releases).toHaveBeenCalledTimes(1)
+          if (interruption === 'blur') window.dispatchEvent(new Event('blur'))
+          if (interruption === 'unmount') wrapper.unmount()
+          release('Escape')
+          expect(releases).toHaveBeenCalledTimes(interruption ? 2 : 1)
+          release('Escape')
+          expect(releases).toHaveBeenCalledTimes(interruption ? 3 : 2)
+        } finally {
+          document.removeEventListener('keyup', releases)
+          if (interruption !== 'unmount') wrapper.unmount()
+        }
+      }
+    })
+
+    it('lets the active modal consume Escape before closing the underlying disclosure', async () => {
+      const wrapper = mountBar()
+      const modal = document.createElement('div')
+      modal.setAttribute('aria-modal', 'true')
+      const cancel = document.createElement('button')
+      modal.append(cancel)
+      document.body.append(wrapper.element, modal)
+      try {
+        await openPopover(wrapper)
+        cancel.focus()
+        const modalEscape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+        cancel.dispatchEvent(modalEscape)
+        await flushPromises()
+        expect(modalEscape.defaultPrevented).toBe(false)
+        expect(wrapper.get('.doc-info-popover').isVisible()).toBe(true)
+        expect(document.activeElement).toBe(cancel)
+
+        modal.remove()
+        wrapper.get('.doc-info-popover button').element.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+        )
+        await flushPromises()
+        expect(wrapper.find('.doc-info-popover').exists()).toBe(false)
+        expect(document.activeElement).toBe(wrapper.get('.titlebar-title-btn').element)
+      } finally {
+        modal.remove()
+        wrapper.unmount()
+      }
+    })
+
+    it.each([false, true])('settles Escape before queued disclosure focus (reopen: %s)', async (reopen) => {
+      const wrapper = mountBar()
+      document.body.append(wrapper.element)
+      const trigger = wrapper.get('.titlebar-title-btn')
+      const restore = vi.spyOn(trigger.element, 'focus')
+      try {
+        window.fileUtils.stat.mockResolvedValue({ size: 4096 })
+        const pending = trigger.trigger('click')
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+        if (reopen) await trigger.trigger('click')
+        await pending
+        await flushPromises()
+
+        expect(trigger.attributes('aria-expanded')).toBe(String(reopen))
+        const target = reopen ? wrapper.get('.doc-info-popover button') : trigger
+        expect(document.activeElement).toBe(target.element)
+        expect(restore).toHaveBeenCalledTimes(reopen ? 0 : 1)
+      } finally {
+        restore.mockRestore()
+        wrapper.unmount()
+      }
     })
 
     it('an outside click closes; clicks inside the popover or on the title do not', async () => {
@@ -425,19 +668,65 @@ describe('titleBar trim + document info popover (C-40 T-002)', () => {
       }
     })
 
-    it('switching to another file refreshes the popover metadata', async () => {
-      window.fileUtils.stat.mockResolvedValueOnce({
-        size: 2150,
-        mtimeMs: Date.now() - 60_000
-      })
+    it.each([false, true])('discards a stale stat after a new opening (same file: %s)', async (sameFile) => {
+      let resolveFirst
+      window.fileUtils.stat.mockReset()
+      window.fileUtils.stat.mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve }))
+      window.fileUtils.stat.mockResolvedValueOnce({ size: 4096 })
       const wrapper = mountBar()
-      await openPopover(wrapper)
+      await wrapper.find('.titlebar-title-btn').trigger('click')
+      if (sameFile) {
+        await wrapper.find('.titlebar-title-btn').trigger('click')
+      } else {
+        await wrapper.setProps({ pathname: '/tmp/home/<fixture>/Docs/other.md', filename: 'other.md' })
+      }
+      expect(wrapper.find('.doc-info-popover').exists()).toBe(false)
       expect(window.fileUtils.stat).toHaveBeenCalledTimes(1)
-
-      await wrapper.setProps({ pathname: '/tmp/home/<fixture>/Docs/other.md', filename: 'other.md' })
+      await openPopover(wrapper)
+      expect(wrapper.find('.doc-info-meta').text()).toContain('4.0 KB')
+      resolveFirst({ size: 1024 })
       await flushPromises()
-      expect(window.fileUtils.stat).toHaveBeenCalledTimes(2)
-      expect(wrapper.find('.doc-info-meta').text()).toContain('~/<fixture>/Docs')
+      expect(wrapper.find('.doc-info-meta').text()).toContain('4.0 KB')
+    })
+
+    it('keeps the current disclosure usable when its own metadata request fails', async () => {
+      const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const failure = new Error('File metadata could not be read')
+      window.fileUtils.stat.mockRejectedValueOnce(failure)
+      const wrapper = mountBar()
+      try {
+        await openPopover(wrapper)
+
+        expect(wrapper.get('.doc-info-name').text()).toBe('notes.md')
+        expect(wrapper.get('.doc-info-meta').text()).not.toMatch(/KB|bytes/)
+        expect(warning).toHaveBeenCalledWith('[TitleBar][refreshDocInfo][BLOCK_DOC_INFO_STAT] failed=true', failure)
+        expect(wrapper.findAll('.doc-info-action').some((action) => action.text() === 'Copy path')).toBe(true)
+      } finally {
+        warning.mockRestore()
+        wrapper.unmount()
+      }
+    })
+
+    it('ignores a failed metadata request from a previous opening', async () => {
+      const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      let rejectFirst
+      window.fileUtils.stat.mockReset()
+      window.fileUtils.stat.mockImplementationOnce(() => new Promise((_, reject) => { rejectFirst = reject }))
+      window.fileUtils.stat.mockResolvedValueOnce({ size: 4096 })
+      const wrapper = mountBar()
+      try {
+        await wrapper.get('.titlebar-title-btn').trigger('click')
+        await wrapper.get('.titlebar-title-btn').trigger('click')
+        await openPopover(wrapper)
+        rejectFirst(new Error('File no longer available'))
+        await flushPromises()
+
+        expect(wrapper.get('.doc-info-meta').text()).toContain('4.0 KB')
+        expect(warning).not.toHaveBeenCalledWith('[TitleBar][refreshDocInfo][BLOCK_DOC_INFO_STAT] failed=true', expect.anything())
+      } finally {
+        warning.mockRestore()
+        wrapper.unmount()
+      }
     })
   })
   // END_BLOCK_POPOVER_CLOSE

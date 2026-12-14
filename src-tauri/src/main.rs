@@ -9,7 +9,7 @@
 //                  posture check (CSP, freezePrototype, assetProtocol,
 //                  dangerousDisableAssetCspModification).
 //              (3) m001_validate::validate_or_exit — embedded
-//                  tauri.v2.json fixture vs REGISTERED_COMMANDS parity
+//                  tauri.v2.json fixture vs registered contract commands
 //                  check. Drift → native dialog + exit(1).
 //              (4) tauri::Builder::default with M-013-B + m001_pdf
 //                  invoke handlers, then run. Just before building, the
@@ -48,6 +48,10 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-EDITOR-MULTIWINDOW: use one IPC declaration for the runtime dispatcher and typed contract validation.
+//   - C-EDITOR-MULTIWINDOW: deliver bookmark warnings to a live editor and authorize the drain by readiness.
+//   - C-EDITOR-MULTIWINDOW T-005: register the AppKit Quit guard during macOS setup.
+//   - C-EDITOR-MULTIWINDOW T-003: bind the cold launch drain to readiness and retain each request’s own open options.
 //   - 2026-11-23 C-EXT-DELIVERY-HONESTY T-003: the in-source M-045 B5a setup
 //     block publishes the discovery endpoint through the bounded
 //     m045_ext::publish_endpoint_with_retry with the real m045_ext::write_endpoint
@@ -83,7 +87,7 @@
 //     outline, status bar) through the recursive allow-listed walker.
 //   - 2026-10-16 C-38 T-007 N4 e: register m058_window_effects —
 //     Windows 11 Mica behind the custom title bar (managed
-//     WindowEffectsState, apply_mica_at_boot in setup, the
+//     WindowEffectsState, apply_editor_mica in native editor setup, the
 //     mt_window_effects_state / mt_window_set_mica_theme commands).
 //     macOS/Linux boots log BLOCK_MICA_UNSUPPORTED and change nothing.
 //   - 2026-09-28 C-15 T-W4/T-W1: register tauri-plugin-single-instance first
@@ -130,13 +134,12 @@
 // Prevent additional console window on Windows in release.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-#[cfg(target_os = "macos")]
-use raw_window_handle::HasWindowHandle;
-
 #[macro_use]
 mod safe_log;
 
 mod dialog;
+mod m001_editor_windows;
+mod m001_editor_sessions;
 mod m001_lifecycle;
 mod m001_panic;
 mod m001_pdf;
@@ -179,108 +182,368 @@ mod mt_paths;
 /// F-FILE-OPEN-PENDING (alpha.5): macOS Apple Event handling for
 /// "Open With" + Finder double-click. Per Tauri 2 docs, RunEvent::Opened
 /// fires BEFORE Ready/Window — listeners aren't yet active. We push paths
-/// into this AppState; frontend drains via mt_drain_pending_opens after
-/// bootstrap-editor completes. Race-free (vs the 1.5s deferred-thread
-/// hack that preceded this).
-///
-/// M-025 perf-pending-opens-parallel (alpha.6): the renderer now
-/// invokes `mt_drain_pending_opens` from `setupIpcListeners()` top-level
-/// in parallel with Vue mount (instead of serially after bootstrap-editor
-/// returns). Once the drain completes, the renderer's `mt::open-new-tab`
-/// listener is fully wired; subsequent RunEvent::Opened bursts (Apple
-/// Events fired AFTER the cold-launch window — e.g. user opens another
-/// `.md` from Finder while the app is already running) must NOT be
-/// re-enqueued (no second drain), they must be delivered directly.
-///
-/// `drained` flag (M-025 ready-signal): set to `true` by
-/// `mt_drain_pending_opens` after it finishes. RunEvent::Opened consults
-/// this flag — `false` ⇒ enqueue (cold-launch window, listeners not
-/// ready); `true` ⇒ direct-emit (warm window, listener live).
-///
-/// `had_initial_opens` flag (M-025.1 untitled-suppression): latched
-/// `true` the moment ANY path is enqueued OR direct-emitted. Consumed by
-/// `mt_request_keybindings` to decide `addBlankTab` in the
-/// bootstrap-editor payload — suppresses the spurious Untitled-1 tab
-/// that previously appeared alongside Finder-opened files (user smoke
-/// 2026-05-11: "по умолчанию всё ещё дополнительно открывается файл
-/// untitled"). Set-only, never reset; single session lifetime.
+/// into this AppState until the primary editor registers its listeners.
+/// The initial-open latch suppresses the blank tab and automatic restore.
+#[derive(Default)]
 pub struct PendingOpens {
-    pub queue: std::sync::Mutex<Vec<String>>,
-    pub drained: std::sync::atomic::AtomicBool,
-    pub had_initial_opens: std::sync::atomic::AtomicBool,
-    /// Set by mt_app_quit before calling app.exit(0) so the
-    /// ExitRequested handler lets the exit proceed on the second pass.
+    queues: std::sync::Mutex<LaunchQueues>,
     pub quit_approved: std::sync::atomic::AtomicBool,
-    /// M-033: CLI --preview flag. When true, all files opened from CLI
-    /// or Apple Events start in preview (read-only) mode.
-    pub preview_mode: std::sync::atomic::AtomicBool,
-    /// B9: CLI --watch flag. When true, opened files auto-reload on
-    /// external changes regardless of the user's liveReload pref.
-    pub watch_mode: std::sync::atomic::AtomicBool,
-    /// B9: CLI --diff flag. When true, opened files start in diff view
-    /// showing changes against git HEAD or .before sidecar.
-    pub diff_mode: std::sync::atomic::AtomicBool,
+    pub(crate) explicit_new_editor: bool,
+    setup_complete: std::sync::atomic::AtomicBool,
+    creating_for_external_open: std::sync::atomic::AtomicBool,
 }
 
-impl Default for PendingOpens {
-    fn default() -> Self {
-        Self {
-            queue: std::sync::Mutex::new(Vec::new()),
-            drained: std::sync::atomic::AtomicBool::new(false),
-            had_initial_opens: std::sync::atomic::AtomicBool::new(false),
-            quit_approved: std::sync::atomic::AtomicBool::new(false),
-            preview_mode: std::sync::atomic::AtomicBool::new(false),
-            watch_mode: std::sync::atomic::AtomicBool::new(false),
-            diff_mode: std::sync::atomic::AtomicBool::new(false),
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct LaunchOpen {
+    pub(crate) path: String,
+    pub(crate) preview: bool,
+    pub(crate) watch: bool,
+    pub(crate) diff: bool,
+    retried: bool,
+}
+
+#[derive(Debug, PartialEq)]
+pub(crate) enum DeferredLaunch {
+    File(LaunchOpen),
+    NewWindow(Vec<LaunchOpen>),
+}
+
+#[derive(Default, PartialEq)]
+enum LaunchPhase {
+    #[default]
+    Waiting,
+    Delivering,
+    Ready,
+}
+
+#[derive(Default)]
+struct LaunchQueue {
+    phase: LaunchPhase,
+    requests: Vec<LaunchOpen>,
+    initial_open: bool,
+}
+
+#[derive(Default)]
+struct LaunchQueues {
+    unassigned: Vec<LaunchOpen>,
+    editors: std::collections::HashMap<m001_editor_windows::EditorTarget, LaunchQueue>,
+}
+
+impl PendingOpens {
+    fn lock(&self) -> std::sync::MutexGuard<'_, LaunchQueues> {
+        self.queues.lock().unwrap_or_else(|error| error.into_inner())
+    }
+
+    /// Return a request for direct delivery only after this editor drains.
+    fn submit(
+        &self,
+        request: LaunchOpen,
+        target: Option<&m001_editor_windows::EditorTarget>,
+    ) -> Option<LaunchOpen> {
+        let mut queues = self.lock();
+        let Some(target) = target else {
+            queues.unassigned.push(request);
+            return None;
+        };
+        let queue = queues.editors.entry(target.clone()).or_default();
+        if queue.phase == LaunchPhase::Ready {
+            return Some(request);
         }
+        queue.initial_open = true;
+        queue.requests.push(request);
+        None
+    }
+
+    pub(crate) fn had_initial_opens(&self, target: &m001_editor_windows::EditorTarget) -> bool {
+        let queues = self.lock();
+        queues.editors.get(target).is_some_and(|queue| queue.initial_open)
+            || (target.label() == "main" && !queues.unassigned.is_empty())
+    }
+
+    fn begin_drain(&self, target: &m001_editor_windows::EditorTarget, adopt_unassigned: bool) -> bool {
+        let mut queues = self.lock();
+        let queue = queues.editors.entry(target.clone()).or_default();
+        if queue.phase != LaunchPhase::Waiting {
+            return false;
+        }
+        queue.phase = LaunchPhase::Delivering;
+        if adopt_unassigned && !queues.unassigned.is_empty() {
+            let mut initial = std::mem::take(&mut queues.unassigned);
+            let queue = queues.editors.get_mut(target).expect("draining queue");
+            initial.append(&mut queue.requests);
+            queue.initial_open = true;
+            queue.requests = initial;
+        }
+        true
+    }
+
+    fn next_batch(&self, target: &m001_editor_windows::EditorTarget) -> Vec<LaunchOpen> {
+        let mut queues = self.lock();
+        let Some(queue) = queues.editors.get_mut(target) else {
+            return Vec::new();
+        };
+        if queue.requests.is_empty() {
+            queue.phase = LaunchPhase::Ready;
+        }
+        std::mem::take(&mut queue.requests)
+    }
+
+    pub(crate) fn remove_target(&self, target: &m001_editor_windows::EditorTarget) -> Vec<LaunchOpen> {
+        self.lock().editors.remove(target).map(|queue| queue.requests).unwrap_or_default()
     }
 }
 
 /// Consume the content-free pending permission warning after renderer readiness.
 #[tauri::command]
-fn mt_take_bookmark_persistence_warning(window: tauri::WebviewWindow) -> bool {
-    m047_bookmarks::take_persistence_warning(window.label())
+fn mt_take_bookmark_persistence_warning(
+    window: tauri::WebviewWindow,
+    editors: tauri::State<'_, m001_editor_windows::EditorWindows>,
+) -> bool {
+    m047_bookmarks::take_persistence_warning(editors.ready_target(window.label()).is_some())
 }
 
 #[tauri::command]
 fn mt_drain_pending_opens(
     window: tauri::WebviewWindow,
     state: tauri::State<'_, PendingOpens>,
+    editors: tauri::State<'_, m001_editor_windows::EditorWindows>,
 ) -> Vec<String> {
-    let drained: Vec<String> = {
-        let mut q = state.queue.lock().unwrap_or_else(|e| e.into_inner());
-        std::mem::take(&mut *q)
+    use tauri::Manager;
+    let Some(target) = editors.target(window.label()) else {
+        return Vec::new();
     };
-    safe_eprintln!("[main][pending_opens][BLOCK_DRAINED count={}]", drained.len());
-    // Emit mt::open-new-tab for each queued path. Reuses
-    // m_v1_compat::emit_open_new_tab (reads file via std::fs, builds
-    // IMarkdownDocumentRaw payload, fires the event).
-    // M-033: use stored preview_mode instead of hardcoded true.
-    // `mark file.md` → preview=false (editable); `mark --preview file.md` → preview=true.
-    let preview = state.preview_mode.load(std::sync::atomic::Ordering::SeqCst);
-    let watch = state.watch_mode.load(std::sync::atomic::Ordering::SeqCst);
-    let diff = state.diff_mode.load(std::sync::atomic::Ordering::SeqCst);
-    for path in &drained {
-        // C-15 T-M3: CLI/LaunchServices grant moment — bookmark it.
-        if let Err(error) = m047_bookmarks::remember(path) {
-            m047_bookmarks::report_persistence_failure(&error);
+    let adopt_unassigned = target.label() == "main" || editors.target("main").is_none();
+    if !editors.mark_ready(&target) || !state.begin_drain(&target, adopt_unassigned) {
+        return Vec::new();
+    }
+    let mut drained = Vec::new();
+    loop {
+        let batch = state.next_batch(&target);
+        if batch.is_empty() {
+            break;
         }
-        if let Err(e) = m_v1_compat::emit_open_new_tab_ext(&window, path, preview, watch, diff) {
-            safe_eprintln!("[main][pending_opens][BLOCK_EMIT_FAILED path={path} err={e}]");
-        } else {
-            safe_eprintln!("[main][pending_opens][BLOCK_EMITTED path={path}]");
+        for request in batch {
+            deliver_launch_open(window.app_handle(), &target, &request, "pending_opens");
+            drained.push(request.path);
         }
     }
-    // M-025 ready-signal: flip the flag AFTER the drain emit loop so any
-    // RunEvent::Opened racing concurrently still goes through the queue
-    // (the lock above + this store ordering guarantee no path is lost).
-    // Subsequent Apple Events go through the direct-emit branch in the
-    // RunEvent::Opened handler below.
-    state
-        .drained
-        .store(true, std::sync::atomic::Ordering::SeqCst);
+    safe_eprintln!("[main][pending_opens][BLOCK_DRAINED count={}]", drained.len());
     safe_eprintln!("[main][pending_opens][BLOCK_DRAIN_COMPLETE drained_flag=true]");
     drained
+}
+
+fn deliver_launch_open(
+    app: &tauri::AppHandle,
+    editor: &m001_editor_windows::EditorTarget,
+    request: &LaunchOpen,
+    origin: &str,
+) {
+    let path = &request.path;
+    let (success, failure) = if origin == "pending_opens" {
+        ("BLOCK_EMITTED", "BLOCK_EMIT_FAILED")
+    } else {
+        ("BLOCK_DIRECT_EMIT", "BLOCK_DIRECT_EMIT_FAILED")
+    };
+    // The original editor's initial drain can restore the committed position
+    // without making its adoption ticket wait for a renderer preference read.
+    let include_startup_position = origin == "pending_opens" && editor.label() == "main";
+    match m_v1_compat::emit_external_open(app, editor, request, include_startup_position) {
+        Ok(()) => safe_eprintln!("[main][{origin}][{success} path={path}]"),
+        Err(error) => {
+            safe_eprintln!("[main][{origin}][{failure} path={path} err={error}]");
+            if error == "MT_EDITOR_UNAVAILABLE" {
+                use tauri::Manager;
+                let windows = app.state::<m001_editor_windows::EditorWindows>();
+                let stale = windows.ready_target(editor.label()).as_ref() != Some(editor);
+                let excluded = stale.then(|| editor.clone());
+                retry_launch_opens(app.clone(), vec![request.clone()], excluded);
+            }
+        }
+    }
+}
+
+fn cli_open_path(path: &std::path::Path, cwd: Option<&std::path::Path>) -> Option<String> {
+    let absolute = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        let cwd = cwd.filter(|cwd| cwd.is_absolute())?;
+        cwd.join(path)
+    };
+    std::fs::canonicalize(&absolute).unwrap_or(absolute).into_os_string().into_string().ok()
+}
+
+fn submit_external_open(
+    app: &tauri::AppHandle,
+    request: LaunchOpen,
+    origin: &str,
+    excluded: Option<&m001_editor_windows::EditorTarget>,
+) {
+    use tauri::Manager;
+    let quit = app.state::<m001_save_close::AppQuit>();
+    let request = if quit.is_active() {
+        let access = m047_bookmarks::ensure_access(&request.path);
+        if m_v1_compat::build_open_new_tab_payload(access.as_str(), request.preview).is_err() {
+            safe_eprintln!("[main][{origin}][BLOCK_EXTERNAL_OPEN_REFUSED_DURING_QUIT]");
+            return;
+        }
+        let Some(request) = quit.defer_external_open(request) else { return; };
+        request
+    } else {
+        request
+    };
+    let windows = app.state::<m001_editor_windows::EditorWindows>();
+    let target = windows.launch_target(excluded);
+    let path = request.path.clone();
+    let pending = app.state::<PendingOpens>();
+    let direct = pending.submit(request, target.as_ref());
+    if let Some(editor) = target.as_ref() {
+        if windows.target(editor.label()).as_ref() != Some(editor) {
+            let mut retry = pending.remove_target(editor);
+            retry.extend(direct);
+            retry_launch_opens(app.clone(), retry, target);
+            return;
+        }
+    }
+    match (direct, target) {
+        (Some(request), Some(target)) => deliver_launch_open(app, &target, &request, origin),
+        (_, None) => create_editor_for_external_open(app),
+        _ => safe_eprintln!("[main][{origin}][BLOCK_QUEUED path={path}]"),
+    }
+}
+
+fn create_editor_for_external_open(app: &tauri::AppHandle) {
+    use std::sync::atomic::Ordering;
+    use tauri::Manager;
+
+    let pending = app.state::<PendingOpens>();
+    if !pending.setup_complete.load(Ordering::Acquire)
+        || pending.creating_for_external_open.swap(true, Ordering::AcqRel)
+    {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let windows = app.state::<m001_editor_windows::EditorWindows>();
+        if windows.launch_target(None).is_none() {
+            if let Err(error) = m_v1_compat::mt_cmd_new_editor_window(app.clone()).await {
+                safe_eprintln!("[main][external_open][BLOCK_CREATE_EDITOR_FAILED reason={error}]");
+            }
+        }
+        app.state::<PendingOpens>().creating_for_external_open.store(false, Ordering::Release);
+    });
+}
+
+pub(crate) fn deliver_deferred_launches(app: &tauri::AppHandle, requests: Vec<DeferredLaunch>) {
+    for request in requests {
+        match request {
+            DeferredLaunch::File(request) => submit_external_open(app, request, "quit_cancelled", None),
+            DeferredLaunch::NewWindow(files) => spawn_cli_window(app.clone(), files),
+        }
+    }
+}
+
+fn resolve_launch_path(request: &LaunchOpen) -> Option<std::path::PathBuf> {
+    let access = m047_bookmarks::ensure_access(&request.path);
+    let path = m010_security::check_path(std::path::Path::new("/"), std::path::Path::new(access.as_str())).ok()?;
+    let meta = std::fs::metadata(&path).ok()?;
+    (meta.is_file() && meta.len() <= m013b::fs::MAX_READ_BYTES).then_some(path)
+}
+
+async fn open_cli_window(app: tauri::AppHandle, files: Vec<LaunchOpen>) -> Result<(), String> {
+    use tauri::Manager;
+    let quit = app.state::<m001_save_close::AppQuit>();
+    let paths: Vec<_> = files.iter().map(resolve_launch_path).collect();
+    if !files.is_empty() && paths.iter().all(Option::is_none) {
+        return Err("MT_DOCUMENT_PATH_DENIED".into());
+    }
+    if quit.is_active() && !files.is_empty() && !files.iter().any(|request| {
+        let access = m047_bookmarks::ensure_access(&request.path);
+        m_v1_compat::build_open_new_tab_payload(access.as_str(), request.preview).is_ok()
+    }) {
+        return Err("MT_DOCUMENT_PATH_DENIED".into());
+    }
+    let Some(files) = quit.defer_window_launch(files)? else { return Ok(()); };
+    if files.is_empty() {
+        return m_v1_compat::mt_cmd_new_editor_window(app.clone()).await;
+    }
+    let editors = app.state::<m001_editor_windows::EditorWindows>();
+    let needs_window = paths.iter().flatten().any(|path| editors.adopted_owner(path).is_none());
+    let mut created = None;
+    let mut failure = paths.iter().any(Option::is_none).then(|| "MT_OPEN_READ_FAILED".into());
+    if needs_window {
+        match m001_editor_windows::create_editor_window(app.clone(), None, false).await {
+            Ok(editor) if editors.await_ready(&editor).await => created = Some(editor),
+            Ok(editor) => {
+                if let Some(window) = app.get_webview_window(editor.label()) {
+                    let _ = m001_editor_windows::destroy_editor_window(&window);
+                }
+                failure = Some("MT_EDITOR_UNAVAILABLE".into());
+            }
+            Err(error) => failure = Some(error),
+        }
+    }
+
+    let mut opened_documents = Vec::new();
+    for (file, path) in files.iter().zip(paths) {
+        let Some(path) = path else { continue; };
+        let target = editors.adopted_owner(&path).or_else(|| created.clone());
+        let Some(target) = target else { continue; };
+        if let Some(opened) = m_v1_compat::open_external_batch_entry(&app, &target, file).await {
+            opened_documents.push(opened);
+        } else if failure.is_none() {
+            failure = Some("MT_OPEN_READ_FAILED".into());
+        }
+    }
+
+    let selected = opened_documents.iter().rev()
+        .find(|document| m_v1_compat::select_restored_document(&app, document));
+    if let Some(created) = created {
+        if let Some(window) = app.get_webview_window(created.label()) {
+            let has_local_selection = selected.is_some_and(|document| document.owner == created)
+                || opened_documents.iter().rev().any(|document| {
+                    document.owner == created && m_v1_compat::select_restored_document(&app, document)
+                });
+            if has_local_selection {
+                let _ = window.show();
+            } else {
+                let _ = m001_editor_windows::destroy_editor_window(&window);
+            }
+        }
+    }
+    if let Some(selected) = selected {
+        m_v1_compat::focus_opened_editor(&app, &selected.owner);
+    }
+    failure.map_or(Ok(()), Err)
+}
+
+fn spawn_cli_window(app: tauri::AppHandle, files: Vec<LaunchOpen>) {
+    tauri::async_runtime::spawn(async move {
+        use tauri::Manager;
+        if let Err(error) = open_cli_window(app.clone(), files).await {
+            safe_eprintln!("[main][cli][BLOCK_NEW_WINDOW_OPEN_FAILED reason={error}]");
+            let windows = app.state::<m001_editor_windows::EditorWindows>();
+            if let Some(target) = windows.attention_target() {
+                let _ = target.emit_private(&app, "mt::open-file-failed", serde_json::json!({ "code": error }));
+            }
+        }
+    });
+}
+
+pub(crate) fn retry_launch_opens(
+    app: tauri::AppHandle,
+    mut requests: Vec<LaunchOpen>,
+    excluded: Option<m001_editor_windows::EditorTarget>,
+) {
+    requests.retain(|request| !request.retried);
+    if requests.is_empty() {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        for mut request in requests {
+            request.retried = true;
+            submit_external_open(&app, request, "external_retry", excluded.as_ref());
+        }
+    });
 }
 
 /// F-DEV-MODE-WHITE-SCREEN diagnostic: dev-only renderer error sink.
@@ -296,6 +559,165 @@ fn mt_dev_diag(payload: serde_json::Value) {
         "[dev-diag][js] {}",
         serde_json::to_string(&payload).unwrap_or_else(|_| "<unserializable>".to_string())
     );
+}
+
+// Both the Tauri dispatcher and the validator consume this declaration.
+// native_only commands are the established native and compatibility surface.
+macro_rules! ipc_registry {
+    ($($scope:ident $handler:path,)*) => {{
+        let contract_names = [$(ipc_registry!(@name $scope $handler)),*]
+            .into_iter().flatten().collect();
+        (tauri::generate_handler![$($handler),*], contract_names)
+    }};
+    (@name contract $handler:path) => {
+        stringify!($handler).rsplit("::").next().map(str::trim)
+    };
+    (@name native_only $handler:path) => {
+        None::<&'static str>
+    };
+}
+
+fn native_ipc_registry() -> (
+    impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static,
+    Vec<&'static str>,
+) {
+    ipc_registry![
+        native_only mt_dev_diag,
+        native_only mt_drain_pending_opens,
+        native_only mt_take_bookmark_persistence_warning,
+        contract m013b::fs::mt_fs_read,
+        contract m013b::fs::mt_fs_write,
+        contract m013b::fs::mt_fs_stat,
+        contract m013b::fs::mt_fs_readdir,
+        contract m013b::fs::mt_fs_mkdir,
+        contract m013b::fs::mt_fs_unlink,
+        contract m013b::fs::mt_fs_trash_item,
+        contract m013b::fs::mt_fs_read_binary,
+        contract m013b::fs::mt_fs_write_binary,
+        contract m013b::fs::mt_fs_copy,
+        contract m013b::fs::mt_fs_move,
+        contract m013b::search::mt_search_spawn,
+        contract m013b::search::mt_search_cancel,
+        contract m013b::watch::mt_watch_subscribe,
+        contract m013b::watch::mt_watch_unsubscribe,
+        contract m001_pdf::mt_print_to_pdf,
+        contract m005_prefs::mt_prefs_get,
+        contract m005_prefs::mt_prefs_mutate_pin,
+        contract m005_prefs::mt_prefs_set,
+        native_only m005_prefs::mt_prefs_set_many,
+        native_only m005_prefs::mt_prefs_get_many,
+        contract m005_prefs::mt_prefs_get_all,
+        contract m005_prefs::mt_workspace_set,
+        contract m008_fonts::mt_fonts_list,
+        contract m017_recent::mt_recent_add,
+        contract m017_recent::mt_recent_list,
+        contract m017_recent::mt_recent_clear,
+        contract m017_recent::mt_recent_remove,
+        contract m017_recent::mt_recent_insert,
+        contract m017_recent::mt_recent_restore,
+        contract m017_recent::mt_recent_remove_with_receipt,
+        contract m017_recent::mt_recent_list_dated,
+        contract m006_shortcuts::mt_shortcut_register,
+        contract m006_shortcuts::mt_shortcut_unregister,
+        contract m006_shortcuts::mt_shortcut_list,
+        contract m007_spell::mt_spell_get_config,
+        contract m007_spell::mt_spell_set_enabled,
+        contract m007_spell::mt_spell_set_lang,
+        contract m009_menu::mt_menu_taxonomy,
+        contract m009_menu::mt_menu_set_open_documents_label,
+        contract m009_menu::mt_menu_set_new_window_label,
+        native_only m009_menu::mt_window_popup_app_menu,
+        native_only m009_menu::mt_window_popup_context_menu,
+        native_only m009_menu::mt_update_line_ending_menu,
+        // C-40 T-005: native View-menu checkmark re-sync (recursive
+        // allow-listed walker; same handler family as the line-ending
+        // sync — not part of the M-013-A typed fixture).
+        native_only m009_menu::mt_menu_set_checked,
+        contract m015_pandoc::mt_pandoc_status,
+        native_only m048_build_mode::mt_build_mode,
+        // C-38 T-007: window-effect surface (outside the M-013-A
+        // typed fixture, like the other m048/m053 capability
+        // commands).
+        native_only m058_window_effects::mt_window_effects_state,
+        native_only m058_window_effects::mt_window_set_mica_theme,
+        contract m015_pandoc::mt_pandoc_export,
+        native_only m052_print::mt_print_webview,
+        // C-61: silent save-to-PDF for the webview content (WKWebView
+        // print-to-file on macOS, WebView2 PrintToPdf on Windows).
+        // Outside the M-013-A typed fixture like mt_print_webview.
+        native_only m052_print::mt_export_pdf,
+        contract m016_updater::mt_updater_check,
+        // C-UPDATER-ROLLBACK M-068: rollback manager surface (also
+        // in the typed command fixture via types.ts).
+        contract m068_rollback::mt_rollback_prepare,
+        contract m068_rollback::mt_rollback_status,
+        contract m068_rollback::mt_rollback_restore,
+        contract m068_rollback::mt_rollback_restore_outcome,
+        contract m018_screenshot::mt_screenshot_capture,
+        contract m019_datacenter::mt_secret_set,
+        contract m019_datacenter::mt_secret_get,
+        contract m019_datacenter::mt_secret_delete,
+        contract m045_ext::mt_ext_discover,
+        contract m045_ext::mt_ext_enable,
+        contract m045_ext::mt_ext_disable,
+        contract m045_ext::mt_ext_invoke,
+        contract m045_ext::mt_ext_list,
+        contract m045_ext::text_ops::mt_ext_text_insert,
+        contract m045_ext::text_ops::mt_ext_text_transform,
+        native_only m_v1_compat::mt_request_keybindings,
+        native_only m_v1_compat::mt_cmd_open_folder,
+        contract m_v1_compat::mt_cmd_new_editor_window,
+        native_only m_v1_compat::mt_cmd_open_file,
+        native_only m_v1_compat::mt_open_file,
+        contract m_v1_compat::mt_reopen_closed_files,
+        native_only m_v1_compat::mt_set_user_preference,
+        native_only m_v1_compat::mt_set_user_data,
+        native_only m_v1_compat::mt_view_layout_changed,
+        native_only m_v1_compat::mt_update_sidebar_menu,
+        native_only m_v1_compat::mt_request_window_content_size,
+        native_only m_v1_compat::mt_open_setting_window,
+        native_only m_v1_compat::mt_format_link_click,
+        // Path B-clean W3 — pick_folder returns Option<String>;
+        // close_project_root unwatches via WatchRegistry (C-2).
+        native_only m_v1_compat::mt_pick_folder,
+        native_only m_v1_compat::mt_grant_folder_access,
+        native_only m_v1_compat::mt_walk_project,
+        native_only m_v1_compat::mt_close_project_root,
+        native_only m_v1_compat::mt_app_quit,
+        // F-LIFECYCLE-WIRE / F-SAVE-FLOW-WIRE (B4-pre-alpha-step-3):
+        contract m001_save_close::mt_document_choose_save_target,
+        contract m001_editor_windows::mt_document_transition,
+        contract m001_editor_sessions::mt_commit_editor_session,
+        contract m001_editor_sessions::mt_editor_restore_offer,
+        contract m001_editor_sessions::mt_restore_editor_profile,
+        contract m001_editor_sessions::mt_confirm_editor_restore_folders,
+        contract m001_save_close::mt_document_write_snapshot,
+        native_only m001_save_close::mt_response_file_save,
+        native_only m001_save_close::mt_response_file_save_as,
+        native_only m001_save_close::mt_close_window,
+        contract m001_save_close::mt_cancel_window_close,
+        contract m001_save_close::mt_respond_editor_quit,
+        native_only m001_save_close::mt_save_and_close_tabs,
+        native_only m001_save_close::mt_close_window_confirm,
+        // M-021 (B4-pre-alpha-add): macOS .md default-handler
+        // registration. Settings UI invokes these. Outside the
+        // M-013-A typed CommandMap surface — see m001_validate.rs
+        // header comment for the v1_compat / dev-helper exclusion.
+        native_only m021_default_handler::mt_set_default_md_handler,
+        native_only m021_default_handler::mt_get_default_md_handler,
+        native_only m021_default_handler::mt_unset_default_md_handler,
+        native_only m031_diff::mt_diff_baseline,
+        native_only m032_share::mt_share_file,
+        // C-48: App Store review request (SKStoreReviewController on
+        // macOS app-store builds; no-op elsewhere). Outside the
+        // M-013-A typed surface like the save-flow handlers above.
+        native_only m053_review::mt_request_review,
+        // C-52: system clipboard paths + text for File › Open from
+        // Clipboard (NSPasteboard on the main thread / CF_HDROP).
+        // Outside the M-013-A typed surface like the m048/m053
+        // capability commands.
+        native_only m059_clipboard::mt_read_clipboard_paths,
+    ]
 }
 
 fn main() {
@@ -389,10 +811,11 @@ fn main() {
     // Phase-B1 step-7: M-001 BLOCK_VALIDATE_AGAINST_FIXTURE on-boot
     // parity check. Embedded test/fixtures/ipc-channels/tauri.v2.json
     // is compared against the same command name set passed to
-    // tauri::generate_handler! below. Drift → native dialog + exit 1.
+    // the runtime IPC declaration. Drift → native dialog + exit 1.
     // Per V-M-001: never panic; this guards against silent
     // contract violations sneaking past code review.
-    m001_validate::validate_or_exit();
+    let (invoke_handler, contract_names) = native_ipc_registry();
+    m001_validate::validate_or_exit(&contract_names);
 
     // Phase-B2 step-2: M-013-B commands gain real fs impls. SecurityCtx
     // managed-state holds the active workspace sandbox; default = "/"
@@ -404,6 +827,7 @@ fn main() {
     // command handler runs. SecurityCtx default is "/" (permissive); if
     // prefs has a valid workspaceRoot path, sandbox tightens immediately.
     let prefs = m005_prefs::PrefsState::boot();
+    let (primary_session, focus_base) = m001_editor_sessions::EditorSessions::profile_seed(&prefs);
     let sec_ctx = m013b::SecurityCtx::default();
     m005_prefs::restore_workspace(&prefs, &sec_ctx);
     // C-41 T-001: the M-025.3 followSystemTheme boot override was removed —
@@ -436,20 +860,15 @@ fn main() {
     let cli_preview = cli.preview;
     let cli_watch = cli.watch;
     let cli_diff = cli.diff;
+    let explicit_new_editor = cli.new_window;
 
     // Capture CLI files for the setup hook (move into closure). Each
     // valid path is converted to absolute form upfront so a path like
     // `./demo.md` doesn't resolve relative to wherever the binary is
     // launched-from (which differs between `cargo run` vs `open -a`).
-    let cli_files: Vec<String> = cli
-        .files
-        .iter()
-        .filter_map(|p| {
-            std::fs::canonicalize(p)
-                .ok()
-                .and_then(|abs| abs.to_str().map(|s| s.to_string()))
-                .or_else(|| p.to_str().map(|s| s.to_string()))
-        })
+    let cwd = std::env::current_dir().ok();
+    let cli_files: Vec<String> = cli.files.iter()
+        .filter_map(|path| cli_open_path(path, cwd.as_deref()))
         .collect();
 
     let mut builder = tauri::Builder::default();
@@ -462,64 +881,29 @@ fn main() {
     #[cfg(not(feature = "app-store"))]
     {
         builder = builder.plugin(tauri_plugin_single_instance::init(
-            |app, args, _cwd| {
-                use tauri::Manager;
+            |app, args, cwd| {
                 safe_eprintln!(
                     "[main][single_instance][BLOCK_FORWARDED argc={}]",
                     args.len()
                 );
-                // Reuse the clap parser so forwarded argv honors
-                // --preview/--watch/-d exactly like a cold launch.
-                let cli = m020_cli::parse_from(
-                    std::iter::once("mark".to_string()).chain(args.iter().cloned()),
-                )
-                .unwrap_or_default();
-                let state = app.state::<PendingOpens>();
-                let already_drained =
-                    state.drained.load(std::sync::atomic::Ordering::SeqCst);
-                for p in &cli.files {
-                    let abs = std::fs::canonicalize(p)
-                        .ok()
-                        .and_then(|a| a.to_str().map(|s| s.to_string()))
-                        .or_else(|| p.to_str().map(|s| s.to_string()));
-                    let Some(path_str) = abs else { continue };
-                    state
-                        .had_initial_opens
-                        .store(true, std::sync::atomic::Ordering::SeqCst);
-                    if already_drained {
-                        // Renderer listeners are live — direct emit, same
-                        // as the warm Apple-Events path.
-                        if let Some(window) = app.get_webview_window("main") {
-                            match m_v1_compat::emit_open_new_tab_ext(
-                                &window,
-                                &path_str,
-                                cli.preview,
-                                cli.watch,
-                                cli.diff,
-                            ) {
-                                Ok(()) => safe_eprintln!(
-                                    "[main][single_instance][BLOCK_DIRECT_EMIT path={path_str}]"
-                                ),
-                                Err(e) => safe_eprintln!(
-                                    "[main][single_instance][BLOCK_DIRECT_EMIT_FAILED path={path_str} err={e}]"
-                                ),
-                            }
-                        }
-                    } else {
-                        safe_eprintln!(
-                            "[main][single_instance][BLOCK_QUEUED path={path_str}]"
-                        );
-                        let mut q = state
-                            .queue
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner());
-                        q.push(path_str);
+                // The single-instance plugin forwards argv with its executable name.
+                let cli = m020_cli::parse_from(args).unwrap_or_default();
+
+                let files: Vec<_> = cli.files.iter()
+                    .filter_map(|path| cli_open_path(path, Some(std::path::Path::new(&cwd))))
+                    .map(|path| LaunchOpen {
+                        path, preview: cli.preview, watch: cli.watch, diff: cli.diff, retried: false,
+                    }).collect();
+                if cli.new_window {
+                    if cli.files.is_empty() || !files.is_empty() {
+                        spawn_cli_window(app.clone(), files);
                     }
-                }
-                if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.unminimize();
-                    let _ = window.show();
-                    let _ = window.set_focus();
+                } else if cli.files.is_empty() {
+                    m001_editor_windows::focus_editor_for_attention(app);
+                } else {
+                    for request in files {
+                        submit_external_open(app, request, "single_instance", None);
+                    }
                 }
             },
         ));
@@ -557,13 +941,34 @@ fn main() {
         .setup(move |app| {
             use tauri::Manager;
             let handle = app.handle().clone();
+            #[cfg(target_os = "macos")]
+            m001_save_close::install_macos_quit_handler(&handle).map_err(std::io::Error::other)?;
+            if let Some(main) = app.get_webview_window("main") {
+                let editors = app.state::<m001_editor_windows::EditorWindows>();
+                editors.seed_focus_order(focus_base);
+                let target = editors
+                    .register_primary_session(primary_session)
+                    .ok_or_else(|| std::io::Error::other("duplicate primary editor registration"))?;
+                let (primary_id, _) = editors.session_identity(&target).expect("registered primary");
+                app.state::<m001_editor_sessions::EditorSessions>().freeze_boot_profile(
+                    &app.state::<m005_prefs::PrefsState>(), primary_id,
+                );
+                m001_editor_windows::track_window(&main, target);
+            }
             let bookmark_warning_handle = handle.clone();
             m047_bookmarks::install_warning_notifier(move || {
-                use tauri::Emitter;
-                if bookmark_warning_handle
-                    .emit_to("main", "mt::bookmark-persistence-warning", ())
-                    .is_err()
-                {
+                let editors = bookmark_warning_handle.state::<m001_editor_windows::EditorWindows>();
+                let delivered = editors.attention_target().is_some_and(|editor| {
+                    matches!(
+                        editor.emit_private(
+                            &bookmark_warning_handle,
+                            "mt::bookmark-persistence-warning",
+                            (),
+                        ),
+                        Ok(true)
+                    )
+                });
+                if !delivered {
                     safe_eprintln!("[SecurityBookmarks][warning][BLOCK_BOOKMARK_WARNING_PENDING]");
                 }
             });
@@ -596,76 +1001,7 @@ fn main() {
             // does not need to capture an Arc.
             app.manage(m001_save_close::MainCloseSm::default());
             if let Some(main_win) = app.get_webview_window("main") {
-                // "Visible" mode gives us NSFullSizeContentViewWindowMask
-                // (content extends behind titlebar) without crash on macOS 26.
-                // We make the titlebar transparent post-creation so HTML
-                // content shows through — equivalent to "Overlay" but safe
-                // because the WKWebView is already initialized.
-                #[cfg(target_os = "macos")]
-                {
-                    use cocoa::base::id;
-                    use objc::{msg_send, sel, sel_impl};
-                    use raw_window_handle::RawWindowHandle;
-
-                    match main_win.window_handle() {
-                        Ok(wh) => {
-                            if let RawWindowHandle::AppKit(appkit) = wh.as_raw() {
-                                let ns_view: id = appkit.ns_view.as_ptr() as id;
-                                unsafe {
-                                    let ns_win: id = msg_send![ns_view, window];
-
-                                    let _: () = msg_send![
-                                        ns_win,
-                                        setTitlebarAppearsTransparent: cocoa::base::YES
-                                    ];
-
-                                    let sel_draws: objc::runtime::Sel =
-                                        sel!(drawsBackground);
-                                    let content_view: id = msg_send![ns_win, contentView];
-                                    let subviews: id = msg_send![content_view, subviews];
-                                    let sv_count: usize = msg_send![subviews, count];
-                                    let ns_num_cls = objc::runtime::Class::get("NSNumber")
-                                        .expect("NSNumber");
-                                    let no_val: id = msg_send![
-                                        ns_num_cls,
-                                        numberWithBool: cocoa::base::NO
-                                    ];
-                                    let key: id = msg_send![
-                                        objc::runtime::Class::get("NSString")
-                                            .expect("NSString"),
-                                        stringWithUTF8String:
-                                            b"drawsBackground\0".as_ptr()
-                                    ];
-                                    for i in 0..sv_count {
-                                        let sv: id = msg_send![subviews, objectAtIndex: i];
-                                        let responds: cocoa::base::BOOL = msg_send![
-                                            sv,
-                                            respondsToSelector: sel_draws
-                                        ];
-                                        if responds != cocoa::base::NO {
-                                            let _: () = msg_send![
-                                                sv,
-                                                setValue: no_val
-                                                forKey: key
-                                            ];
-                                        }
-                                    }
-                                }
-                                safe_eprintln!(
-                                    "[m001][titlebar]\
-                                     [BLOCK_TITLEBAR_TRANSPARENT_OVERLAY_OK]"
-                                );
-                            }
-                        }
-                        Err(e) => {
-                            safe_eprintln!(
-                                "[m001][titlebar]\
-                                 [BLOCK_TITLEBAR_FAILED reason={e}]"
-                            );
-                        }
-                    }
-                }
-
+                m001_editor_windows::apply_editor_chrome(&main_win);
                 m001_save_close::wire_close_handler(&main_win);
                 safe_eprintln!("[m001][lifecycle][BLOCK_CLOSE_HANDLER_WIRED label=main]");
                 // F-DEV-MODE-WHITE-SCREEN diagnostic: dev-only inject
@@ -728,39 +1064,14 @@ fn main() {
                     );
                 }
 
-                // CLI args (`mark file.md` direct invocation): push into
-                // PendingOpens AppState alongside Apple Event paths.
-                // Frontend drains both via mt_drain_pending_opens after
-                // bootstrap-editor — race-free, no deferred-thread sleep.
-                // M-033: seed preview_mode from CLI --preview flag.
-                // `mark file.md` → false (editable); `mark --preview file.md` → true (read-only).
-                // Apple Events (Finder double-click) keep their own hardcoded true in
-                // RunEvent::Opened — this flag only governs the mt_drain_pending_opens path.
-                {
-                    let state = tauri::Manager::state::<PendingOpens>(app);
-                    state
-                        .preview_mode
-                        .store(cli_preview, std::sync::atomic::Ordering::SeqCst);
-                    state
-                        .watch_mode
-                        .store(cli_watch, std::sync::atomic::Ordering::SeqCst);
-                    state
-                        .diff_mode
-                        .store(cli_diff, std::sync::atomic::Ordering::SeqCst);
-                }
-
-                if !cli_files.is_empty() {
-                    let state = tauri::Manager::state::<PendingOpens>(app);
-                    let mut q = state.queue.lock().unwrap_or_else(|e| e.into_inner());
-                    for path in &cli_files {
-                        safe_eprintln!("[main][cli][BLOCK_CLI_QUEUED path={path}]");
-                        q.push(path.clone());
-                    }
-                    // M-025.1: latch so mt_request_keybindings suppresses
-                    // the addBlankTab Untitled-1 tab.
-                    state
-                        .had_initial_opens
-                        .store(true, std::sync::atomic::Ordering::SeqCst);
+                let pending = tauri::Manager::state::<PendingOpens>(app);
+                let editors = tauri::Manager::state::<m001_editor_windows::EditorWindows>(app);
+                let target = editors.target(main_win.label());
+                for path in &cli_files {
+                    safe_eprintln!("[main][cli][BLOCK_CLI_QUEUED path={path}]");
+                    pending.submit(LaunchOpen {
+                        path: path.clone(), preview: cli_preview, watch: cli_watch, diff: cli_diff, retried: false,
+                    }, target.as_ref());
                 }
             } else {
                 safe_eprintln!("[m001][lifecycle][BLOCK_CLOSE_HANDLER_SKIPPED reason=no-main-window]");
@@ -780,14 +1091,6 @@ fn main() {
                 }
                 m068_rollback::spawn_delegate_poller(handle.clone());
             }
-
-            // C-38 T-007 N4 e: Windows 11 Mica behind the custom title
-            // bar (m058). Applies the system-following effect when the
-            // OS build supports it; the renderer re-tints to the app
-            // theme via mt_window_set_mica_theme and only then turns the
-            // title-bar strip transparent (.mica-active). macOS/Linux:
-            // BLOCK_MICA_UNSUPPORTED log line, no window changes.
-            m058_window_effects::apply_mica_at_boot(&handle);
 
             // M-069: a build with web inspector access (debug, or the
             // opt-in devtools feature) wears the DEV chevron on its icon.
@@ -876,6 +1179,7 @@ fn main() {
                 });
             }
 
+            app.state::<PendingOpens>().setup_complete.store(true, std::sync::atomic::Ordering::Release);
             Ok(())
         })
         .on_menu_event(|app_handle, event| {
@@ -889,174 +1193,44 @@ fn main() {
                 return;
             }
             safe_eprintln!("[menu][on_event][BLOCK_DISPATCH menu_id={id_str}]");
-            // ⌘W / Ctrl+W while the Settings window is focused closes that
-            // window. Broadcasting file.close-tab instead was ignored by
-            // Settings and closed a TAB in the editor window behind it
-            // (user report 2026-10-19).
-            if id_str == "file.close-tab" {
-                use tauri::Manager;
-                if let Some(settings) = app_handle.get_webview_window("settings") {
-                    if settings.is_focused().unwrap_or(false) {
-                        safe_eprintln!("[menu][on_event][BLOCK_CLOSE_SETTINGS]");
-                        let _ = settings.close();
-                        return;
-                    }
-                }
-            }
-            // Broadcast to all windows. Renderer's menu-bridge filters
-            // by listening on the main window only; Settings window
-            // ignores menu events for now (per F-V1-IPC-COMPAT-STUBS).
-            if let Err(e) = tauri::Emitter::emit(app_handle, "mt::menu-invoked", &id_str) {
-                safe_eprintln!("[menu][on_event][BLOCK_EMIT_FAILED reason={e}]");
-            }
+            m009_menu::dispatch_application_menu(app_handle, &id_str, None);
         })
         .manage(sec_ctx)
         .manage(prefs)
         .manage(m013b::WatchRegistry::default())
         .manage(m013b::SearchRegistry::default())
-        .manage(PendingOpens::default())
+        .manage(PendingOpens { explicit_new_editor, ..Default::default() })
+        .manage(m001_editor_windows::EditorWindows::default())
+        .manage(m001_editor_sessions::EditorSessions::default())
+        .manage(m001_save_close::AppQuit::default())
         .manage(m045_ext::ExtRegistry::new())
         // C-38 T-007: Mica outcome state for mt_window_effects_state /
         // mt_window_set_mica_theme (false everywhere Mica is not live).
         .manage(m058_window_effects::WindowEffectsState::default())
-        .invoke_handler(tauri::generate_handler![
-            mt_dev_diag,
-            mt_drain_pending_opens,
-            mt_take_bookmark_persistence_warning,
-            m013b::fs::mt_fs_read,
-            m013b::fs::mt_fs_write,
-            m013b::fs::mt_fs_stat,
-            m013b::fs::mt_fs_readdir,
-            m013b::fs::mt_fs_mkdir,
-            m013b::fs::mt_fs_unlink,
-            m013b::fs::mt_fs_read_binary,
-            m013b::fs::mt_fs_write_binary,
-            m013b::fs::mt_fs_copy,
-            m013b::fs::mt_fs_move,
-            m013b::search::mt_search_spawn,
-            m013b::search::mt_search_cancel,
-            m013b::watch::mt_watch_subscribe,
-            m013b::watch::mt_watch_unsubscribe,
-            m001_pdf::mt_print_to_pdf,
-            m005_prefs::mt_prefs_get,
-            m005_prefs::mt_prefs_set,
-            m005_prefs::mt_prefs_set_many,
-            m005_prefs::mt_prefs_get_many,
-            m005_prefs::mt_prefs_get_all,
-            m005_prefs::mt_workspace_set,
-            m008_fonts::mt_fonts_list,
-            m017_recent::mt_recent_add,
-            m017_recent::mt_recent_list,
-            m017_recent::mt_recent_clear,
-            m017_recent::mt_recent_remove,
-            m017_recent::mt_recent_insert,
-            m006_shortcuts::mt_shortcut_register,
-            m006_shortcuts::mt_shortcut_unregister,
-            m006_shortcuts::mt_shortcut_list,
-            m007_spell::mt_spell_get_config,
-            m007_spell::mt_spell_set_enabled,
-            m007_spell::mt_spell_set_lang,
-            m009_menu::mt_menu_taxonomy,
-            m009_menu::mt_window_popup_app_menu,
-            m009_menu::mt_window_popup_context_menu,
-            m009_menu::mt_update_line_ending_menu,
-            // C-40 T-005: native View-menu checkmark re-sync (recursive
-            // allow-listed walker; same handler family as the line-ending
-            // sync — not part of the M-013-A typed fixture).
-            m009_menu::mt_menu_set_checked,
-            m015_pandoc::mt_pandoc_status,
-            m048_build_mode::mt_build_mode,
-            // C-38 T-007: window-effect surface (outside the M-013-A
-            // typed fixture, like the other m048/m053 capability
-            // commands).
-            m058_window_effects::mt_window_effects_state,
-            m058_window_effects::mt_window_set_mica_theme,
-            m015_pandoc::mt_pandoc_export,
-            m052_print::mt_print_webview,
-            // C-61: silent save-to-PDF for the webview content (WKWebView
-            // print-to-file on macOS, WebView2 PrintToPdf on Windows).
-            // Outside the M-013-A typed fixture like mt_print_webview.
-            m052_print::mt_export_pdf,
-            m016_updater::mt_updater_check,
-            // C-UPDATER-ROLLBACK M-068: rollback manager surface (also
-            // in m001_validate REGISTERED_COMMANDS + the tauri.v2.json
-            // fixture via types.ts).
-            m068_rollback::mt_rollback_prepare,
-            m068_rollback::mt_rollback_status,
-            m068_rollback::mt_rollback_restore,
-            m068_rollback::mt_rollback_restore_outcome,
-            m018_screenshot::mt_screenshot_capture,
-            m019_datacenter::mt_secret_set,
-            m019_datacenter::mt_secret_get,
-            m019_datacenter::mt_secret_delete,
-            m045_ext::mt_ext_discover,
-            m045_ext::mt_ext_enable,
-            m045_ext::mt_ext_disable,
-            m045_ext::mt_ext_invoke,
-            m045_ext::mt_ext_list,
-            m045_ext::text_ops::mt_ext_text_insert,
-            m045_ext::text_ops::mt_ext_text_transform,
-            m_v1_compat::mt_request_keybindings,
-            m_v1_compat::mt_cmd_open_folder,
-            m_v1_compat::mt_cmd_open_file,
-            m_v1_compat::mt_open_file,
-            m_v1_compat::mt_set_user_preference,
-            m_v1_compat::mt_set_user_data,
-            m_v1_compat::mt_view_layout_changed,
-            m_v1_compat::mt_update_sidebar_menu,
-            m_v1_compat::mt_request_window_content_size,
-            m_v1_compat::mt_open_setting_window,
-            m_v1_compat::mt_format_link_click,
-            // Path B-clean W3 — pick_folder returns Option<String>;
-            // close_project_root unwatches via WatchRegistry (C-2).
-            m_v1_compat::mt_pick_folder,
-            m_v1_compat::mt_grant_folder_access,
-            m_v1_compat::mt_walk_project,
-            m_v1_compat::mt_close_project_root,
-            m_v1_compat::mt_app_quit,
-            // F-LIFECYCLE-WIRE / F-SAVE-FLOW-WIRE (B4-pre-alpha-step-3):
-            m001_save_close::mt_document_choose_save_target,
-            m001_save_close::mt_document_write_snapshot,
-            m001_save_close::mt_response_file_save,
-            m001_save_close::mt_response_file_save_as,
-            m001_save_close::mt_close_window,
-            m001_save_close::mt_save_and_close_tabs,
-            m001_save_close::mt_close_window_confirm,
-            // M-021 (B4-pre-alpha-add): macOS .md default-handler
-            // registration. Settings UI invokes these. Outside the
-            // M-013-A typed CommandMap surface — see m001_validate.rs
-            // header comment for the v1_compat / dev-helper exclusion.
-            m021_default_handler::mt_set_default_md_handler,
-            m021_default_handler::mt_get_default_md_handler,
-            m021_default_handler::mt_unset_default_md_handler,
-            m031_diff::mt_diff_baseline,
-            m032_share::mt_share_file,
-            // C-48: App Store review request (SKStoreReviewController on
-            // macOS app-store builds; no-op elsewhere). Outside the
-            // M-013-A typed surface like the save-flow handlers above.
-            m053_review::mt_request_review,
-            // C-52: system clipboard paths + text for File › Open from
-            // Clipboard (NSPasteboard on the main thread / CF_HDROP).
-            // Outside the M-013-A typed surface like the m048/m053
-            // capability commands.
-            m059_clipboard::mt_read_clipboard_paths,
-        ])
+        .invoke_handler(invoke_handler)
         .build(context)
         .expect("error while building tauri application")
         .run(|app, event| {
-            if let tauri::RunEvent::ExitRequested { api, .. } = &event {
+            if let tauri::RunEvent::ExitRequested { api, code: _code, .. } = &event {
                 let state = tauri::Manager::state::<PendingOpens>(app);
                 if state.quit_approved.load(std::sync::atomic::Ordering::SeqCst) {
                     return;
                 }
+                #[cfg(target_os = "macos")]
+                if _code.is_none()
+                    && tauri::Manager::state::<m001_editor_windows::EditorWindows>(app).launch_target(None).is_none()
+                {
+                    api.prevent_exit();
+                    return;
+                }
                 api.prevent_exit();
                 safe_eprintln!("[m001][lifecycle][BLOCK_EXIT_INTERCEPTED]");
-                if let Some(win) = tauri::Manager::get_webview_window(app, "main") {
-                    let _ = tauri::Emitter::emit(&win, "mt::ask-for-close", ());
-                } else {
-                    state.quit_approved.store(true, std::sync::atomic::Ordering::SeqCst);
-                    app.exit(0);
-                }
+                let quit = m001_save_close::run_application_quit(app.clone());
+                tauri::async_runtime::spawn(async move {
+                    if let Err(error) = quit.await {
+                        safe_eprintln!("[m001][lifecycle][BLOCK_QUIT_FAILED reason={error}]");
+                    }
+                });
                 return;
             }
 
@@ -1072,6 +1246,18 @@ fn main() {
                 return;
             }
 
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = event {
+                use tauri::Manager;
+                let windows = app.state::<m001_editor_windows::EditorWindows>();
+                if windows.launch_target(None).is_some() {
+                    m001_editor_windows::focus_editor_for_attention(app);
+                } else {
+                    m009_menu::dispatch_application_menu(app, "file.new-window", None);
+                }
+                return;
+            }
+
             // macOS Finder double-click + `open file.md` send open-document
             // Apple Events that Tauri 2 surfaces as RunEvent::Opened.
             //
@@ -1081,14 +1267,8 @@ fn main() {
             // them via mt_drain_pending_opens after bootstrap-editor.
             // Race-free, no timing assumptions.
             //
-            // M-025 ready-signal: once `state.drained == true` the renderer's
-            // mt::open-new-tab listener is live, so Apple Events fired AFTER
-            // cold-launch (warm window, user opens another .md from Finder)
-            // are emitted directly with no second-drain round-trip. The
-            // `drained` flag is flipped inside mt_drain_pending_opens AFTER
-            // the queue snapshot lock releases — Apple Events that race the
-            // initial drain still land in the queue and are picked up by it.
-            //
+            // Finder submits through the same readiness transition as
+            // the CLI. Its preview choice belongs to the individual request.
             // M-025.5 (alpha.6.3, smoke 2026-05-11): `RunEvent::Opened` is a
             // macOS-only variant (Apple Event for Finder double-click / Open
             // With). The Linux / Windows enum has no such variant, so
@@ -1103,62 +1283,14 @@ fn main() {
                     "[main][apple_event][BLOCK_RECEIVED count={}]",
                     urls.len()
                 );
-                let state = tauri::Manager::state::<PendingOpens>(app);
-                let already_drained =
-                    state.drained.load(std::sync::atomic::Ordering::SeqCst);
                 for url in urls {
                     match url.to_file_path() {
                         Ok(path) => {
-                            let path_str = path.to_string_lossy().to_string();
-                            // M-025.1: latch on every path observed, regardless
-                            // of branch — covers cold-launch enqueue, defensive
-                            // re-queue, AND warm direct-emit (the last is
-                            // mostly defensive; request_keybindings has long
-                            // since run on a warm window, but the invariant is
-                            // "any opened-document path latches the flag").
-                            state
-                                .had_initial_opens
-                                .store(true, std::sync::atomic::Ordering::SeqCst);
-                            if already_drained {
-                                // Direct-emit path: listeners are live; reuse the
-                                // same emit_open_new_tab helper the cold-launch
-                                // drain uses (preview_mode=true per M-022).
-                                if let Some(window) = tauri::Manager::get_webview_window(
-                                    app, "main",
-                                ) {
-                                    match m_v1_compat::emit_open_new_tab(
-                                        &window, &path_str, true,
-                                    ) {
-                                        Ok(()) => safe_eprintln!(
-                                            "[main][apple_event][BLOCK_DIRECT_EMIT path={path_str}]"
-                                        ),
-                                        Err(e) => safe_eprintln!(
-                                            "[main][apple_event][BLOCK_DIRECT_EMIT_FAILED path={path_str} err={e}]"
-                                        ),
-                                    }
-                                } else {
-                                    // Defensive: window gone (e.g. last-window-
-                                    // closed transient). Re-queue so the next
-                                    // drain (if any) picks it up.
-                                    safe_eprintln!(
-                                        "[main][apple_event][BLOCK_DIRECT_EMIT_NO_WINDOW path={path_str}]"
-                                    );
-                                    let mut q = state
-                                        .queue
-                                        .lock()
-                                        .unwrap_or_else(|e| e.into_inner());
-                                    q.push(path_str);
-                                }
-                            } else {
-                                safe_eprintln!(
-                                    "[main][apple_event][BLOCK_QUEUED path={path_str}]"
-                                );
-                                let mut q = state
-                                    .queue
-                                    .lock()
-                                    .unwrap_or_else(|e| e.into_inner());
-                                q.push(path_str);
-                            }
+                            let path_str = path.to_string_lossy().into_owned();
+                            let request = LaunchOpen {
+                                path: path_str.clone(), preview: true, watch: false, diff: false, retried: false,
+                            };
+                            submit_external_open(app, request, "apple_event", None);
                         }
                         Err(_) => {
                             safe_eprintln!("[main][apple_event][BLOCK_NON_FILE_URL url={url}]");
@@ -1179,229 +1311,112 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::Ordering;
 
-    /// Helper: pure-logic version of `mt_drain_pending_opens` minus the
-    /// `tauri::WebviewWindow`-bound emit step. Drains the queue, flips
-    /// the drained flag, returns the drained vector. The production
-    /// command differs only in the per-path `m_v1_compat::emit_open_new_tab`
-    /// call that this helper omits (Tauri runtime not available in unit
-    /// tests). Trace + flag semantics are identical.
-    fn drain_inner(state: &PendingOpens) -> Vec<String> {
-        let drained: Vec<String> = {
-            let mut q = state.queue.lock().unwrap_or_else(|e| e.into_inner());
-            std::mem::take(&mut *q)
-        };
-        state.drained.store(true, Ordering::SeqCst);
-        drained
+    fn request(path: &str) -> LaunchOpen {
+        LaunchOpen { path: path.into(), preview: false, watch: false, diff: false, retried: false }
     }
 
     #[test]
-    fn pending_opens_default_state_is_empty_queue_and_drained_false() {
-        let state = PendingOpens::default();
-        assert!(state.queue.lock().unwrap().is_empty());
-        assert!(!state.drained.load(Ordering::SeqCst));
-    }
+    fn forwarded_relative_paths_use_the_launchers_directory() {
+        use std::path::Path;
 
-    #[test]
-    fn drain_returns_paths_in_fifo_order_and_clears_queue() {
-        let state = PendingOpens::default();
-        {
-            let mut q = state.queue.lock().unwrap();
-            q.push("/tmp/a.md".to_string());
-            q.push("/tmp/b.md".to_string());
-            q.push("/tmp/c.md".to_string());
-        }
-        let drained = drain_inner(&state);
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("notes.md");
+        std::fs::write(&file, "content").unwrap();
         assert_eq!(
-            drained,
-            vec!["/tmp/a.md".to_string(), "/tmp/b.md".into(), "/tmp/c.md".into()]
+            cli_open_path(Path::new("notes.md"), Some(dir.path())).as_deref(),
+            file.canonicalize().unwrap().to_str()
         );
-        assert!(state.queue.lock().unwrap().is_empty());
+        assert!(cli_open_path(Path::new("notes.md"), None).is_none());
     }
 
     #[test]
-    fn drain_flips_drained_flag_to_true_after_completion() {
+    fn pending_opens_deliver_arrivals_during_drain_without_losing_their_options() {
+        let windows = m001_editor_windows::EditorWindows::default();
+        let primary = windows.register_primary().unwrap();
         let state = PendingOpens::default();
-        assert!(!state.drained.load(Ordering::SeqCst));
-        let _ = drain_inner(&state);
-        assert!(state.drained.load(Ordering::SeqCst));
+        assert!(!state.had_initial_opens(&primary));
+        assert!(state.submit(request("/tmp/cli.md"), Some(&primary)).is_none());
+        assert!(state.submit(request("/tmp/next.md"), Some(&primary)).is_none());
+        assert!(state.begin_drain(&primary, true));
+        assert_eq!(state.next_batch(&primary), [request("/tmp/cli.md"), request("/tmp/next.md")]);
+
+        let arrival = LaunchOpen { preview: true, ..request("/tmp/finder.md") };
+        assert!(state.submit(LaunchOpen { preview: true, ..request("/tmp/finder.md") }, Some(&primary)).is_none());
+        assert!(!state.begin_drain(&primary, true));
+        assert_eq!(state.next_batch(&primary), [arrival]);
+        assert!(state.next_batch(&primary).is_empty());
+
+        assert_eq!(state.submit(request("/tmp/warm.md"), Some(&primary)), Some(request("/tmp/warm.md")));
+        assert!(!state.begin_drain(&primary, true));
+        assert!(state.had_initial_opens(&primary));
     }
 
     #[test]
-    fn drain_on_empty_queue_still_flips_flag() {
-        // V-M-025 S5 (cold launch with empty queue): drain MUST be invoked
-        // unconditionally and the flag MUST flip so subsequent Apple
-        // Events take the direct-emit path.
-        let state = PendingOpens::default();
-        let drained = drain_inner(&state);
-        assert!(drained.is_empty());
-        assert!(state.drained.load(Ordering::SeqCst));
-    }
+    fn destroyed_editor_recovers_only_unadopted_external_requests() {
+        use m001_editor_windows::OpenAdmission;
 
-    #[test]
-    fn run_event_opened_pre_drain_enqueues_path() {
-        // Models the RunEvent::Opened branch in main(): when drained=false
-        // the path is pushed to the queue; mt_drain_pending_opens picks it
-        // up on the cold-launch drain.
+        let windows = m001_editor_windows::EditorWindows::default();
+        let primary = windows.register_primary().unwrap();
+        let second = windows.reserve_editor(None).unwrap();
         let state = PendingOpens::default();
-        let drained_at_event = state.drained.load(Ordering::SeqCst);
-        assert!(!drained_at_event);
-        let mut q = state.queue.lock().unwrap();
-        q.push("/tmp/applevent.md".to_string());
-        drop(q);
-        let drained = drain_inner(&state);
-        assert_eq!(drained, vec!["/tmp/applevent.md".to_string()]);
-    }
+        let folder = tempfile::tempdir().unwrap();
+        let pending_path = folder.path().join("pending.md");
+        let adopted_path = folder.path().join("adopted.md");
+        let issued = request(pending_path.to_str().unwrap());
+        let adopted = request(adopted_path.to_str().unwrap());
+        let queued = request(folder.path().join("queued.md").to_str().unwrap());
 
-    #[test]
-    fn run_event_opened_post_drain_does_not_re_enqueue() {
-        // V-M-025 R3: after the renderer drains, subsequent Apple Events
-        // skip the queue and (in production) emit directly. We assert the
-        // gate logic: drained=true ⇒ caller takes the direct-emit branch
-        // and the queue stays empty.
-        let state = PendingOpens::default();
-        let _ = drain_inner(&state);
-        assert!(state.drained.load(Ordering::SeqCst));
-        // Simulate the production-handler decision point.
-        let already_drained = state.drained.load(Ordering::SeqCst);
-        if !already_drained {
-            // dead branch — must not execute.
-            let mut q = state.queue.lock().unwrap();
-            q.push("/tmp/should-not-land.md".to_string());
+        assert_eq!(windows.launch_target(None), Some(primary.clone()));
+        assert_eq!(windows.launch_target(Some(&primary)), Some(second.clone()));
+        assert!(state.begin_drain(&primary, true));
+        assert!(state.submit(queued.clone(), Some(&primary)).is_none());
+        assert!(matches!(
+            windows.reserve_document_open(&primary, pending_path, Some(issued.clone())),
+            Ok(OpenAdmission::Deliver(_))
+        ));
+        let OpenAdmission::Deliver(ticket) = windows
+            .reserve_document_open(&primary, adopted_path, Some(adopted)).unwrap()
+        else {
+            panic!("expected an external open ticket");
+        };
+        assert!(windows.begin_adoption(&primary, &ticket.wire()));
+        assert!(windows.commit_adoption(&primary, &ticket.wire()));
+
+        let issued_again = windows.remove(&primary);
+        let queued_again = state.remove_target(&primary);
+        assert_eq!(issued_again, [issued.clone()]);
+        assert_eq!(queued_again, [queued.clone()]);
+        assert!(state.next_batch(&primary).is_empty());
+        assert!(state.remove_target(&primary).is_empty());
+        assert!(state.remove_target(&second).is_empty());
+        assert_eq!(windows.launch_target(None), Some(second.clone()));
+
+        for next in issued_again.into_iter().chain(queued_again) {
+            assert!(state.submit(next, Some(&second)).is_none());
         }
-        assert!(state.queue.lock().unwrap().is_empty());
+        assert!(state.begin_drain(&second, true));
+        assert_eq!(state.next_batch(&second), [issued, queued]);
+        assert!(state.next_batch(&second).is_empty());
     }
 
     #[test]
-    fn drain_then_re_enqueue_preserves_drained_flag() {
-        // Edge case (BLOCK_DIRECT_EMIT_NO_WINDOW fallback in main.rs): if
-        // direct-emit can't fire because the window is gone, the path is
-        // re-queued. The drained flag MUST stay true (we don't roll it
-        // back on transient window absence).
+    fn pending_launch_paths_are_isolated_by_editor_and_primary_adopts_cold_input() {
+        let windows = m001_editor_windows::EditorWindows::default();
+        let primary = windows.register_primary().unwrap();
+        let second = windows.reserve_editor(None).unwrap();
         let state = PendingOpens::default();
-        let _ = drain_inner(&state);
-        assert!(state.drained.load(Ordering::SeqCst));
-        let mut q = state.queue.lock().unwrap();
-        q.push("/tmp/re-queued.md".to_string());
-        drop(q);
-        assert!(state.drained.load(Ordering::SeqCst));
-        assert_eq!(state.queue.lock().unwrap().len(), 1);
-    }
-
-    #[test]
-    fn multiple_drains_idempotent_on_empty_queue() {
-        // Renderer should call drain exactly once (V-M-025 R4 regression
-        // guard), but if a second invocation slips through it must be a
-        // no-op + flag stays true.
-        let state = PendingOpens::default();
-        let _ = drain_inner(&state);
-        assert!(state.drained.load(Ordering::SeqCst));
-        let second = drain_inner(&state);
-        assert!(second.is_empty());
-        assert!(state.drained.load(Ordering::SeqCst));
-    }
-
-    // ── M-025.1 untitled-suppression (smoke 2026-05-11) ────────────────
-
-    #[test]
-    fn default_state_had_initial_opens_false() {
-        // Plain launch (no Finder path, no CLI args): flag stays false →
-        // mt_request_keybindings will emit addBlankTab=true → renderer
-        // creates Untitled-1 as before.
-        let state = PendingOpens::default();
-        assert!(!state.had_initial_opens.load(Ordering::SeqCst));
-    }
-
-    #[test]
-    fn had_initial_opens_latches_on_enqueue_path() {
-        // Cold-launch with Finder double-click: RunEvent::Opened
-        // enqueues the path AND latches the flag. mt_request_keybindings
-        // (called ~500ms later) reads true → emits addBlankTab=false →
-        // renderer skips Untitled-1, only the Finder file is open.
-        let state = PendingOpens::default();
-        {
-            let mut q = state.queue.lock().unwrap();
-            q.push("/tmp/finder.md".to_string());
-        }
-        state
-            .had_initial_opens
-            .store(true, Ordering::SeqCst);
-        assert!(state.had_initial_opens.load(Ordering::SeqCst));
-        // Latch is not affected by subsequent drain.
-        let _ = drain_inner(&state);
-        assert!(state.had_initial_opens.load(Ordering::SeqCst));
-    }
-
-    #[test]
-    fn had_initial_opens_latch_is_set_only_never_reset() {
-        // Single-session lifetime invariant: once latched, always
-        // latched. No code path should clear the flag (we don't roll it
-        // back on transient state, on drain, on window close, etc.).
-        let state = PendingOpens::default();
-        state
-            .had_initial_opens
-            .store(true, Ordering::SeqCst);
-        let _ = drain_inner(&state);
-        // simulate post-drain noise: another drain, a re-queue, another
-        // drain — flag still true.
-        {
-            let mut q = state.queue.lock().unwrap();
-            q.push("/tmp/noise.md".to_string());
-        }
-        let _ = drain_inner(&state);
-        assert!(state.had_initial_opens.load(Ordering::SeqCst));
-    }
-
-    // ── M-025.2 sidebar-hide on cold-launch single-file open
-    //    (smoke 2026-05-11) ───────────────────────────────────────────────
-
-    #[test]
-    fn sidebar_visibility_overridden_when_initial_opens() {
-        // Mirrors the production expression in
-        // m_v1_compat::mt_request_keybindings: when had_initial_opens is
-        // true the emitted sideBarVisibility is forced false regardless
-        // of the user's persisted pref. Plain launch (latch false)
-        // preserves the pref. This is the pure-logic counterpart to the
-        // addBlankTab override covered by
-        // `had_initial_opens_latches_on_enqueue_path`.
-
-        // Case A: cold-launch via Finder / CLI — latch true.
-        let state = PendingOpens::default();
-        state
-            .had_initial_opens
-            .store(true, Ordering::SeqCst);
-        let had_opens = state.had_initial_opens.load(Ordering::SeqCst);
-        // Same expression the production code uses for the override
-        // decision: `!has_opens` toggles the addBlankTab and feeds the
-        // identical `if had_opens { false } else { pref }` branch for
-        // sidebar visibility.
-        let side_bar_pref_true = true;
-        let emitted = if had_opens { false } else { side_bar_pref_true };
-        assert!(
-            !emitted,
-            "Finder/CLI cold-launch must force sidebar hidden",
-        );
-        // !has_opens (addBlankTab equivalent) is false in this branch.
-        assert!(!(!had_opens));
-
-        // Case B: plain launch — latch false, pref preserved either way.
-        let state = PendingOpens::default();
-        let had_opens = state.had_initial_opens.load(Ordering::SeqCst);
-        assert!(!had_opens);
-        // Pref=true → emit true.
-        let emitted_true = if had_opens { false } else { true };
-        assert!(emitted_true, "plain launch must preserve sidebar=true pref");
-        // Pref=false → emit false.
-        let emitted_false = if had_opens { false } else { false };
-        assert!(!emitted_false, "plain launch must preserve sidebar=false pref");
-        // !has_opens (addBlankTab equivalent) is true in this branch.
-        assert!(!has_opens_value(had_opens));
-    }
-
-    // Tiny helper kept in-mod so the assertion above reads symmetrically
-    // with the production `let add_blank_tab = !had_opens;` line.
-    fn has_opens_value(b: bool) -> bool {
-        b
+        assert!(state.submit(request("/tmp/cold.md"), None).is_none());
+        assert!(state.had_initial_opens(&primary));
+        assert!(!state.had_initial_opens(&second));
+        assert!(state.submit(request("/tmp/second.md"), Some(&second)).is_none());
+        assert!(state.begin_drain(&second, false));
+        assert_eq!(state.next_batch(&second), [request("/tmp/second.md")]);
+        assert!(state.next_batch(&second).is_empty());
+        assert!(state.begin_drain(&primary, true));
+        assert_eq!(state.next_batch(&primary), [request("/tmp/cold.md")]);
+        assert!(state.next_batch(&primary).is_empty());
+        assert!(state.had_initial_opens(&primary));
+        assert!(state.had_initial_opens(&second));
     }
 }

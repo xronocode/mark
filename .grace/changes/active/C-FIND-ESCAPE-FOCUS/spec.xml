@@ -1,0 +1,25 @@
+<GraceChangeSpec graceVersion="4.0" status="approved">
+  <C-FIND-ESCAPE-FOCUS>
+    <Name>Keep keyboard focus when Escape is released with Find closed</Name>
+    <Created>2026-12-09</Created>
+    <ApprovalBasis>Owner-delegated Mark 2.9.2 stabilization repairs and existing tab strip AC-13. The focused scope was reviewed against user keyboard flow, product acceptance, and renderer ownership before implementation.</ApprovalBasis>
+    <Summary>Handle Escape in the Find component only while the panel is open.</Summary>
+    <Problem>On dismissal of the native Windows tab context menu, focus lands in the editable document and further Tab keys reach the text editor. A trusted Escape release with Find hidden reproduces the focus move in Chromium and WebKit. The document-level Find listener emits a selection-affecting search even when its panel is hidden.</Problem>
+    <Goals>
+      <R-HIDDEN>With Find closed, releasing Escape leaves the existing editor chrome control and active document in place.</R-HIDDEN>
+      <R-OPEN>With Find open, pressing Escape still dismisses it, clears the query and restores the editable document focus.</R-OPEN>
+    </Goals>
+    <Constraints>
+      <Constraint>Use the existing shared Find visibility. Preserve native menu dispatch, tab order, window routing, and clipboard behavior.</Constraint>
+      <Constraint>Keep native Windows AC-13 and the release coverage gates open until tested on the corrected installed candidate.</Constraint>
+    </Constraints>
+    <NonGoals><NonGoal>Change search matching, keyboard shortcuts, or release publication.</NonGoal></NonGoals>
+    <AcceptanceCriteria>
+      <AC-01>With Find hidden, a trusted Escape release from an active saved tab preserves tab focus in Chromium and WebKit. The hidden Find component emits no selection-changing search.</AC-01>
+      <AC-02>With Find visible, Escape closes the panel and returns focus to the same editable document. The query is cleared. Other keys leave the panel open.</AC-02>
+      <AC-03>On the corrected installed Windows artifact, open and dismiss the native saved-tab context menu using the keyboard, retain tab focus, and continue the existing full AC-13 traversal to New Tab and the title and sidebar pin routes.</AC-03>
+    </AcceptanceCriteria>
+    <AffectedAreas><M-011/><V-M-011/></AffectedAreas>
+    <VerificationIntent><Check>Keep deterministic renderer checks, production build, both browser engines, and exact installed Windows acceptance evidence.</Check></VerificationIntent>
+  </C-FIND-ESCAPE-FOCUS>
+</GraceChangeSpec>

@@ -11,6 +11,7 @@
 //
 // START_MODULE_MAP
 //   busListener - fetch the handler registered for a bus channel from the bus mock.
+//   emittedEvents - project recorded bus calls to their channel names.
 //   i18n - stub vue-i18n instance for tabs.vue and the context-menu labels.
 // END_MODULE_MAP
 //
@@ -57,6 +58,8 @@ const busListener = (bus, channel) => {
   const call = bus.on.mock.calls.find((c) => c[0] === channel)
   return call ? call[1] : null
 }
+
+const emittedEvents = (bus) => bus.emit.mock.calls.map(([event]) => event)
 
 describe('tabs.vue — C-40 T-004 lock badge + document tools', () => {
   let pinia
@@ -147,25 +150,138 @@ describe('tabs.vue — C-40 T-004 lock badge + document tools', () => {
       }
       editorStore.tabs = [editorStore.currentFile, background]
       await mountTabs()
-      editorStore.UPDATE_CURRENT_FILE = vi.fn()
+      editorStore.UPDATE_CURRENT_FILE = vi.fn((tab) => { editorStore.currentFile = tab })
 
       const handler = busListener(bus, 'TABS::copy-document-as')
 
       // Background tab → activated first, HTML flavor after the settle delay.
       handler({ kind: 'html', tabId: 'tab-2' })
       expect(editorStore.UPDATE_CURRENT_FILE).toHaveBeenCalledWith(background)
-      expect(bus.emit).not.toHaveBeenCalledWith('copyAsHtmlRich')
+      expect(emittedEvents(bus)).not.toContain('copyAsHtmlRich')
       vi.advanceTimersByTime(200)
-      expect(bus.emit).toHaveBeenCalledWith('copyAsHtmlRich')
+      expect(bus.emit).toHaveBeenCalledWith('copyAsHtmlRich', expect.objectContaining({ id: 'tab-2', pathname: '/tmp/other.md' }))
 
       // Current tab → no re-activation; structured flavor dispatches.
       bus.emit.mockClear()
       editorStore.UPDATE_CURRENT_FILE.mockClear()
-      handler({ kind: 'structuredText', tabId: 'tab-1' })
+      handler({ kind: 'structuredText', tabId: 'tab-2' })
       expect(editorStore.UPDATE_CURRENT_FILE).not.toHaveBeenCalled()
       vi.advanceTimersByTime(200)
-      expect(bus.emit).toHaveBeenCalledWith('copyAsStructuredText')
+      expect(bus.emit).toHaveBeenCalledWith('copyAsStructuredText', expect.objectContaining({ id: 'tab-2', pathname: '/tmp/other.md' }))
     } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it.each(['another tab', 'the same tab after switching away', 'a renamed path', 'a closed tab', 'unmount'])('cancels a rendered copy after %s', async (change) => {
+    vi.useFakeTimers()
+    const target = editorStore.currentFile
+    const other = { id: 'tab-2', pathname: '/tmp/other.md', filename: 'other.md', isSaved: true }
+    editorStore.tabs.push(other)
+    let wrapper = await mountTabs()
+    try {
+      const handler = busListener(bus, 'TABS::copy-document-as')
+      handler({ kind: 'html', tabId: target.id })
+      if (change === 'another tab' || change === 'the same tab after switching away') {
+        editorStore.currentFile = editorStore.tabs[1]
+        if (change === 'the same tab after switching away') editorStore.currentFile = target
+      } else if (change === 'a renamed path') {
+        target.pathname = '/tmp/renamed.md'
+      } else if (change === 'a closed tab') {
+        editorStore.tabs.shift()
+      } else {
+        wrapper.unmount()
+        wrapper = null
+      }
+      await vi.advanceTimersByTimeAsync(200)
+      expect(emittedEvents(bus)).not.toContain('copyAsHtmlRich')
+    } finally {
+      wrapper?.unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not copy an unrelated document when activation is refused', async () => {
+    vi.useFakeTimers()
+    editorStore.tabs.push({ id: 'tab-2', pathname: '/tmp/other.md', filename: 'other.md', isSaved: true })
+    const wrapper = await mountTabs()
+    try {
+      editorStore.UPDATE_CURRENT_FILE = vi.fn(() => false)
+      busListener(bus, 'TABS::copy-document-as')({ kind: 'html', tabId: 'tab-2' })
+      await vi.advanceTimersByTimeAsync(200)
+      expect(editorStore.currentFile.id).toBe('tab-1')
+      expect(emittedEvents(bus)).not.toContain('copyAsHtmlRich')
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it.each([true, false])('refuses a rendered copy while the window is closing (already closing: %s)', async (alreadyClosing) => {
+    vi.useFakeTimers()
+    const background = { id: 'tab-2', pathname: '/tmp/other.md', filename: 'other.md', isSaved: true }
+    editorStore.tabs.push(background)
+    const wrapper = await mountTabs()
+    try {
+      const activate = vi.spyOn(editorStore, 'UPDATE_CURRENT_FILE').mockImplementation((tab) => {
+        editorStore.currentFile = tab
+      })
+      const handler = busListener(bus, 'TABS::copy-document-as')
+      editorStore.documentWindowClosing = alreadyClosing
+      handler({ kind: 'html', tabId: 'tab-2' })
+      expect(activate).toHaveBeenCalledTimes(alreadyClosing ? 0 : 1)
+      expect(editorStore.currentFile.id).toBe(alreadyClosing ? 'tab-1' : 'tab-2')
+
+      editorStore.documentWindowClosing = true
+      await vi.advanceTimersByTimeAsync(200)
+      expect(emittedEvents(bus)).not.toContain('copyAsHtmlRich')
+
+      editorStore.documentWindowClosing = false
+      handler({ kind: 'structuredText', tabId: 'tab-2' })
+      await vi.advanceTimersByTimeAsync(200)
+      expect(bus.emit).toHaveBeenCalledExactlyOnceWith(
+        'copyAsStructuredText',
+        expect.objectContaining({ id: 'tab-2', pathname: '/tmp/other.md' })
+      )
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('ignores a late menu selection for a closed tab without cancelling a live copy', async () => {
+    vi.useFakeTimers()
+    const wrapper = await mountTabs()
+    try {
+      const handler = busListener(bus, 'TABS::copy-document-as')
+      handler({ kind: 'structuredText', tabId: 'tab-1' })
+      handler({ kind: 'html', tabId: 'closed-tab' })
+      await vi.advanceTimersByTimeAsync(200)
+
+      expect(emittedEvents(bus)).not.toContain('copyAsHtmlRich')
+      expect(bus.emit).toHaveBeenCalledExactlyOnceWith(
+        'copyAsStructuredText',
+        expect.objectContaining({ id: 'tab-1', pathname: '/tmp/notes.md' })
+      )
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('dispatches only the latest rendered copy request', async () => {
+    vi.useFakeTimers()
+    const wrapper = await mountTabs()
+    try {
+      const handler = busListener(bus, 'TABS::copy-document-as')
+      handler({ kind: 'html', tabId: 'tab-1' })
+      handler({ kind: 'structuredText', tabId: 'tab-1' })
+      await vi.advanceTimersByTimeAsync(200)
+
+      expect(emittedEvents(bus)).not.toContain('copyAsHtmlRich')
+      expect(bus.emit).toHaveBeenCalledExactlyOnceWith('copyAsStructuredText', expect.objectContaining({ id: 'tab-1', pathname: '/tmp/notes.md' }))
+    } finally {
+      wrapper.unmount()
       vi.useRealTimers()
     }
   })
@@ -200,13 +316,13 @@ describe('contextMenu/tabs — C-40 T-004 entries', () => {
     const payload = window.electron.ipcRenderer.invoke.mock.calls[0][1]
     const ids = payload.items.filter((i) => i.type !== 'separator').map((i) => i.id)
     expect(ids).toEqual([
-      'closeThisTab', 'closeOtherTabs', 'closeSavedTabs', 'closeAllTabs',
+      'pinFile', 'closeThisTab', 'closeOtherTabs', 'closeSavedTabs', 'closeAllTabs',
       'lockDocument', 'splitView', 'copyAsMarkdown', 'copyAsHtml',
-      'copyAsStructuredText', 'renameFile', 'copyPath', 'pinFile', 'showInFolder',
+      'copyAsStructuredText', 'renameFile', 'copyPath', 'showInFolder',
       // C-NATIVE-DOCX-RTF-EXPORT: the per-tab export entries (pdf/html/docx).
       'tabExportPdf', 'tabExportHtml', 'tabExportDocx'
     ])
-    // Separators between the groups.
-    expect(payload.items.filter((i) => i.type === 'separator').length).toBe(3)
+    // Pin has its own group before the close, document, file and export actions.
+    expect(payload.items.filter((i) => i.type === 'separator')).toHaveLength(4)
   })
 })

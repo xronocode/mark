@@ -20,13 +20,19 @@
         class="titlebar-nav title-no-drag"
         :class="{ 'titlebar-nav--osx': isOsx }"
       >
-        <div
+        <button
           v-if="showCustomTitleBar"
+          type="button"
           class="titlebar-nav-btn titlebar-nav-menu"
+          tabindex="0"
+          :aria-label="t('titleBar.applicationMenu')"
+          :title="t('titleBar.applicationMenu')"
+          aria-haspopup="menu"
+          @focus="bus.emit('mt::application-menu-focus', $event.relatedTarget)"
           @click.stop="handleMenuClick"
         >
           <chrome-icon name="menu"></chrome-icon>
-        </div>
+        </button>
         <div
           class="titlebar-nav-btn"
           :class="{ active: showSideBar }"
@@ -53,12 +59,14 @@
         <span v-if="!filename">Mark</span>
         <button
           v-else
+          ref="documentInfoTrigger"
           type="button"
           class="titlebar-title-btn title-no-drag"
           :class="{ open: popoverOpen }"
           :aria-expanded="popoverOpen ? 'true' : 'false'"
           :aria-label="t('titleBar.documentInfo')"
-          :title="t('titleBar.documentInfo')"
+          :aria-description="documentInfoPinHint"
+          :title="documentInfoPinHint || t('titleBar.documentInfo')"
           @click.stop="togglePopover"
         >
           <span class="titlebar-title-name">{{ filename }}</span>
@@ -164,15 +172,25 @@
       </div>
 
       <!-- C-40 T-002: document info popover from the title. Untitled
-           documents show stats and Rename only (no meta, no file
-           actions). -->
+           documents omit disk metadata and explain pin eligibility. -->
       <div
         v-if="popoverOpen"
+        ref="documentInfoPanel"
         class="doc-info-popover title-no-drag"
         role="dialog"
         :aria-label="t('titleBar.documentInfo')"
       >
         <div class="doc-info-name">{{ filename }}</div>
+        <div v-if="documentPin" class="doc-info-actions">
+          <button
+            type="button"
+            class="doc-info-action document-info-pin"
+            :aria-disabled="documentPinDisabled ? 'true' : undefined"
+            :aria-description="documentPinDisabled ? t(documentPinDisabled) : undefined"
+            @click.stop="applyDocumentPin"
+          >{{ t(documentPin.pinned ? 'contextMenu.tabs.pin' : 'contextMenu.tabs.unpin') }}</button>
+          <span v-if="documentPinDisabled" class="doc-info-meta">{{ t(documentPinDisabled) }}</span>
+        </div>
         <div v-if="docInfoMeta" class="doc-info-meta">{{ docInfoMeta }}</div>
         <div class="doc-info-stats">
           <div class="doc-info-stat">
@@ -276,6 +294,8 @@
 //   togglePopover - Opens/closes the document info popover (C-40 T-002).
 //   refreshDocInfo - Reloads size/mtime via window.fileUtils.stat and the home-dir prefix for the ~-abbreviated folder (C-40 T-002).
 //   statWords/statCharacters/statLines/readingLabel - Popover statistics; lines and reading minutes via the shared util/docStats (words/230 rounded up, min 1; C-40 T-002, shared since C-40 T-004).
+//   documentPin / applyDocumentPin - present a captured tab pin intent and dispatch it through the sidebar store.
+//   documentInfoPinHint - name the currently available pin action on the disclosure trigger.
 //   docInfoMeta - "folder · size · edited <relative>" meta line; untitled documents render none (C-40 T-002).
 //   handleRenameClick - Popover Rename… → editorStore.RESPONSE_FOR_RENAME (the old click-to-rename path).
 //   handleExportPdfClick/handleExportHtmlClick - popover quick-export → editorStore.EXPORT_DOCUMENT with current remembered options.
@@ -283,9 +303,13 @@
 //   handleRevealClick - Popover reveal → window.electron.shell.showItemInFolder.
 //   handleCopyPathClick - Popover Copy path → native clipboard plugin write (WKWebView-safe).
 //   onDocMouseDown/onDocKeydown - Outside-click (window capture phase, ahead of Tauri drag.js) and Escape closers for the popover.
+//   clearDocumentInfoEscapeRelease/onDocumentInfoEscapeRelease - Consume the Escape release that belongs to this disclosure, preserving restored focus.
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - FIX-292-RESIZE-LISTENER (review B10): release a resize listener whose registration completes after unmount.
+//   - C-EDITOR-TAB-STRIP-DEFAULT T-030: preserve document-info trigger focus across Escape release without intercepting a modal's Escape.
+//   - C-EDITOR-TAB-STRIP-DEFAULT T-030: ignore clipboard completions from an earlier document disclosure.
 //   - 2026-11-12 C-EXPORT-SETTINGS-SECTION-RECOVERY: PDF/HTML quick export captures remembered settings and opens Save directly.
 //   - 2026-11-09 v2.5.2: the bar's z-index rises 2 → 6 — muya's table
 //     side-wall handles (injected z-index 3) escaped to the root
@@ -397,12 +421,14 @@
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { usePreferencesStore } from '@/store/preferences.js'
 import { useLayoutStore } from '@/store/layout.js'
-import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import { ref, shallowRef, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { storeToRefs } from 'pinia'
 import bus from '@/bus'
 import { PATH_SEPARATOR, isDarkTheme } from '../../config'
 import { isOsx as isOsxPlatform, isWindows } from '@/util'
 import { useEditorStore } from '@/store/editor'
+import { usePinnedStore } from '@/store/pinned'
+import { captureTabPin, getPinUnavailableReason, pinFile } from '@/contextMenu/tabs/actions'
 import { useProjectStore } from '@/store/project'
 import { useI18n } from 'vue-i18n'
 import { writeText as writeClipboardText } from '@tauri-apps/plugin-clipboard-manager'
@@ -420,8 +446,10 @@ const props = defineProps({
   wordCount: Object,
   markdown: String,
   platform: String,
-  isSaved: Boolean
+  isSaved: Boolean,
+  openDocuments: Boolean
 })
+const emit = defineEmits(['document-info-opened'])
 
 const preferencesStore = usePreferencesStore()
 const layoutStore = useLayoutStore()
@@ -502,21 +530,70 @@ const shareCapable = computed(() => preferencesStore.buildCapabilities.share ===
 // the folder is ~-abbreviated once the home dir resolves. Untitled
 // tabs (no pathname) show stats and Rename only.
 const popoverOpen = ref(false)
+const pinnedStore = usePinnedStore()
+const documentInfoTrigger = ref(null)
+const documentInfoPanel = ref(null)
+const documentPin = shallowRef(null)
+let stopPinCapture = null
+let opening = 0
+const documentPinDisabled = computed(() => documentPin.value?.unavailable)
+const documentInfoPinHint = computed(() => {
+  const tab = editorStore.currentFile
+  if (!tab?.id || tab.pathname !== props.pathname) return undefined
+  if (pinnedStore.isPinned(tab.pathname)) return t('contextMenu.tabs.unpin')
+  if (!getPinUnavailableReason(tab.pathname)) return t('contextMenu.tabs.pin')
+  return undefined
+})
+const applyDocumentPin = async () => {
+  const action = documentPin.value
+  if (!action || action.unavailable || !action.capture.isCurrent()) return
+  const result = await pinFile(action.capture, action.pinned)
+  if (documentPin.value === action && (result === 'changed' || result === 'unchanged')) {
+    closePopover(true)
+  }
+}
 const docSizeBytes = ref(0)
 const docMtimeMs = ref(0)
 const homeDirPrefix = ref(null) // null = not loaded yet, '' = unavailable
 
-const togglePopover = () => {
+const togglePopover = async () => {
   if (popoverOpen.value) {
-    closePopover()
-  } else {
-    popoverOpen.value = true
-    refreshDocInfo()
+    closePopover(true)
+    return
   }
+  opening++
+  emit('document-info-opened')
+  popoverOpen.value = true
+  const tab = editorStore.currentFile
+  if (tab?.id && tab.pathname === props.pathname) {
+    const capture = captureTabPin(tab)
+    const pinned = !pinnedStore.isPinned(capture.path)
+    const unavailable = pinned ? getPinUnavailableReason(capture.path) : null
+    documentPin.value = { capture, pinned, unavailable }
+    if (!unavailable) {
+      stopPinCapture = watch(() => pinned && getPinUnavailableReason(capture.path), (reason) => {
+        if (reason && !documentPin.value?.unavailable) {
+          documentPin.value = { capture, pinned, unavailable: reason }
+        }
+      }, { flush: 'sync' })
+    }
+  }
+  void refreshDocInfo()
+  await nextTick()
+  if (popoverOpen.value) documentInfoPanel.value?.querySelector('button')?.focus({ preventScroll: true })
 }
 
-const closePopover = () => {
+const closePopover = (restoreFocus = false) => {
+  const dismissed = ++opening
+  stopPinCapture?.()
+  stopPinCapture = null
+  documentPin.value = null
   popoverOpen.value = false
+  if (restoreFocus && props.active) {
+    void nextTick(() => {
+      if (opening === dismissed) documentInfoTrigger.value?.focus({ preventScroll: true })
+    })
+  }
 }
 
 const ensureHomeDir = async () => {
@@ -534,13 +611,16 @@ const refreshDocInfo = async () => {
   docSizeBytes.value = 0
   docMtimeMs.value = 0
   void ensureHomeDir()
-  if (!props.pathname) return
+  const { pathname } = props
+  if (!pathname) return
+  const request = opening
   try {
-    const s = await window.fileUtils.stat(props.pathname)
-    if (!popoverOpen.value) return
+    const s = await window.fileUtils.stat(pathname)
+    if (opening !== request || !popoverOpen.value || pathname !== props.pathname) return
     docSizeBytes.value = Number(s?.size ?? 0) || 0
     docMtimeMs.value = Number(s?.mtimeMs ?? s?.mtime_ms ?? 0) || 0
   } catch (e) {
+    if (opening !== request || !popoverOpen.value || pathname !== props.pathname) return
     // Do not log the absolute path (docs/technology.xml redaction contract).
     console.warn('[TitleBar][refreshDocInfo][BLOCK_DOC_INFO_STAT] failed=true', e)
   }
@@ -592,13 +672,16 @@ const readingLabel = computed(() => {
   return t('titleBar.popover.minutes', { count: minutes })
 })
 
-// The popover must not go stale when the active tab changes under it.
-watch(
-  () => props.pathname,
-  () => {
-    if (popoverOpen.value) refreshDocInfo()
+watch([() => editorStore.currentFile?.id, () => props.pathname, () => editorStore.currentFile?.pathname], () => {
+  if (popoverOpen.value) {
+    const focusInside = documentInfoPanel.value?.contains(document.activeElement)
+    closePopover(focusInside)
   }
-)
+}, { flush: 'sync' })
+
+watch(() => props.openDocuments, (visible) => {
+  if (visible && popoverOpen.value) closePopover()
+})
 
 const handleRenameClick = () => {
   closePopover()
@@ -639,14 +722,16 @@ const handleExportHtmlClick = () => {
 }
 
 const handleCopyPathClick = async () => {
-  if (!props.pathname) return
+  const { pathname } = props
+  if (!pathname) return
+  const request = opening
   try {
-    await writeClipboardText(props.pathname)
+    await writeClipboardText(pathname)
     console.debug('[TitleBar][handleCopyPathClick][BLOCK_COPY_PATH] copied=true')
   } catch (e) {
     console.warn('[TitleBar][handleCopyPathClick][BLOCK_COPY_PATH] copied=false', e)
   }
-  closePopover()
+  if (opening === request) closePopover()
 }
 
 // Outside click and Escape close the popover. The title button itself
@@ -663,9 +748,27 @@ const onDocMouseDown = (event) => {
   closePopover()
 }
 
+const clearDocumentInfoEscapeRelease = () => {
+  window.removeEventListener('keyup', onDocumentInfoEscapeRelease, true)
+  window.removeEventListener('blur', clearDocumentInfoEscapeRelease)
+}
+
+const onDocumentInfoEscapeRelease = (event) => {
+  if (event.key !== 'Escape') return
+  // Find handles Escape on keyup and otherwise takes focus back into the editor.
+  event.stopPropagation()
+  clearDocumentInfoEscapeRelease()
+}
+
 const onDocKeydown = (event) => {
   if (!popoverOpen.value) return
-  if (event.key === 'Escape') closePopover()
+  if (event.key === 'Escape' && !event.target?.closest?.('[aria-modal="true"]')) {
+    window.addEventListener('keyup', onDocumentInfoEscapeRelease, true)
+    window.addEventListener('blur', clearDocumentInfoEscapeRelease, { once: true })
+    event.preventDefault()
+    event.stopPropagation()
+    closePopover(true)
+  }
 }
 // END_BLOCK_DOC_INFO_POPOVER
 
@@ -848,11 +951,15 @@ const handleMinimizeClick = async () => {
 // is_fullscreen + is_maximized — single source of truth, no
 // event-bridge needed in Rust.
 let resizeUnlisten = null
+let titleBarUnmounted = false
 ;(async () => {
   try {
-    resizeUnlisten = await getCurrentWindow().onResized(() => {
+    const unlisten = await getCurrentWindow().onResized(() => {
       refreshWindowState()
     })
+    // Unmounting while registration was pending must not leave the listener behind.
+    if (titleBarUnmounted) unlisten()
+    else resizeUnlisten = unlisten
   } catch (e) {
     console.warn('[titleBar] onResized listener registration failed', e)
   }
@@ -870,8 +977,11 @@ onBeforeUnmount(() => {
   if (isOsx) {
     document.removeEventListener('mousedown', handleWindowDragMouseDown)
   }
+  closePopover()
   window.removeEventListener('mousedown', onDocMouseDown, true)
   document.removeEventListener('keydown', onDocKeydown)
+  clearDocumentInfoEscapeRelease()
+  titleBarUnmounted = true
   if (typeof resizeUnlisten === 'function') {
     resizeUnlisten()
     resizeUnlisten = null
@@ -1014,6 +1124,15 @@ img {
   cursor: default;
   color: var(--editorColor80);
   transition: background-color 0.15s ease, color 0.15s ease;
+}
+.titlebar-nav-menu {
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+.titlebar-nav-menu:focus-visible {
+  outline: 2px solid var(--chromeAccent);
+  outline-offset: -2px;
 }
 .titlebar-nav-btn:hover {
   background-color: var(--floatHoverColor, rgba(0, 0, 0, 0.06));

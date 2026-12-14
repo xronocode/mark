@@ -43,7 +43,7 @@
 //   sourceHashes - Bind all runtime source bytes.
 //   fingerprint - Bind isolated state/config identity.
 //   same - Compare canonical protocol structures.
-//   regular - Reject links and non-regular artifacts.
+//   regular - Reject links and non-regular artifacts and return exact device and inode IDs.
 //   contained - Reject paths escaping or crossing linked ownership parents.
 //   syncGateDirectory - Fsync the actual parent directory by default.
 //   observed - Validate positive PID/birth/image observations.
@@ -60,6 +60,7 @@
 //   loadSession - Require matching intent, independent guard and state.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
+//   - Preserve full filesystem identity precision in copy checks and launch receipts.
 //   - C-QA-MACOS-LAUNCH-GATE: pre-exec ownership and independent protected cleanup; native acceptance separate.
 // END_CHANGE_SUMMARY
 import * as fs from 'node:fs'
@@ -84,9 +85,10 @@ const sourceHashes = () => Object.fromEntries(sourceNames.map(name => [name, gat
 const fingerprint = state => JSON.stringify({ identity: state.identity, directory: state.directory, workspace: state.workspace, configSha256: state.configSha256 })
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 function regular(path) {
-  const info = fs.lstatSync(path)
+  const info = fs.lstatSync(path, { bigint: true })
   if (!info.isFile() || info.isSymbolicLink()) fail('regular-file')
-  return info
+  // Filesystem identities can exceed Number.MAX_SAFE_INTEGER.
+  return { device: String(info.dev), inode: String(info.ino), mode: Number(info.mode & 0o777n) }
 }
 function contained(root, path) {
   const part = relative(root, path)
@@ -203,9 +205,9 @@ function copy(from, to) {
   const before = regular(from)
   if (gatePresent(to)) fail('copy-exists')
   fs.copyFileSync(from, to, fs.constants.COPYFILE_EXCL | fs.constants.COPYFILE_FICLONE)
-  fs.chmodSync(to, before.mode & 0o777)
+  fs.chmodSync(to, before.mode)
   const after = regular(to)
-  if (gateHashFile(from) !== gateHashFile(to) || (before.dev === after.dev && before.ino === after.ino)) fail('copy-alias')
+  if (gateHashFile(from) !== gateHashFile(to) || (before.device === after.device && before.inode === after.inode)) fail('copy-alias')
 }
 export async function runGateTool({ file, args, session, inspect, signal }) {
   regular(file)
@@ -263,8 +265,7 @@ export async function prepareLaunchGate({ state, installed, native, checkpoint, 
   rejectExecutionHooks(native.execArgv ?? process.execArgv)
   if (gateProtected(state)) fail('existing-launch-protection')
   const runtime = { ...(native.gateRuntime ? native.gateRuntime() : currentGateRuntime()) }
-  const sourceRuntime = regular(runtime.path)
-  Object.assign(runtime, { device: String(sourceRuntime.dev), inode: String(sourceRuntime.ino), mode: sourceRuntime.mode & 0o777 })
+  Object.assign(runtime, regular(runtime.path))
   if (gateHashFile(runtime.path) !== runtime.sha256 || Number(runtime.version?.split('.')[0]) < 22) fail('runtime-identity')
   const root = join(state.directory, 'native-launch'), binary = join(installed, 'Contents/MacOS/mark')
   contained(dirname(installed), binary); regular(binary)
@@ -289,15 +290,14 @@ export async function prepareLaunchGate({ state, installed, native, checkpoint, 
     if (gatePresent(signature)) copy(signature, session.signatureBackup)
     copy(runtime.path, binary)
     native.signBootstrap(installed)
-    const gateFile = regular(binary)
-    session.gateIdentity = { device: String(gateFile.dev), inode: String(gateFile.ino), mode: gateFile.mode & 0o777 }
+    session.gateIdentity = regular(binary)
     if (session.gateIdentity.device === runtime.device && session.gateIdentity.inode === runtime.inode) fail('signed-copy-alias')
     session.gateSha256 = gateHashFile(binary); session.phase = 'instrumented'; persist(session)
     if (native.capability) await native.capability(session)
     else await capability(session)
     checkedCapability(session)
     const unchangedRuntime = regular(runtime.path)
-    if (gateHashFile(runtime.path) !== runtime.sha256 || String(unchangedRuntime.dev) !== runtime.device || String(unchangedRuntime.ino) !== runtime.inode || (unchangedRuntime.mode & 0o777) !== runtime.mode || session.toolStopped !== true) fail('runtime-changed-or-active-tool')
+    if (gateHashFile(runtime.path) !== runtime.sha256 || unchangedRuntime.device !== runtime.device || unchangedRuntime.inode !== runtime.inode || unchangedRuntime.mode !== runtime.mode || session.toolStopped !== true) fail('runtime-changed-or-active-tool')
     session.phase = 'capability-confirmed'; persist(session)
     return session
   } catch (error) { error.gateSession = session; throw error }

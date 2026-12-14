@@ -12,8 +12,8 @@
 // VERSION: 2.2.0
 // START_MODULE_CONTRACT
 //   PURPOSE: Settings window shell with a catalog-driven toolbar, active-tab title, scrollable body, remembered tab and theme/auto-theme wiring.
-//   SCOPE: Shell layout + palette (per-OS metrics, dark parity via body.dark), tab-title sync (document + native window), last-tab persistence, theme application for this window.
-//   DEPENDS: prefComponents/tabsBar, prefComponents/tabsBar/config, vue-router, util/theme, util/autoTheme, store/preferences, util (isOsx), @tauri-apps/api/window (setTitle).
+//   SCOPE: Shell layout + palette (per-OS metrics, dark parity via body.dark), tab-title sync (document + native window), last-tab persistence, theme application and the application-level New Window shortcut.
+//   DEPENDS: prefComponents/tabsBar, prefComponents/tabsBar/config, vue-router, util/theme, util/autoTheme, store/preferences, util (isOsx), @tauri-apps/api/window (setTitle), services/windowMenuAccelerators.
 //   LINKS: .grace/changes/archive/C-38 T-003; .grace/graph/runtime.xml M-011; .grace/verification/runtime.xml V-M-011.
 //   ROLE: RUNTIME
 //   MAP_MODE: LOCALS
@@ -25,10 +25,12 @@
 //   watch route.name - persists the active tab (writeLastTab) and re-applies the window title; non-tab routes are ignored.
 //   watch locale - re-applies the title after a language switch.
 //   handleRememberedTab - routes valid last-tab changes from other windows; owned listener is removed on unmount.
+//   stopNewWindowAccelerator - disposes the Settings keydown listener when the shell closes.
 //   APPLY_AUTO_THEME block - unchanged C-41 behaviour: keep `theme` synced with prefers-color-scheme while followSystemTheme is on.
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - 2026-12-05 C-EDITOR-MULTIWINDOW: install the New Window shortcut in the Settings shell and dispose its listener on unmount.
 //   - 2026-11-12 v2.2.0: C-EXPORT-SETTINGS-SECTION: route existing Settings windows through the existing last-tab storage key.
 //   - 2026-10-15 v2.1.0: C-38 T-006 N4 a/b — the Settings accent and
 //     font now alias the shared chrome identity: --prefAccent mirrors
@@ -52,6 +54,7 @@ import { resolveAutoTheme, watchSystemColorScheme } from '@/util/autoTheme'
 import { DEFAULT_STYLE } from '@/config'
 import { isOsx } from '@/util'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { installWindowMenuAccelerators } from '@/services/windowMenuAccelerators'
 
 // Store
 const preferencesStore = usePreferencesStore()
@@ -154,7 +157,9 @@ const stopColorSchemeWatch = watchSystemColorScheme(() => {
 // END_BLOCK_APPLY_AUTO_THEME
 
 // Lifecycle
+let stopNewWindowAccelerator
 onMounted(() => {
+  stopNewWindowAccelerator = installWindowMenuAccelerators({ newWindowOnly: true })
   window.addEventListener('storage', handleRememberedTab)
   nextTick(async () => {
     const state = window.marktext.initialState || DEFAULT_STYLE
@@ -171,6 +176,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  stopNewWindowAccelerator?.()
   window.removeEventListener('storage', handleRememberedTab)
   // C-41 T-001: drop the prefers-color-scheme listener with the window.
   stopColorSchemeWatch()

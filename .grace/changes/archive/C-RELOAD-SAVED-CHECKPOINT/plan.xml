@@ -1,0 +1,44 @@
+<GraceChangePlan graceVersion="4.0" status="applied">
+  <C-RELOAD-SAVED-CHECKPOINT>
+    <IntentSummary>Keep one saved-checkpoint stability rule in documentFormat for watcher probes and confirmed reload reads.</IntentSummary>
+    <BaselineAssertions>
+      <MustContain><File>src/renderer/src/store/editor.js</File><Text>tab.savedMarkdown !== baselineText || tab.savedFormat !== baselineFormat</Text></MustContain>
+      <MustContain><File>src/renderer/src/util/externalReload.js</File><Text>tab.savedMarkdown !== savedMarkdown || tab.savedFormat !== savedFormat</Text></MustContain>
+      <MustPassCommand><Command budgetSeconds="15">npm test -- tests/renderer/store/live-reload.test.js tests/renderer/store/live-reload-snapshots.test.js tests/renderer/util/external-reload.test.js tests/renderer/util/document-format.test.js</Command></MustPassCommand>
+    </BaselineAssertions>
+    <TargetAssertions>
+      <MustContain><File>src/renderer/src/util/documentFormat.js</File><Text>export const captureSavedCheckpoint</Text></MustContain>
+      <MustContain><File>src/renderer/src/store/editor.js</File><Text>if (!savedCheckpointIsCurrent(tab)) continue</Text></MustContain>
+      <MustContain><File>src/renderer/src/util/externalReload.js</File><Text>!savedCheckpointIsCurrent(tab)) continue</Text></MustContain>
+      <MustNotContain><File>src/renderer/src/store/editor.js</File><Text>tab.savedMarkdown !== baselineText</Text></MustNotContain>
+      <MustNotContain><File>src/renderer/src/util/externalReload.js</File><Text>tab.savedMarkdown !== savedMarkdown</Text></MustNotContain>
+      <MustContain><File>.grace/graph/features.xml</File><Text>C-RELOAD-SAVED-CHECKPOINT</Text></MustContain>
+      <MustContain><File>.grace/verification/features.xml</File><Text>C-RELOAD-SAVED-CHECKPOINT</Text></MustContain>
+      <MustPassCommand><Command budgetSeconds="15">npm test -- tests/renderer/store/live-reload.test.js tests/renderer/store/live-reload-snapshots.test.js tests/renderer/util/external-reload.test.js tests/renderer/util/document-format.test.js</Command></MustPassCommand>
+    </TargetAssertions>
+    <DurableScope>
+      <GraphAnchors><M-011 /><M-032 /></GraphAnchors>
+      <VerificationAnchors><V-M-032 /></VerificationAnchors>
+    </DurableScope>
+    <ObservedWriteScope>
+      <File>src/renderer/src/util/documentFormat.js</File>
+      <File>src/renderer/src/store/editor.js</File>
+      <File>src/renderer/src/util/externalReload.js</File>
+      <File>tests/renderer/store/live-reload.test.js</File>
+    </ObservedWriteScope>
+    <ImplementationPlan>
+      <T-001>
+        <Title>Characterize text-only and format-reference-only drift on confirmation</Title>
+        <DependsOn></DependsOn>
+        <AcceptanceCriteria><Criterion>Both cases discard the first in-flight result and apply only the retry on the original production source.</Criterion></AcceptanceCriteria>
+        <Verification><Command budgetSeconds="15">npm test -- tests/renderer/store/live-reload.test.js tests/renderer/store/live-reload-snapshots.test.js tests/renderer/util/external-reload.test.js tests/renderer/util/document-format.test.js</Command></Verification>
+      </T-001>
+      <T-002>
+        <Title>Share the capture and comparison at both existing read boundaries</Title>
+        <DependsOn>T-001</DependsOn>
+        <AcceptanceCriteria><Criterion>Capture both raw values before each read and compare strictly after the original liveness checks. Keep admission, retry, I/O failure and autosave handling local to the existing routes.</Criterion></AcceptanceCriteria>
+        <Verification><Command budgetSeconds="15">npm test -- tests/renderer/store/live-reload.test.js tests/renderer/store/live-reload-snapshots.test.js tests/renderer/util/external-reload.test.js tests/renderer/util/document-format.test.js</Command></Verification>
+      </T-002>
+    </ImplementationPlan>
+  </C-RELOAD-SAVED-CHECKPOINT>
+</GraceChangePlan>

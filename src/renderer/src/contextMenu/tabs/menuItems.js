@@ -71,7 +71,8 @@ export const getEXPORT_DOCX = () => ({
 // handler toggles.
 export const getLOCK = (locked) => ({
   label: locked ? t('contextMenu.tabs.unlock') : t('contextMenu.tabs.lock'),
-  id: 'lockDocument'
+  id: 'lockDocument',
+  appearance: locked ? 'unlock' : 'lock'
 })
 
 // C-40 T-004: the R-2 document tools stay reachable from the tab context
@@ -82,12 +83,12 @@ export const getSPLIT_VIEW = () => ({
   id: 'splitView'
 })
 
-// C-51 T-002: Pin/Unpin the tab's file into the persisted Pinned sidebar
-// section. The label reflects the pinned state at popup time; one id —
-// the handler toggles through the tab pathname.
-export const getPIN = (pinned) => ({
-  label: pinned ? t('contextMenu.tabs.unpin') : t('contextMenu.tabs.pin'),
-  id: 'pinFile'
+// A disabled Pin item explains which constraint prevents adding the path.
+export const getPIN = (pinned, unavailableReason) => ({
+  label: t(pinned ? 'contextMenu.tabs.unpin' : unavailableReason || 'contextMenu.tabs.pin'),
+  id: 'pinFile',
+  appearance: pinned ? 'unpin' : 'pin',
+  enabled: pinned || !unavailableReason
 })
 
 export const getCOPY_AS_MARKDOWN = () => ({
@@ -118,7 +119,7 @@ export const HANDLERS = {
   showInFolder: (tabId) => contextMenu.showInFolder(tabId),
   lockDocument: (tabId) => contextMenu.toggleLock(tabId),
   splitView: (tabId) => contextMenu.toggleSplitView(tabId),
-  pinFile: (tabId) => contextMenu.pinFile(tabId),
+  pinFile: (capture, pinned) => contextMenu.pinFile(capture, pinned),
   copyAsMarkdown: (tabId) => contextMenu.copyAsMarkdown(tabId),
   copyAsHtml: (tabId) => contextMenu.copyDocumentAs('html', tabId),
   copyAsStructuredText: (tabId) => contextMenu.copyDocumentAs('structuredText', tabId),

@@ -2,6 +2,7 @@ import equal from 'deep-equal'
 import { invoke as invokeDocumentCommand } from '@tauri-apps/api/core'
 import bus from '../bus'
 import { ipcFs, ipcWatch, ipcRecent, ipcPrefs } from '../ipc/runtime'
+import { isMissingPathError } from '../ipc/runtime/fs'
 import { hasKeys, getUniqueId } from '../util'
 import listToTree from '../util/listToTree'
 import {
@@ -13,9 +14,13 @@ import {
 import notice from '../services/notification'
 import { documentOwner, captureDocumentSnapshot, inspectDocumentComposition } from '../util/documentSnapshot'
 import { createDocumentOperations } from '../util/documentOperations'
-import { recomputeDocumentSaved, applyDocumentFormat, captureFormatChoice, captureRestoredFormat, captureSessionFormats, captureDocumentFormat, serializedSavedText } from '../util/documentFormat'
+import { resolveTabBarPreference } from '../util/editorTabVisibility'
+import { findCloseSuccessor, moveTabWithinGroup, projectEditorTabs } from '../util/editorTabOrder'
+import { recomputeDocumentSaved, applyDocumentFormat, captureFormatChoice, captureRestoredFormat, captureSessionFormats, captureDocumentFormat, serializedSavedText, captureSavedCheckpoint } from '../util/documentFormat'
 import { ipcDocumentSave } from '../ipc/runtime/documentSave'
+import { ipcInvoke } from '../ipc/contract'
 import { useRecentlyClosedStore } from './recentlyClosed'
+import { usePinnedStore } from './pinned'
 import {
   FileEncodingCommand,
   LineEndingCommand,
@@ -48,11 +53,13 @@ import { askUnsavedClose } from '../components/editorWithTabs/unsavedCloseDialog
 import { getRememberedExportPageOptions } from '../util/exportPageDefaults'
 import { openExportSettings } from '../util/exportSettingsNavigation'
 import { createExternalReloadController, SETTLE_DELAY_MS } from '../util/externalReload'
+import { displayPath } from '../util/pathDisplay'
 
 const formatErrorKeys = Object.freeze({
   MT_ENC_UNKNOWN: 'unknown', MT_ENC_UNSUPPORTED: 'unsupported', MT_ENC_INVALID_POLICY: 'invalidPolicy',
   MT_ENC_UNREPRESENTABLE: 'unrepresentable', MT_ENC_MIXED_EOL: 'mixed'
 })
+const appQuitPreparations = new WeakMap()
 const documentCoordinators = new WeakMap()
 const autoSaveTimers = new Map()
 const fileWatchDisposers = new Map()
@@ -88,6 +95,10 @@ const RENAME_ECHO_WINDOW_MS = 2000
 // on disk. An owner-amended value replaces the constant without
 // changing the mechanism.
 const SESSION_COMMIT_TIMEOUT_MS = 2000
+// Window Close can relinquish the pending request only when native code
+// confirms cancellation. Keep this response budget aligned with ipcInvoke.
+const NATIVE_CLOSE_RESPONSE_TIMEOUT_MS = 10_000
+const NATIVE_CLOSE_CANCEL_RETRY_MS = 2_000
 
 // C-EXTERNAL-RELOAD-OPERATION: one owner for reload admission, the 100ms
 // settle + disk read with liveness revalidation, and the replacement
@@ -248,8 +259,13 @@ export const useEditorStore = defineStore('editor', {
     // offered on the welcome screen when this launch skipped auto-restore
     // (restoreSessionOnLaunch off). Null otherwise; never updated from
     // the live autosaved preference afterwards.
+    nativeSessionRole: null,
     coldStartSession: null
   }),
+
+  getters: {
+    displayedTabs: (state) => projectEditorTabs(state.tabs, usePinnedStore().isPinned)
+  },
 
   actions: {
     updateTabIdToIndex() {
@@ -552,21 +568,26 @@ export const useEditorStore = defineStore('editor', {
           inspectComposition: inspectDocumentComposition,
           chooseTarget: request => ipcDocumentSave.chooseTarget(request),
           writeSnapshot: request => ipcDocumentSave.writeSnapshot(request),
+          transitionDocument: (ticket, action) => ipcInvoke('mt::document::transition', {
+            ticket, action
+          }, { timeoutMs: Infinity }),
           defaultPath: () => getRootFolderFromState(useProjectStore()),
           samePath: (a,b) => window.fileUtils.isSamePathSync(a,b),
-          confirm: ({kind,snapshots}) => askUnsavedClose({
+          confirm: ({kind,snapshots,signal}) => askUnsavedClose({
             filename: snapshots.map(s => s.filename || s.sourcePath).join(', '),
             named: snapshots.every(s => !!s.sourcePath), kind,
-            filenames: snapshots.map(s => s.sourcePath || s.filename)
+            filenames: snapshots.map(s => s.sourcePath || s.filename),
+            signal
           }),
           notify: (outcome, request) => this._notifyDocumentOperation(outcome, request),
-          prepareCommit: request => ['quit','window-close'].includes(request.kind)
+          prepareCommit: request => !request.appQuit && ['quit','window-close'].includes(request.kind)
             ? this._boundedSessionCommit()
             : Promise.all(request.owners.map(owner => {
               const tab=this.tabs.find(t=>t.id===owner.id && t.documentToken===owner.documentToken)
               return tab ? this._flushFilePositionForTab(tab) : null
             })),
           onSaved: (tab, current) => {
+            usePinnedStore().SET_PATH_AVAILABILITY(tab.pathname, 'present')
             if (tab.id === this.currentFile.id) window.DIRNAME = window.path.dirname(tab.pathname)
             if (current) bus.emit('file-saved', {id:tab.id,pathname:tab.pathname})
             void ipcRecent.add(tab.pathname).catch(() => {})
@@ -580,8 +601,8 @@ export const useEditorStore = defineStore('editor', {
     _notifyDocumentOperation(outcome, request) {
       const owners = request?.owners || outcome.affectedOwners
       const names = owners.map(owner => this.tabs.find(t => t.id===owner.id && t.documentToken===owner.documentToken))
-        .filter(Boolean).map(tab => tab.pathname || tab.filename).join(', ')
-      const reason = ['composing','busy','collision','changed','new-dirty','stale','unavailable'].includes(outcome.reason) ? outcome.reason : 'failed'
+        .filter(Boolean).map(tab => displayPath(tab.pathname) || tab.filename).join(', ')
+      const reason = ['composing','busy','collision','changed','new-dirty','stale','unavailable','durability-uncertain','incompatible'].includes(outcome.reason) ? outcome.reason : 'failed'
       const t = (key, values) => i18n.global.t(`documentOperations.${key}`, values)
       const retry = async () => {
         if (!owners.every(owner => this.tabs.some(tab => tab.id===owner.id && tab.documentToken===owner.documentToken))) {
@@ -651,10 +672,63 @@ export const useEditorStore = defineStore('editor', {
     // tabs were dropped silently (owner acceptance probe 2026-10-22:
     // instant exit, zero lifecycle markers).
     QUIT_APP() {
+      if (this.nativeSessionRole) {
+        return invokeDocumentCommand('mt_app_quit').catch(error => {
+          console.warn('[EditorStore][appQuit][BLOCK_QUIT_FAILED]', error)
+          const request = { kind: 'quit', owners: this.tabs.map(documentOwner) }
+          this._notifyDocumentOperation({ status: 'failed', reason: 'operation-failed' }, request)
+        })
+      }
       return this.REQUEST_DOCUMENT_OPERATION({kind:'quit',commit:() => this._commitDocumentWindow('mt_app_quit')})
     },
 
-    async _commitDocumentWindow(command) {
+    async PREPARE_APP_QUIT(request) {
+      if (typeof request !== 'string' || appQuitPreparations.has(this)) return
+      const preparation = { request, locks: [], controller: new AbortController() }
+      appQuitPreparations.set(this, preparation)
+      let prepared = false
+      try {
+        const outcome = await this.REQUEST_DOCUMENT_OPERATION({
+          kind: 'quit',
+          appQuit: true,
+          signal: preparation.controller.signal,
+          isCurrent: () => appQuitPreparations.get(this) === preparation,
+          commit: async (_owners, { decision } = {}) => {
+            if (appQuitPreparations.get(this) !== preparation || this._opensInFlight > 0) {
+              throw new Error('App Quit was cancelled or document opens are pending')
+            }
+            this.documentWindowClosing = true
+            preparation.locks = this.tabs.map(tab => ({ tab, locked: tab.locked }))
+            preparation.locks.forEach(({ tab }) => { tab.locked = true })
+            const snapshot = this._sessionSnapshot()
+            if (decision === 'discard') {
+              snapshot.formats = snapshot.formats.filter(format => !format.dirty)
+            }
+            prepared = await invokeDocumentCommand('mt_respond_editor_quit', { request, snapshot })
+            if (!prepared) throw new Error('App Quit approval was refused')
+          }
+        })
+        if (outcome?.status !== 'completed') prepared = false
+      } finally {
+        if (!prepared && appQuitPreparations.get(this) === preparation) {
+          this.CANCEL_APP_QUIT(request)
+          await invokeDocumentCommand('mt_respond_editor_quit', { request, snapshot: null }).catch(error => {
+            console.warn('[EditorStore][appQuit][BLOCK_QUIT_RESPONSE_FAILED]', error)
+          })
+        }
+      }
+    },
+
+    CANCEL_APP_QUIT(request) {
+      const preparation = appQuitPreparations.get(this)
+      if (!preparation || preparation.request !== request) return
+      appQuitPreparations.delete(this)
+      preparation.controller.abort()
+      this.documentWindowClosing = false
+      preparation.locks.forEach(({ tab, locked }) => { tab.locked = locked })
+    },
+
+    async _commitDocumentWindow(command, args) {
       if (this._opensInFlight > 0) throw new Error('Document opens are still pending')
       this.documentWindowClosing = true
       const savedLocks=this.tabs.map(tab=>({tab,locked:tab.locked}))
@@ -664,12 +738,44 @@ export const useEditorStore = defineStore('editor', {
       // live binding through the one path — harmless when no active
       // binding exists.
       this._deactivateLiveDocument(this.liveDocument)
+      let responseTimer
+      let cancelRetryTimer
       try {
-        return await invokeDocumentCommand(command)
+        const close = args ? invokeDocumentCommand(command, args) : invokeDocumentCommand(command)
+        if (command !== 'mt_close_window' || !args?.request) return await close
+
+        const completed = close.then(() => false)
+        const timedOut = await Promise.race([completed, new Promise(resolve => {
+          responseTimer = setTimeout(() => resolve(true), NATIVE_CLOSE_RESPONSE_TIMEOUT_MS)
+        })])
+        if (timedOut) {
+          // Native settles this token atomically. A refused or lost cancellation
+          // cannot release input while an already accepted close is still pending.
+          const cancellation = new Promise(resolve => {
+            const cancel = () => {
+              invokeDocumentCommand('mt_cancel_window_close', { request: args.request })
+                .then(cancelled => {
+                  clearTimeout(cancelRetryTimer)
+                  resolve(cancelled)
+                }, () => {})
+            }
+            // A retry may recover the confirmation of a cancellation that native
+            // has already applied even if the first response did not arrive.
+            cancelRetryTimer = setTimeout(cancel, NATIVE_CLOSE_CANCEL_RETRY_MS)
+            cancel()
+          })
+          if (await Promise.race([completed, cancellation]) === true) {
+            throw new Error('Native window close timed out and was cancelled')
+          }
+        }
+        return await close
       } catch (error) {
         this.documentWindowClosing = false
         savedLocks.forEach(({tab,locked})=>{tab.locked=locked})
         throw error
+      } finally {
+        clearTimeout(responseTimer)
+        clearTimeout(cancelRetryTimer)
       }
     },
 
@@ -760,7 +866,8 @@ export const useEditorStore = defineStore('editor', {
     _sessionSnapshot() {
       const projectStore = useProjectStore()
       const tabs = this.tabs.map((t) => t.pathname).filter(Boolean)
-      const active = (this.currentFile && this.currentFile.pathname) || null
+      const currentPath = this.currentFile?.pathname
+      const active = tabs.includes(currentPath) ? currentPath : null
       const folders = (projectStore.projectTrees || []).map((r) => r.pathname).filter(Boolean)
       const formats = this.tabs.filter(tab => tab.pathname).flatMap(tab => {
         try { return [{ pathname: tab.pathname, ...captureFormatChoice(tab) }] } catch { return [] }
@@ -780,12 +887,16 @@ export const useEditorStore = defineStore('editor', {
       // MEMORY corner C-7), and the error is rethrown to the caller.
       let batchError = null
       try {
-        await ipcPrefs.setMany([
-          { key: 'lastSessionTabs', value: tabs },
-          { key: 'lastSessionActive', value: active },
-          { key: 'lastSessionFolders', value: folders },
-          { key: 'lastSessionFormats', value: formats }
-        ])
+        if (window.electron?.commitEditorSession) {
+          await window.electron.commitEditorSession({ tabs, active, folders, formats })
+        } else {
+          await ipcPrefs.setMany([
+            { key: 'lastSessionTabs', value: tabs },
+            { key: 'lastSessionActive', value: active },
+            { key: 'lastSessionFolders', value: folders },
+            { key: 'lastSessionFormats', value: formats }
+          ])
+        }
       } catch (error) {
         batchError = error
       }
@@ -825,7 +936,7 @@ export const useEditorStore = defineStore('editor', {
     // overwrites the saved session.
     async BOOT_SESSION({ restore } = {}) {
       try {
-        if (restore) {
+        if (restore && this.nativeSessionRole !== 'secondary') {
           const preferencesStore = usePreferencesStore()
           let enabled = preferencesStore.restoreSessionOnLaunch
           if (enabled === undefined) {
@@ -833,6 +944,10 @@ export const useEditorStore = defineStore('editor', {
           }
           if (enabled !== false) {
             await this.RESTORE_SESSION()
+          } else if (this.nativeSessionRole === 'primary') {
+            const { invoke } = await import('@tauri-apps/api/core')
+            const tabs = await invoke('mt_editor_restore_offer').catch(() => [])
+            if (Array.isArray(tabs) && tabs.length) this.coldStartSession = { tabs }
           } else {
             // C-FIX-009-SESSION-COLD-START: restore was skipped by the
             // preference — freeze the COMPLETE restorable payload once
@@ -877,6 +992,17 @@ export const useEditorStore = defineStore('editor', {
     // the saved order, then the saved active tab. Missing paths are
     // skipped. Also the welcome screen «Last session» action.
     async RESTORE_SESSION({ from: rawFrom } = {}) {
+      if (this.nativeSessionRole === 'primary') {
+        try {
+          const { invoke } = await import('@tauri-apps/api/core')
+          const restored = await invoke('mt_restore_editor_profile')
+          if (restored && restored.folders + restored.tabs > 0) this.coldStartSession = null
+          return restored
+        } catch (error) {
+          console.warn('[EditorStore][bootSession][BLOCK_NATIVE_RESTORE_FAILED]', error)
+          return { folders: 0, tabs: 0, skipped: 0 }
+        }
+      }
       const projectStore = useProjectStore()
       // Hardened shape check: a malformed frozen
       // payload falls back to the live-preference path instead of
@@ -1048,10 +1174,22 @@ export const useEditorStore = defineStore('editor', {
       }
     },
 
-    LISTEN_FOR_CLOSE() {
-      window.electron.ipcRenderer.on('mt::ask-for-close', () => this.REQUEST_DOCUMENT_OPERATION({
-        kind:'window-close',commit:() => this._commitDocumentWindow('mt_close_window')
-      }))
+    async APPLY_WINDOW_CLOSE(payload) {
+      const request = payload?.request
+      let completed = false
+      try {
+        const outcome = await this.REQUEST_DOCUMENT_OPERATION({
+          kind: 'window-close',
+          commit: () => this._commitDocumentWindow('mt_close_window', request ? { request } : undefined)
+        })
+        completed = outcome?.status === 'completed'
+      } finally {
+        if (request && !completed) {
+          await invokeDocumentCommand('mt_cancel_window_close', { request }).catch(error => {
+            console.warn('[EditorStore][windowClose][BLOCK_CANCEL_FAILED]', error)
+          })
+        }
+      }
     },
 
     ASK_FOR_SAVE_ALL(closeTabs) {
@@ -1097,8 +1235,7 @@ export const useEditorStore = defineStore('editor', {
           console.warn(`[editor][rename][BLOCK_PAGE_WIDTH_MOVE_FAILED] ${e}`)
         )
         const moved=this.tabs.find(tab=>tab.id===id && tab.pathname===pathname)
-        if(moved) { moved.pathname=newPathname; moved.filename=filename }
-        if(this.currentFile.id===id && moved) window.DIRNAME=window.path.dirname(newPathname)
+        if (moved) this._retargetFileTabs([moved], newPathname)
       } catch (e) {
         notice.notify({
           title: 'Move failed',
@@ -1166,8 +1303,7 @@ export const useEditorStore = defineStore('editor', {
           console.warn(`[editor][rename][BLOCK_PAGE_WIDTH_MOVE_FAILED] ${e}`)
         )
         const renamed=this.tabs.find(tab=>tab.id===id && tab.pathname===pathname)
-        if (renamed) { renamed.pathname=newPathname; renamed.filename=newFilename }
-        if (this.currentFile.id===id && renamed) window.DIRNAME=window.path.dirname(newPathname)
+        if (renamed) this._retargetFileTabs([renamed], newPathname)
       } catch (e) {
         notice.notify({
           title: 'Rename failed',
@@ -1263,6 +1399,7 @@ export const useEditorStore = defineStore('editor', {
     APPLY_BOOTSTRAP_EDITOR(config) {
       const {
         addBlankTab,
+        nativeSessionRole,
         markdownList,
         lineEnding,
         sideBarVisibility,
@@ -1280,7 +1417,7 @@ export const useEditorStore = defineStore('editor', {
       layoutStore.SET_LAYOUT({
         rightColumn: 'files',
         showSideBar: !!sideBarVisibility,
-        showTabBar: !!tabBarVisibility
+        showTabBar: preferencesStore.SEED_TAB_BAR_VISIBILITY?.(tabBarVisibility, true) ?? resolveTabBarPreference(tabBarVisibility)
       })
       layoutStore.DISPATCH_LAYOUT_MENU_ITEMS()
       // C-40 T-005: preferences hydrated in app.vue onMounted (before
@@ -1297,6 +1434,7 @@ export const useEditorStore = defineStore('editor', {
 
       // C-69: a cold launch without files reopens the last session (the
       // welcome screen shows when nothing came back).
+      this.nativeSessionRole = nativeSessionRole || null
       void this.BOOT_SESSION({ restore: !!addBlankTab })
       if (addBlankTab) {
         // Welcome screen shows when no tabs are open — skip blank tab
@@ -1351,7 +1489,9 @@ export const useEditorStore = defineStore('editor', {
       // Remove inactive owners first so a dying batch never renders an intermediate owner.
       const tabs=owners.map(owner=>this.tabs.find(t=>t.id===owner.id && t.documentToken===owner.documentToken)).filter(Boolean)
       tabs.sort((a,b)=>Number(a.id===this.currentFile.id)-Number(b.id===this.currentFile.id))
-      tabs.forEach(tab=>this.FORCE_CLOSE_TAB(tab))
+      const displayed = this.displayedTabs
+      const removed = new Set(tabs.map(({ id }) => id))
+      for (const tab of tabs) this.FORCE_CLOSE_TAB(tab, displayed, removed)
     },
 
     /**
@@ -1396,7 +1536,27 @@ export const useEditorStore = defineStore('editor', {
       })
     },
 
-    FORCE_CLOSE_TAB(file) {
+    REJECT_UNCONFIRMED_OPEN(ticket) {
+      const tab = this.tabs.find(tab => tab.nativeOpenTicket === ticket)
+      if (!tab) return
+      const composing = inspectDocumentComposition([documentOwner(tab)]).composingOwners.length > 0
+      if (tab.isSaved && !tab.requiresExplicitSave && !composing) {
+        this.FORCE_CLOSE_TAB(tab, undefined, undefined, { recordHistory: false })
+        return
+      }
+      // Keep any new input or restored unsaved format as an independent draft.
+      // A stale delivery no longer owns the original pathname.
+      this._unsubscribeFileWatch(tab.pathname)
+      clearTimeout(autoSaveTimers.get(tab.id))
+      autoSaveTimers.delete(tab.id)
+      delete tab.nativeOpenTicket
+      tab.pathname = ''
+      tab.requiresExplicitSave = true
+      tab.isSaved = false
+      if (this.currentFile.id === tab.id) window.DIRNAME = ''
+    },
+
+    FORCE_CLOSE_TAB(file, displayed = this.displayedTabs, removed = new Set([file.id]), { recordHistory = true } = {}) {
       const { tabs, currentFile } = this
       const index = tabs.findIndex((t) => t.id === file.id)
       if (index > -1) {
@@ -1408,7 +1568,7 @@ export const useEditorStore = defineStore('editor', {
         // stripIndex is the tab's original position. Only saved-file
         // tabs (pathname) are recoverable — untitled drafts stay outside
         // by owner decision.
-        if (file.pathname) {
+        if (file.pathname && recordHistory) {
           const projectStore = useProjectStore()
           const root =
             (projectStore.projectTrees || []).find((r) => file.pathname.startsWith(r.pathname))
@@ -1416,7 +1576,7 @@ export const useEditorStore = defineStore('editor', {
           useRecentlyClosedStore().RECORD_CLOSE({
             pathname: file.pathname,
             filename: file.filename,
-            stripIndex: index,
+            stripIndex: displayed.findIndex(({ id }) => id === file.id),
             wasActive: file.id === currentFile.id,
             root,
             closedAt: Date.now(),
@@ -1424,6 +1584,14 @@ export const useEditorStore = defineStore('editor', {
           })
         }
         tabs.splice(index, 1)
+        if (file.nativeOpenTicket) {
+          void ipcInvoke('mt::document::transition', {
+            ticket: file.nativeOpenTicket,
+            action: 'release'
+          }, { timeoutMs: Infinity }).catch(error => {
+            console.warn('[editor][open-ownership][BLOCK_RELEASE_FAILED]', error)
+          })
+        }
         this.updateTabIdToIndex()
         // C-SURFACE-OWNERSHIP: closing a streamed tab kills its active
         // binding synchronously with the splice — no dangling binding
@@ -1452,7 +1620,7 @@ export const useEditorStore = defineStore('editor', {
       this.updateTabIdToIndex() // Update before sending it out to prevent stale mappings.
 
       if (file.id === currentFile.id) {
-        const fileState = this.tabs[index] || this.tabs[index - 1] || this.tabs[0] || {}
+        const fileState = findCloseSuccessor(displayed, file.id, removed) || {}
         this.currentFile = fileState
         if (typeof fileState.markdown === 'string') {
           const { id, markdown, cursor, history, pathname, scrollTop, blocks, muyaIndexCursor, contentReloaded } =
@@ -1564,31 +1732,24 @@ export const useEditorStore = defineStore('editor', {
       }
     },
 
-    EXCHANGE_TABS_BY_ID(tabIDs) {
-      const { fromId, toId } = tabIDs
-      const { tabs } = this
-      const moveItem = (arr, from, to) => {
-        if (from === to) return true
-        const len = arr.length
-        const item = arr.splice(from, 1)
-        if (item.length === 0) return false
-
-        arr.splice(to, 0, item[0])
-        return arr.length === len
-      }
-
-      const fromIndex = tabs.findIndex((t) => t.id === fromId)
-      if (fromIndex === -1) return
-
+    EXCHANGE_TABS_BY_ID({ fromId, toId, position = 'before' }) {
+      const isPinned = usePinnedStore().isPinned
       if (!toId) {
-        moveItem(tabs, fromIndex, tabs.length - 1)
-      } else {
-        const toIndex = tabs.findIndex((t) => t.id === toId)
-        if (toIndex === -1) return
-        const realToIndex = fromIndex < toIndex ? toIndex - 1 : toIndex
-        moveItem(tabs, fromIndex, realToIndex)
+        const source = this.tabs.find(({ id }) => id === fromId)
+        if (!source) return false
+        const lastInGroup = [...this.tabs].reverse().find((tab) => isPinned(tab.pathname) === isPinned(source.pathname))
+        toId = lastInGroup.id
+        position = 'after'
       }
+      const reordered = moveTabWithinGroup(this.tabs, isPinned, {
+        sourceId: fromId,
+        destinationId: toId,
+        position
+      })
+      if (reordered === this.tabs) return false
+      this.tabs = reordered
       this.updateTabIdToIndex()
+      return true
     },
 
     RENAME_FILE(file) {
@@ -1603,20 +1764,8 @@ export const useEditorStore = defineStore('editor', {
       this.tabs.forEach(tab=> { if(this._documentOperations().isBusy(documentOwner(tab))) this._documentOperations().invalidate(documentOwner(tab)) })
       const moved = this.tabs.filter((t) => window.fileUtils.isSamePathSync(t.pathname, src))
       if (moved.length === 0) return
-      const oldPathname = moved[0].pathname
-      const filename = window.path.basename(dest)
-      for (const tab of moved) {
-        tab.pathname = dest
-        tab.filename = filename
-      }
-      if (moved.some((t) => t.id === this.currentFile.id)) {
-        window.DIRNAME = window.path.dirname(dest)
-      }
-      // No tab is left on the old path, so this drops its watcher and its
-      // live-reload generation; the new path gets a fresh subscription.
       renameEchoUntil.set(dest, Date.now() + RENAME_ECHO_WINDOW_MS)
-      this._unsubscribeFileWatch(oldPathname)
-      this._subscribeFileWatch(dest)
+      this._retargetFileTabs(moved, dest)
       // C-65 R-2: the sidebar rename moves the stored table layouts with
       // the file (the title-bar rename does it in RENAME).
       moveTableLayoutsEntry(src, dest).catch(e =>
@@ -1636,7 +1785,7 @@ export const useEditorStore = defineStore('editor', {
 
     // Direction is a boolean where false is left and true right.
     CYCLE_TABS(direction) {
-      const { tabs, currentFile } = this
+      const { displayedTabs: tabs, currentFile } = this
       if (tabs.length <= 1) {
         return
       }
@@ -1721,7 +1870,6 @@ export const useEditorStore = defineStore('editor', {
       let fileState
       try { fileState = getBlankFileState(this.tabs, defaultEncoding, endOfLine, markdownString) }
       catch (error) { this._notifyFormatError(error.message); return false }
-      this.SHOW_TAB_VIEW(false)
 
       if (selected) {
         const { id, markdown } = fileState
@@ -1770,7 +1918,6 @@ export const useEditorStore = defineStore('editor', {
       this.PATCH_LIVE_DOCUMENT({ sessionId, sessionEpoch, revision: 1, markdown })
       // A resync updates its tab without stealing focus from another document.
       if (!previous?.active || previous.tabId !== tab.id) {
-        this.SHOW_TAB_VIEW(false)
         this.UPDATE_CURRENT_FILE(tab)
       }
       return tab.id
@@ -1837,14 +1984,12 @@ export const useEditorStore = defineStore('editor', {
         if (typeof guideMarkdown !== 'string' || !guideMarkdown) {
           guideMarkdown = await loadGuideMarkdown(i18n.global.locale?.value || 'en')
         }
-        this.SHOW_TAB_VIEW(false)
 
         const preferencesStore = usePreferencesStore()
         const { defaultEncoding, endOfLine } = preferencesStore
         let fileState
         try { fileState = getBlankFileState(this.tabs, defaultEncoding, endOfLine, guideMarkdown) }
         catch (error) { this._notifyFormatError(error.message); return false }
-        this.SHOW_TAB_VIEW(false)
         fileState.filename = i18n.global.t('guide.tabTitle')
         fileState.isGuide = true
 
@@ -1897,7 +2042,7 @@ export const useEditorStore = defineStore('editor', {
      * @param {{markdownDocument: IMarkdownDocumentRaw, selected?: boolean}} obj The markdown document
      * and optional whether the tab should become the selected tab (true if not set).
      */
-    async NEW_TAB_WITH_CONTENT({ markdownDocument, options = {}, selected }) {
+    async NEW_TAB_WITH_CONTENT({ markdownDocument, options = {}, selected, nativeOpenTicket }) {
       if (this.documentWindowClosing) return false
       if (!markdownDocument) {
         console.warn('Cannot create a file tab without a markdown document!')
@@ -1915,6 +2060,7 @@ export const useEditorStore = defineStore('editor', {
       this._opensInFlight = (this._opensInFlight || 0) + 1
       try {
         const { pathname, markdown } = markdownDocument
+        if (pathname) usePinnedStore().SET_PATH_AVAILABILITY(pathname, 'present')
 
         // START_BLOCK_POSITION_RESTORE
         // C-FILE-POSITION-MEMORY (spec D-4): every disk-open funnel — manual
@@ -1927,14 +2073,18 @@ export const useEditorStore = defineStore('editor', {
         // setMarkdownToEditor's identical-markdown early return skips the
         // cursor (corner C-4). Block-key cursors are session-scoped and never
         // persisted; muyaIndexCursor (line/ch) is the durable representation.
-        // The await runs BEFORE any tab surgery: closing a saved blank tab
+        // The startup ticket may supply an explicit position or null from the
+        // native store. Other opens read the serialized preferences before
+        // any tab surgery: closing a saved blank tab
         // and activating the new one must stay in one synchronous run, or
         // Vue flushes a tab-less editor state between them and unmounts the
         // whole editor column (the review wave's boot-remount regression).
         let restored = null
         if (pathname) {
           try {
-            const entry = await loadFilePosition(pathname)
+            const entry = nativeOpenTicket && Object.prototype.hasOwnProperty.call(markdownDocument, 'startupFilePosition')
+              ? markdownDocument.startupFilePosition
+              : await loadFilePosition(pathname)
             restored = entry ? clampEntryToMarkdown(entry, markdown) : null
           } catch (e) {
             console.warn(`[editor][position][BLOCK_POSITION_RESTORE_FAILED] ${e}`)
@@ -1950,23 +2100,18 @@ export const useEditorStore = defineStore('editor', {
         // the second open sees the first one's tab and just focuses it.
         const existingTab = tabs.find((t) => window.fileUtils.isSamePathSync(t.pathname, pathname))
         if (existingTab) {
-          this.UPDATE_CURRENT_FILE(existingTab)
-          return
+          if (nativeOpenTicket) existingTab.nativeOpenTicket = nativeOpenTicket
+          if (selected || !nativeOpenTicket) this.UPDATE_CURRENT_FILE(existingTab)
+          return existingTab
         }
 
-        let keepTabBarState = false
         if (currentFile) {
           const { isSaved, pathname, isGuide } = currentFile
           // Never auto-close the guide: an agent opening a file while the
           // user reads "Connect your agent" must not make it vanish.
           if (isSaved && !pathname && !isGuide) {
-            keepTabBarState = true
             this.FORCE_CLOSE_TAB(currentFile)
           }
-        }
-
-        if (!keepTabBarState) {
-          this.SHOW_TAB_VIEW(false)
         }
 
         const { isMixedLineEndings } = markdownDocument
@@ -1974,6 +2119,7 @@ export const useEditorStore = defineStore('editor', {
         // Old session metadata can request a policy, never prove current disk bytes.
         const { restoredFormat, encoding, lineEnding, trimTrailingNewline, adjustLineEndingOnSave, isMixedLineEndings: ignoredMixed, ...viewOptions } = options
         const docState = createDocumentState({ ...markdownDocument, ...viewOptions })
+        if (nativeOpenTicket) docState.nativeOpenTicket = nativeOpenTicket
         try {
           if (restoredFormat !== undefined) {
             const choice = captureRestoredFormat(restoredFormat)
@@ -2017,8 +2163,8 @@ export const useEditorStore = defineStore('editor', {
             )
           }
         } else {
-          if (!_bootPhase) this.updateTabIdToIndex()
           this.tabs.push(docState)
+          if (!_bootPhase) this.updateTabIdToIndex()
         }
 
         if (isMixedLineEndings) {
@@ -2032,17 +2178,9 @@ export const useEditorStore = defineStore('editor', {
           this._subscribeFileWatch(pathname)
           ipcRecent.add(pathname).catch(() => {})
         }
+        return docState
       } finally {
         this._opensInFlight = Math.max(0, (this._opensInFlight || 0) - 1)
-      }
-    },
-
-    SHOW_TAB_VIEW(always) {
-      const { tabs } = this
-      const layoutStore = useLayoutStore()
-      if (always || tabs.length === 1) {
-        layoutStore.SET_LAYOUT({ showTabBar: true })
-        layoutStore.DISPATCH_LAYOUT_MENU_ITEMS()
       }
     },
 
@@ -2528,7 +2666,7 @@ export const useEditorStore = defineStore('editor', {
     _notifyFileOpenError(code) {
       const key = code === 'MT_ENC_LOSSY' ? 'lossyRead' : code === 'MT_ENC_UNSUPPORTED' ? 'unsupported' : 'readFailed'
       notice.notify({ source:'file',severity:'error', title:i18n.global.t('workspace.fileOpenFailedTitle'),
-        message:i18n.global.t(`fileFormat.errors.${key}`) })
+        message:code === 'MT_OPEN_ADOPTION_TIMEOUT' ? '' : i18n.global.t(`fileFormat.errors.${key}`) })
     },
 
     _notifyFormatError(code) {
@@ -2614,6 +2752,7 @@ export const useEditorStore = defineStore('editor', {
         (tab.contentRevision || 0) !== reloadRevision
       switch (type) {
         case 'unlink':
+          usePinnedStore().SET_PATH_AVAILABILITY(pathname, 'missing')
           clearTimeout(autoSaveTimers.get(id))
           autoSaveTimers.delete(id)
           conflictActionTokens.delete(pathname)
@@ -2628,6 +2767,9 @@ export const useEditorStore = defineStore('editor', {
           break
         case 'add':
         case 'change': {
+          // Tree additions already passed stat. A raw modify can be a
+          // rename-source event and must not clear known missing status.
+          if (type === 'add') usePinnedStore().SET_PATH_AVAILABILITY(pathname, 'present')
           // C-STABILIZE-DIRTY-RELOAD: preferences and read-only/watch
           // flags select clean-tab reload behavior; none authorizes losing
           // unsaved edits. Dirty tabs use the existing explicit conflict choice.
@@ -2656,8 +2798,7 @@ export const useEditorStore = defineStore('editor', {
 
             try {
               for (let probe = 0; probe < 3; probe += 1) {
-                const baselineText = tab.savedMarkdown
-                const baselineFormat = tab.savedFormat
+                const savedCheckpointIsCurrent = captureSavedCheckpoint(tab)
                 let diskText
                 try {
                   diskText = await ipcFs.read(pathname)
@@ -2665,7 +2806,7 @@ export const useEditorStore = defineStore('editor', {
                   diskText = null
                 }
                 if (!isCurrentReload()) return
-                if (tab.savedMarkdown !== baselineText || tab.savedFormat !== baselineFormat) continue
+                if (!savedCheckpointIsCurrent(tab)) continue
                 if (diskText === null) break
 
                 if (diskText === serializedSavedText(tab)) {
@@ -2724,6 +2865,21 @@ export const useEditorStore = defineStore('editor', {
       }
     },
 
+    _retargetFileTabs(tabs, destination) {
+      const previousPaths = new Set(tabs.map(tab => tab.pathname))
+      const filename = window.path.basename(destination)
+      for (const tab of tabs) {
+        tab.pathname = destination
+        tab.filename = filename
+      }
+      if (tabs.some(tab => tab.id === this.currentFile?.id)) {
+        window.DIRNAME = window.path.dirname(destination)
+      }
+      previousPaths.delete(destination)
+      for (const pathname of previousPaths) this._unsubscribeFileWatch(pathname)
+      this._subscribeFileWatch(destination)
+    },
+
     _subscribeFileWatch(pathname) {
       if (fileWatchDisposers.has(pathname)) return
       try {
@@ -2744,23 +2900,31 @@ export const useEditorStore = defineStore('editor', {
       // pathname (the .has() check above races the async set below) and
       // records close-while-pending so the resolve path can unwind.
       const pending = { closed: false, dispose: null }
+      let eventVersion = 0
       fileWatchDisposers.set(pathname, pending)
       ipcWatch
-        .subscribe(dir, (event) => {
+        .subscribe(dir, async (event) => {
           const { kind, paths } = event || {}
-          if (!Array.isArray(paths)) return
-          for (const p of paths) {
-            if (window.path.basename(p) !== basename) continue
-            if (kind === 'modify' || kind === 'create') {
-              // FIX-024 (review round 4): a restored file can arrive as a
-              // bare create after the unlink — routing it through 'change'
-              // lets the echo classification clear the stale removal
-              // banner instead of leaving the tab flagged deleted.
-              this.APPLY_FILE_CHANGE('change', { pathname })
-            } else if (kind === 'remove') {
-              this.APPLY_FILE_CHANGE('unlink', { pathname })
-            }
+          if (pending.closed || !Array.isArray(paths) ||
+              !paths.some((path) => window.path.basename(path) === basename)) return
+          if (kind === 'modify' || kind === 'create') {
+            eventVersion++
+            return this.APPLY_FILE_CHANGE('change', { pathname })
           }
+          if (kind !== 'remove') return
+
+          // Windows can report removal of the old file during an atomic
+          // replacement. Keep the clean buffer eligible for an automatic
+          // reload if the path still points to a file.
+          const version = ++eventVersion
+          let isFile
+          try {
+            isFile = (await ipcFs.stat(pathname))?.isFile
+          } catch (error) {
+            if (isMissingPathError(error)) isFile = false
+          }
+          if (pending.closed || version !== eventVersion || typeof isFile !== 'boolean') return
+          return this.APPLY_FILE_CHANGE(isFile ? 'change' : 'unlink', { pathname })
         }, { recursive: false, listener: { manual: true } })
         .then((dispose) => {
           if (pending.closed) {
@@ -2790,6 +2954,7 @@ export const useEditorStore = defineStore('editor', {
       // NOT depend on a watcher entry existing: files inside project
       // trees have no per-file watch (the root watcher covers them).
       liveReloadGenerations.delete(pathname)
+      renameEchoUntil.delete(pathname)
       retireClassification(pathname)
       conflictActionTokens.delete(pathname)
       const entry = fileWatchDisposers.get(pathname)
@@ -2943,19 +3108,27 @@ export const useEditorStore = defineStore('editor', {
 // START_MODULE_CONTRACT
 //   PURPOSE: Pinia state and actions for open documents, persistence, autosave, and filesystem reloads.
 //   SCOPE: Session-incarnation-owned live tabs with one closure volume (C-SURFACE-OWNERSHIP): FORCE_CLOSE_TAB and _commitDocumentWindow deactivate a matching active binding eagerly through the one _deactivateLiveDocument path, CLOSE_LIVE_DOCUMENT deactivates the binding only and the streamed tab remains as a requiresExplicitSave document, and the lazy PATCH heal stays as defense-in-depth; complete text/format checkpoints, composition-first format actions, immutable correlated saves and explicit-retry autosave guard; current export appearance/page snapshots and pre-Save Word options with independent native print geometry; transient Find visibility and selection-prefill ownership; tab lifecycle, content revisions, save outcomes, watcher coordination with dirty-buffer protection across async reloads, per-tab diff baselines (recording only — resolution lives in diffView.vue), the FIX-009 cold-start session offer, and the FORCE_CLOSE_TAB record hook into the recently-closed history.
-//   DEPENDS: ipc runtime, Pinia, editor/project/preferences/recentlyClosed stores, renderer bus, store/diffSnapshots, util/externalReload, documentFormat/documentSnapshot/documentOperations, util/exportPageDefaults, util/exportSettingsNavigation.
+//   DEPENDS: ipc runtime, Pinia, editor/project/preferences/recentlyClosed/pinned stores, renderer bus, store/diffSnapshots, util/externalReload, documentFormat/documentSnapshot/documentOperations, util/exportPageDefaults, util/exportSettingsNavigation, util/editorTabVisibility, util/editorTabOrder.
 //   LINKS: .grace/graph/features.xml M-032; .grace/verification/features.xml V-M-032; .grace/graph/runtime.xml M-011 and M-052; .grace/changes/archive/C-EXTERNAL-RELOAD-OPERATION (one reload admission owner); .grace/changes/archive/C-FIX-016-AUTOSAVE-DISABLE-RACE; .grace/changes/archive/C-68 (opened baseline), .grace/changes/archive/C-43 (pre-reload ring); .grace/changes/archive/C-61 (PDF export + print); components/editorWithTabs/unsavedCloseDialog.js (FIX-011 CLOSE_UNSAVED_TAB confirm); .grace/changes/archive/C-FIX-009-SESSION-COLD-START and C-FIX-009-RECENTLY-CLOSED; util/pageWidthStore.js (C-PAGE-WIDTH-TABLES — RENAME/RENAME_IF_NEEDED also move the file's pageWidths entry); .grace/changes/archive/C-RENDER-REVIEW-FIXES (honest async notification actions).
 //   ROLE: RUNTIME
 //   MAP_MODE: EXPORTS
 // END_MODULE_CONTRACT
 //
 // START_MODULE_MAP
-//   useEditorStore - Pinia store: complete text/format state and guarded actions, transient Find visibility, tabs, content revisions, save/autosave, external reload admission delegated to util/externalReload (thin adapters), immutable EXPORT_DOCUMENT snapshots and captured Word options, PRINT_DOCUMENT and REMEMBER_EXPORT_OPTIONS; RENAME/RENAME_IF_NEEDED move stored table layouts, file positions and page widths to the new path.
+//   useEditorStore - Pinia store: canonical tab order, projected pinned-first navigation, complete text/format state and guarded actions, transient Find visibility, tabs, content revisions, save/autosave, external reload admission delegated to util/externalReload (thin adapters), immutable EXPORT_DOCUMENT snapshots and captured Word options, PRINT_DOCUMENT and REMEMBER_EXPORT_OPTIONS; RENAME/RENAME_IF_NEEDED move stored table layouts, file positions and page widths to the new path.
 //   __resetBootPhase - test hook that re-arms the boot-phase guard.
 //   getRememberedExportAppearance - Fresh guarded appearance view with defensive header/footer copies; retains reported same-realm failed writes.
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - FIX-292-VERBATIM-PATH-DISPLAY: show Windows paths without the \\?\ verbatim prefix.
+//   - FIX-292-WEBKIT-FLOOR: replace Safari 15.4 APIs (Object.hasOwn, findLast) for the macOS 12.0 floor.
+//   - C-FS-SAVE-DURABILITY-NOTICE: explain an uncertain write through the localized save notice.
+//   - C-EDITOR-MULTIWINDOW T-003: preserve edits as a draft if an open ticket expires.
+//   - C-EDITOR-MULTIWINDOW T-003: retarget open-file watchers after a successful path change.
+//   - C-SIDEBAR-FILES-RECENTS: keep pin availability missing after an unverified modify event.
+//   - 2026-12-03 C-SIDEBAR-FILES-RECENTS T-050: share open, save and watcher availability with pin eligibility without extra filesystem checks.
+//   - 2026-12-02 C-RELOAD-SAVED-CHECKPOINT: use the shared saved-checkpoint predicate for watcher probes.
 //   - 2026-12-01 FIX-024 (C-FIX-024-SAVE-ECHO-SUPPRESSION): dirty
 //     add/change events classify disk text against the saved serialization.
 //     Each read verifies the saved checkpoint and event generation before
@@ -2993,7 +3166,7 @@ export const useEditorStore = defineStore('editor', {
 //   - 2026-11-21 C-DOCS-SYNC: C-EXTERNAL-RELOAD-OPERATION link repointed to .grace/changes/archive/ (the change archived); no behavior change.
 //   EXPORT: 2026-11-20 C-EXTERNAL-RELOAD-OPERATION: one util/externalReload owner for reload admission, settle/read and the replacement commit; APPLY_FILE_CHANGE and loadChange stay compatible thin adapters.
 //   CURRENT: 2026-11-12 C-EXPORT-SETTINGS-SECTION: snapshot current appearance/page defaults before export and preserve them across Word Save; print retains native-panel geometry.
-//   LAST_CHANGE: 2026-11-11 C-SEC-STREAM-TABS: route live updates through explicit session/tab store ownership and tombstone closed streams.
+//   LAST_CHANGE: 2026-12-02 C-RELOAD-SAVED-CHECKPOINT: delegate watcher checkpoint stability.
 // END_CHANGE_SUMMARY
 //
 // CHANGE_SUMMARY:

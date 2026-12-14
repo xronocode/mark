@@ -1,9 +1,9 @@
 // FILE: tests/renderer/components/sideBar/tree-treefiles.test.js
 // VERSION: 1.0.1
 // START_MODULE_CONTRACT
-//   PURPOSE: C-51 T-001 unit tests for tree.vue's root view (Markdown-only filter, empty-root placeholder on visible lists, folder-switcher row) and treeFile.vue's context-menu pin options.
+//   PURPOSE: C-51 T-001 unit tests for tree.vue's root view (Markdown-only filter, empty-root placeholder on visible lists, folder-switcher row) and treeFile.vue's shared context-menu routing.
 //   SCOPE: shallowMount of tree.vue with Folder/File/OpenedFile/FileSections stubbed; mount of treeFile.vue with the context menu mocked.
-//   DEPENDS: components/sideBar/{tree.vue,treeFile.vue}, store/{project,preferences,pinned}, tests/renderer/setup.ts.
+//   DEPENDS: components/sideBar/{tree.vue,treeFile.vue}, store/{project,preferences}, tests/renderer/setup.ts.
 //   LINKS: .grace/changes/archive/C-51 T-001/T-002; .grace/verification/runtime.xml V-M-011.
 //   ROLE: TEST
 //   MAP_MODE: LOCALS
@@ -176,7 +176,7 @@ describe('sideBar/tree.vue — C-51 T-001 view filter + switcher', () => {
   })
 })
 
-describe('sideBar/treeFile.vue — C-51 T-002 pin context-menu options', () => {
+describe('sideBar/treeFile.vue — tree context-menu routing', () => {
   let pinia
 
   beforeEach(async () => {
@@ -192,24 +192,13 @@ describe('sideBar/treeFile.vue — C-51 T-002 pin context-menu options', () => {
     })
   }
 
-  it('passes isMarkdownFile + isPinned for a Markdown file row', async () => {
-    const { usePinnedStore } = await import('@/store/pinned')
-    usePinnedStore().pinnedFiles = ['/tmp/proj/a.md']
-    showContextMenuMock.mockClear()
-    const wrapper = await mountFile(makeFile('a.md', true))
-    await wrapper.find('.side-bar-file').trigger('contextmenu')
-    expect(showContextMenuMock).toHaveBeenCalledWith(
-      expect.anything(),
-      false,
-      { isMarkdownFile: true, isPinned: true }
-    )
-  })
-
-  it('passes isMarkdownFile false for a non-Markdown row (no Pin item)', async () => {
-    showContextMenuMock.mockClear()
-    const wrapper = await mountFile(makeFile('b.png', false))
-    await wrapper.find('.side-bar-file').trigger('contextmenu')
-    const opts = showContextMenuMock.mock.calls[0][2]
-    expect(opts.isMarkdownFile).toBe(false)
-  })
+  it.each([['a.md', true], ['a.png', false]])(
+    'passes file %s to the standard tree menu',
+    async (name, markdown) => {
+      showContextMenuMock.mockClear()
+      const wrapper = await mountFile(makeFile(name, markdown))
+      await wrapper.find('.side-bar-file').trigger('contextmenu')
+      expect(showContextMenuMock).toHaveBeenCalledWith(expect.anything(), false, true)
+    }
+  )
 })

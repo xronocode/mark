@@ -103,6 +103,17 @@ describe('ipcInvoke', () => {
     }
   })
 
+  it('maps a stable backend MT_* code to BACKEND and logs its reason', async () => {
+    ;(tauriInvoke as any).mockRejectedValueOnce('MT_DOCUMENT_WRITE_FAILED')
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => {})
+    await expect(ipcInvoke('mt::ping', {})).rejects.toMatchObject({
+      code: IpcErrorCode.BACKEND,
+      message: 'MT_DOCUMENT_WRITE_FAILED'
+    })
+    expect(debug.mock.calls.flat().join('\n')).toContain('err=MT_IPC_BACKEND reason=MT_DOCUMENT_WRITE_FAILED')
+    debug.mockRestore()
+  })
+
   it('passes through IpcError without remapping', async () => {
     const original = new IpcError(IpcErrorCode.VALIDATION, 'test', 'mt::ping')
     ;(tauriInvoke as any).mockRejectedValueOnce(original)
