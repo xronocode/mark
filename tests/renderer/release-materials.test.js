@@ -104,12 +104,15 @@ describe('release materials', () => {
   // drafts; the release/readiness job enforces them from Frozen on, so
   // the full positive check runs whenever the version has a sealed train.
   it.runIf(VERSION_TRAIN)('validates every checked-in material surface of the package version together', () => {
+    // The material scope counts every admitted train item; the locale tables
+    // carry only the release's What's New items, which can be fewer.
     const items = VERSION_TRAIN.train.materials.itemIds.length
+    const whatsNewItems = Object.keys(readJson('static/locales/en.json').whatsNew[VERSION_KEY]).length
     expect(
       validateReleaseMaterials(process.cwd(), `v${VERSION}`, { trainPath: VERSION_TRAIN.path })
     ).toMatchObject({
       version: VERSION,
-      locales: { localeCount: 10, itemCount: items },
+      locales: { localeCount: 10, itemCount: whatsNewItems },
       screenshots: { imageCount: readJson(SCREENSHOTS).images.length },
       scopeItems: items
     })
