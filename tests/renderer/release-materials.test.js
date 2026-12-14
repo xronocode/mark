@@ -214,11 +214,16 @@ describe('release materials', () => {
 
   it('rejects a locale that translates a product name the English copy uses', () => {
     const { source } = localeTables()
-    const [entry] = Object.keys(source.en.whatsNew[VERSION_KEY])
-    const english = JSON.stringify(source.en.whatsNew[VERSION_KEY])
-    const token = ['Mark', 'macOS', 'PDF', 'Markdown'].find((name) => english.includes(name))
-    if (!token) return
-    source.de.whatsNew[VERSION_KEY][entry].text = source.de.whatsNew[VERSION_KEY][entry].text.replaceAll(token, 'X')
+    // Pick the item whose English copy actually carries a product name, so the
+    // German copy of that same item loses it.
+    const section = source.en.whatsNew[VERSION_KEY]
+    const names = ['Mark', 'macOS', 'PDF', 'Markdown']
+    const entry = Object.keys(section).find((key) => names.some((name) => JSON.stringify(section[key]).includes(name)))
+    if (!entry) return
+    const token = names.find((name) => JSON.stringify(section[entry]).includes(name))
+    const german = source.de.whatsNew[VERSION_KEY][entry]
+    german.title = german.title.replaceAll(token, 'X')
+    german.text = german.text.replaceAll(token, 'X')
     rejectedWith(() => validateLocaleMaterials(source, VERSION), 'MT_RELEASE_LOCALE_COPY_INVALID')
   })
 

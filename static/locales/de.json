@@ -1099,7 +1099,7 @@
   },
   "whatsNew": {
     "title": "Was ist neu",
-    "also": "Korrekturen für Bearbeitung und Navigation.",
+    "also": "Außerdem: klarere Windows-Pfade, vollständiges Deutsch und Russisch, Bilder laden vollständig.",
     "seeEverything": "Alle Neuigkeiten ansehen",
     "eyebrow": "Mark {version}",
     "v2_4_0": {
@@ -1258,6 +1258,24 @@
       "rollback": {
         "title": "Rückgang in einem Schritt",
         "text": "Updates über Marks integrierten Updater halten einen Snapshot; Roll Back stellt ihn her."
+      }
+    },
+    "v2_9_2": {
+      "windows": {
+        "title": "Zwei Editorfenster",
+        "text": "Ablage › Neues Fenster öffnet einen zweiten Editor; Entwürfe bleiben erhalten."
+      },
+      "saves": {
+        "title": "Sichereres Speichern",
+        "text": "Dateien werden in einem Schritt ersetzt und behalten Tags, auch auf exFAT und FAT32."
+      },
+      "sidebar": {
+        "title": "Dateien, Zuletzt, Angeheftet",
+        "text": "Die Seitenleiste hat drei Ansichten, und der Dateibaum springt nicht mehr."
+      },
+      "quit": {
+        "title": "Neustart wartet auf Entwürfe",
+        "text": "Unter macOS warten Neustart, Abmelden und Ausschalten auf ungesicherte Dateien."
       }
     },
     "v2_9_1": {

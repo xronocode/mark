@@ -6,6 +6,44 @@ All notable changes to Mark. The format follows [Keep a Changelog](https://keepa
 
 <!-- #region releases -->
 
+## [2.9.2] - 2026-12-14
+
+A second editor window, saves that cannot leave a half-written file, and a
+sidebar with separate Files, Recent and Pinned views.
+
+### Product mechanics
+
+- File › New Window opens a second editor window in the same app. Each window
+  keeps its own tabs; unsaved drafts survive closing a window and quitting.
+- Saving replaces the whole file in one step. A failed save leaves the previous
+  file intact, and Mark reports a save only after the system confirms it.
+- Finder tags and extended attributes survive a save. New files can be created
+  on exFAT and FAT32 volumes.
+- A destination that cannot keep a file's owner or its hard links is refused
+  with a clear message, and the original file is left untouched.
+- On macOS, Restart, Log Out and Shut Down wait for your answer about unsaved
+  documents.
+
+### Folder work
+
+- The sidebar has separate Files, Recent and Pinned views. The file tree stays
+  in place while documents open and close, and open documents stay reachable
+  when the tab bar is hidden.
+- Same-day Recent entries are ordered by time.
+
+### Fixed
+
+- Windows paths are shown without the `\\?\` prefix in lists and tooltips.
+- A local PNG that is still being written by another program is shown only once
+  it is complete.
+- A tab closed while it is still opening keeps its Recently Closed entry.
+- The German and Russian translations are complete.
+
+### Known issue
+
+- On macOS, closing a saved window while a second window is open can rarely
+  crash Mark. The document is saved before the crash.
+
 ## [2.9.1] - 2026-12-03
 
 ### Fixed

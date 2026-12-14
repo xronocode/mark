@@ -6,6 +6,21 @@ cosign and updater block below it stays unchanged. After publication, prepend
 the section to the live release as described in the
 [release procedure](release-process.md#5-release-notes).
 
+## v2.9.2
+
+```markdown
+## What's new
+
+- **Two editor windows.** File › New Window opens a second editor in the same app. Each window keeps its own tabs, and unsaved drafts survive closing a window and quitting.
+- **Safer saves.** Saving replaces the whole file in one step, and a failed save leaves the previous file intact. Finder tags and extended attributes are kept, new files work on exFAT and FAT32, and a destination that cannot keep a file's owner is refused with a clear message.
+- **Files, Recent and Pinned.** The sidebar has three views. The file tree stays in place while documents open and close, and open documents stay reachable when the tab bar is hidden.
+- **Restart waits for your drafts.** On macOS, Restart, Log Out and Shut Down wait for your answer about unsaved documents.
+
+Also in 2.9.2: Windows paths without the `\\?\` prefix, complete German and Russian translations, local PNG images that are still being written load once they are complete, and a tab closed while it is still opening stays in Recently Closed.
+
+Known issue: on macOS, closing a saved window while a second window is open can rarely crash Mark. The document is saved before the crash.
+```
+
 ## v2.9.1
 
 ```markdown

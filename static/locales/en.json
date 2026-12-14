@@ -1100,7 +1100,7 @@
   },
   "whatsNew": {
     "title": "What's new",
-    "also": "Editing and navigation fixes.",
+    "also": "Also: cleaner Windows paths, complete German and Russian, and images that finish loading.",
     "seeEverything": "See everything new",
     "eyebrow": "Mark {version}",
     "v2_4_0": {
@@ -1259,6 +1259,24 @@
       "rollback": {
         "title": "One-step rollback",
         "text": "Updates from the built-in updater keep a snapshot; Roll Back in Help restores it."
+      }
+    },
+    "v2_9_2": {
+      "windows": {
+        "title": "Two editor windows",
+        "text": "File › New Window opens a second editor; drafts survive close and quit."
+      },
+      "saves": {
+        "title": "Safer saves",
+        "text": "Saves replace the file in one step and keep its tags, on exFAT and FAT32 too."
+      },
+      "sidebar": {
+        "title": "Files, Recent and Pinned",
+        "text": "The sidebar has three views, and the file tree stays put while you work."
+      },
+      "quit": {
+        "title": "Restart waits for drafts",
+        "text": "On macOS, Restart, Log Out and Shut Down wait for your unsaved files."
       }
     },
     "v2_9_1": {
