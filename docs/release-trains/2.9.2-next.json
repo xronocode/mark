@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1.0.0",
   "trainId": "2.9.2-next",
-  "state": "Frozen",
+  "state": "Ready",
   "computedVersion": "2.9.2",
   "previousRelease": {
     "tag": "v2.9.1",
@@ -106,6 +106,15 @@
               "scenario": "Owner acceptance on the train build",
               "reason": "Reserved for the consolidated acceptance protocol on the dispatch build."
             }
+          ]
+        },
+        "acceptance": {
+          "status": "accepted",
+          "owner": "xronocode",
+          "date": "2026-12-14",
+          "testedArtifact": "Mark 2.9.2 QA run 49268456329 attempt 1, source a7918be9dfcf4f6008566100fab185dd7a834721, the frozen payload. macOS arm64 installer SHA-256 85428ca919a7b676393b050e5eada8a3cff3e6e5453d547a8ce924ee1f69b229; Windows x64 installer SHA-256 359aa1ef68aa3ec02482c148130934e0b94d1da41422bc847a99a980e0b8e620.",
+          "scenarios": [
+            "Open a second editor window in the same running app, with drafts preserved through window close, app quit and macOS Restart, Log Out and Shut Down. Owner accepted on the QA train build based on the pre-admission regression on macOS, Windows and Linux; no separate hands-on run of these installers was recorded."
           ]
         }
       },
@@ -216,6 +225,15 @@
               "reason": "Reserved for the consolidated acceptance protocol on the dispatch build."
             }
           ]
+        },
+        "acceptance": {
+          "status": "accepted",
+          "owner": "xronocode",
+          "date": "2026-12-14",
+          "testedArtifact": "Mark 2.9.2 QA run 49268456329 attempt 1, source a7918be9dfcf4f6008566100fab185dd7a834721, the frozen payload. macOS arm64 installer SHA-256 85428ca919a7b676393b050e5eada8a3cff3e6e5453d547a8ce924ee1f69b229; Windows x64 installer SHA-256 359aa1ef68aa3ec02482c148130934e0b94d1da41422bc847a99a980e0b8e620.",
+          "scenarios": [
+            "Replace a saved document in one step, keep the previous file if the save fails, and report the save only after the system confirms it; fall back safely on exFAT and FAT32 and refuse destinations that cannot keep the owner or links. Owner accepted on the QA train build based on the pre-admission regression on macOS, Windows and Linux; no separate hands-on run of these installers was recorded."
+          ]
         }
       },
       {
@@ -311,6 +329,15 @@
               "reason": "Reserved for the consolidated acceptance protocol on the dispatch build."
             }
           ]
+        },
+        "acceptance": {
+          "status": "accepted",
+          "owner": "xronocode",
+          "date": "2026-12-14",
+          "testedArtifact": "Mark 2.9.2 QA run 49268456329 attempt 1, source a7918be9dfcf4f6008566100fab185dd7a834721, the frozen payload. macOS arm64 installer SHA-256 85428ca919a7b676393b050e5eada8a3cff3e6e5453d547a8ce924ee1f69b229; Windows x64 installer SHA-256 359aa1ef68aa3ec02482c148130934e0b94d1da41422bc847a99a980e0b8e620.",
+          "scenarios": [
+            "Give the sidebar separate Files, Recent and Pinned views, keep the file tree in place, and keep open documents reachable when the tab bar is hidden. Owner accepted on the QA train build based on the pre-admission regression on macOS, Windows and Linux; no separate hands-on run of these installers was recorded."
+          ]
         }
       },
       {
@@ -355,6 +382,15 @@
               "scenario": "Owner acceptance on the train build",
               "reason": "Reserved for the consolidated acceptance protocol on the dispatch build."
             }
+          ]
+        },
+        "acceptance": {
+          "status": "accepted",
+          "owner": "xronocode",
+          "date": "2026-12-14",
+          "testedArtifact": "Mark 2.9.2 QA run 49268456329 attempt 1, source a7918be9dfcf4f6008566100fab185dd7a834721, the frozen payload. macOS arm64 installer SHA-256 85428ca919a7b676393b050e5eada8a3cff3e6e5453d547a8ce924ee1f69b229; Windows x64 installer SHA-256 359aa1ef68aa3ec02482c148130934e0b94d1da41422bc847a99a980e0b8e620.",
+          "scenarios": [
+            "A command-line window request after the irreversible Quit returns MT_APP_QUITTING instead of a silent success. Owner accepted on the QA train build based on the pre-admission regression on macOS, Windows and Linux; no separate hands-on run of these installers was recorded."
           ]
         }
       },
@@ -404,6 +440,15 @@
               "reason": "Reserved for the consolidated acceptance protocol on the dispatch build."
             }
           ]
+        },
+        "acceptance": {
+          "status": "accepted",
+          "owner": "xronocode",
+          "date": "2026-12-14",
+          "testedArtifact": "Mark 2.9.2 QA run 49268456329 attempt 1, source a7918be9dfcf4f6008566100fab185dd7a834721, the frozen payload. macOS arm64 installer SHA-256 85428ca919a7b676393b050e5eada8a3cff3e6e5453d547a8ce924ee1f69b229; Windows x64 installer SHA-256 359aa1ef68aa3ec02482c148130934e0b94d1da41422bc847a99a980e0b8e620.",
+          "scenarios": [
+            "The unavailable tab Pin item names the same action as the enabled item in all ten languages. Owner accepted on the QA train build based on the pre-admission regression on macOS, Windows and Linux; no separate hands-on run of these installers was recorded."
+          ]
         }
       },
       {
@@ -448,6 +493,15 @@
               "scenario": "Owner acceptance on the train build",
               "reason": "Reserved for the consolidated acceptance protocol on the dispatch build."
             }
+          ]
+        },
+        "acceptance": {
+          "status": "accepted",
+          "owner": "xronocode",
+          "date": "2026-12-14",
+          "testedArtifact": "Mark 2.9.2 QA run 49268456329 attempt 1, source a7918be9dfcf4f6008566100fab185dd7a834721, the frozen payload. macOS arm64 installer SHA-256 85428ca919a7b676393b050e5eada8a3cff3e6e5453d547a8ce924ee1f69b229; Windows x64 installer SHA-256 359aa1ef68aa3ec02482c148130934e0b94d1da41422bc847a99a980e0b8e620.",
+          "scenarios": [
+            "A failed or interrupted editor-window build is reported to the caller. Owner accepted on the QA train build based on the pre-admission regression on macOS, Windows and Linux; no separate hands-on run of these installers was recorded."
           ]
         }
       },
@@ -494,6 +548,15 @@
               "reason": "Reserved for the consolidated acceptance protocol on the dispatch build."
             }
           ]
+        },
+        "acceptance": {
+          "status": "accepted",
+          "owner": "xronocode",
+          "date": "2026-12-14",
+          "testedArtifact": "Mark 2.9.2 QA run 49268456329 attempt 1, source a7918be9dfcf4f6008566100fab185dd7a834721, the frozen payload. macOS arm64 installer SHA-256 85428ca919a7b676393b050e5eada8a3cff3e6e5453d547a8ce924ee1f69b229; Windows x64 installer SHA-256 359aa1ef68aa3ec02482c148130934e0b94d1da41422bc847a99a980e0b8e620.",
+          "scenarios": [
+            "Same-day Recent rows are ordered by absolute time. Owner accepted on the QA train build based on the pre-admission regression on macOS, Windows and Linux; no separate hands-on run of these installers was recorded."
+          ]
         }
       },
       {
@@ -538,6 +601,15 @@
               "scenario": "Owner acceptance on the train build",
               "reason": "Reserved for the consolidated acceptance protocol on the dispatch build."
             }
+          ]
+        },
+        "acceptance": {
+          "status": "accepted",
+          "owner": "xronocode",
+          "date": "2026-12-14",
+          "testedArtifact": "Mark 2.9.2 QA run 49268456329 attempt 1, source a7918be9dfcf4f6008566100fab185dd7a834721, the frozen payload. macOS arm64 installer SHA-256 85428ca919a7b676393b050e5eada8a3cff3e6e5453d547a8ce924ee1f69b229; Windows x64 installer SHA-256 359aa1ef68aa3ec02482c148130934e0b94d1da41422bc847a99a980e0b8e620.",
+          "scenarios": [
+            "One list of window-private event channels serves the contract listener and the ipcRenderer shim. Owner accepted on the QA train build based on the pre-admission regression on macOS, Windows and Linux; no separate hands-on run of these installers was recorded."
           ]
         }
       },
@@ -584,6 +656,15 @@
               "reason": "Reserved for the consolidated acceptance protocol on the dispatch build."
             }
           ]
+        },
+        "acceptance": {
+          "status": "accepted",
+          "owner": "xronocode",
+          "date": "2026-12-14",
+          "testedArtifact": "Mark 2.9.2 QA run 49268456329 attempt 1, source a7918be9dfcf4f6008566100fab185dd7a834721, the frozen payload. macOS arm64 installer SHA-256 85428ca919a7b676393b050e5eada8a3cff3e6e5453d547a8ce924ee1f69b229; Windows x64 installer SHA-256 359aa1ef68aa3ec02482c148130934e0b94d1da41422bc847a99a980e0b8e620.",
+          "scenarios": [
+            "A tab drop that cannot be mapped back to a tab is logged and applies no move. Owner accepted on the QA train build based on the pre-admission regression on macOS, Windows and Linux; no separate hands-on run of these installers was recorded."
+          ]
         }
       },
       {
@@ -628,6 +709,15 @@
               "scenario": "Owner acceptance on the train build",
               "reason": "Reserved for the consolidated acceptance protocol on the dispatch build."
             }
+          ]
+        },
+        "acceptance": {
+          "status": "accepted",
+          "owner": "xronocode",
+          "date": "2026-12-14",
+          "testedArtifact": "Mark 2.9.2 QA run 49268456329 attempt 1, source a7918be9dfcf4f6008566100fab185dd7a834721, the frozen payload. macOS arm64 installer SHA-256 85428ca919a7b676393b050e5eada8a3cff3e6e5453d547a8ce924ee1f69b229; Windows x64 installer SHA-256 359aa1ef68aa3ec02482c148130934e0b94d1da41422bc847a99a980e0b8e620.",
+          "scenarios": [
+            "The German and Russian catalogs carry the full English key set; the misspelled Russian key is gone. Owner accepted on the QA train build based on the pre-admission regression on macOS, Windows and Linux; no separate hands-on run of these installers was recorded."
           ]
         }
       },
@@ -674,6 +764,15 @@
               "reason": "Reserved for the consolidated acceptance protocol on the dispatch build."
             }
           ]
+        },
+        "acceptance": {
+          "status": "accepted",
+          "owner": "xronocode",
+          "date": "2026-12-14",
+          "testedArtifact": "Mark 2.9.2 QA run 49268456329 attempt 1, source a7918be9dfcf4f6008566100fab185dd7a834721, the frozen payload. macOS arm64 installer SHA-256 85428ca919a7b676393b050e5eada8a3cff3e6e5453d547a8ce924ee1f69b229; Windows x64 installer SHA-256 359aa1ef68aa3ec02482c148130934e0b94d1da41422bc847a99a980e0b8e620.",
+          "scenarios": [
+            "A tab closed while it is still opening keeps its Recently Closed entry. Owner accepted on the QA train build based on the pre-admission regression on macOS, Windows and Linux; no separate hands-on run of these installers was recorded."
+          ]
         }
       },
       {
@@ -718,6 +817,15 @@
               "scenario": "Owner acceptance on the train build",
               "reason": "Reserved for the consolidated acceptance protocol on the dispatch build."
             }
+          ]
+        },
+        "acceptance": {
+          "status": "accepted",
+          "owner": "xronocode",
+          "date": "2026-12-14",
+          "testedArtifact": "Mark 2.9.2 QA run 49268456329 attempt 1, source a7918be9dfcf4f6008566100fab185dd7a834721, the frozen payload. macOS arm64 installer SHA-256 85428ca919a7b676393b050e5eada8a3cff3e6e5453d547a8ce924ee1f69b229; Windows x64 installer SHA-256 359aa1ef68aa3ec02482c148130934e0b94d1da41422bc847a99a980e0b8e620.",
+          "scenarios": [
+            "A local PNG that is still being written is read again until it is complete, so the editor never shows a partly blank image. Owner accepted on the QA train build based on the pre-admission regression on macOS, Windows and Linux; no separate hands-on run of these installers was recorded."
           ]
         }
       }
@@ -992,6 +1100,12 @@
       "date": "2026-12-14",
       "actor": "release preparation operator",
       "evidence": "Froze payload a7918be9 after the preparation merge and the release-materials test fix. Required checks passed on the payload. Every commit since v2.9.1 is classified; OPS-RELOAD-CHECKPOINT and OPS-DEPENDABOT-386 entered main inside the #419 squash merge 1a0ca04f and are accounted there."
+    },
+    {
+      "state": "Ready",
+      "date": "2026-12-14",
+      "actor": "release preparation operator",
+      "evidence": "The owner accepted all twelve user-facing items on QA run 49268456329 built from the frozen payload a7918be9, based on the full pre-admission regression on three operating systems. No separate hands-on run of the QA installers was recorded. Required checks passed on the payload."
     }
   ]
 }
