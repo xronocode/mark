@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1.0.0",
   "trainId": "2.9.2-next",
-  "state": "Preparing",
+  "state": "Frozen",
   "computedVersion": "2.9.2",
   "previousRelease": {
     "tag": "v2.9.1",
@@ -9,7 +9,7 @@
     "bootstrapSha": "e7b0597cf0ecbad09ac1791847d0bbd176b18280",
     "tree": "d5313618070198b17b9605ad5ebc9456f3defe88"
   },
-  "payloadSha": null,
+  "payloadSha": "a7918be9dfcf4f6008566100fab185dd7a834721",
   "sealSha": null,
   "releaseAuthorization": null,
   "items": {
@@ -778,32 +778,6 @@
         }
       },
       {
-        "id": "OPS-RELOAD-CHECKPOINT",
-        "summary": "Reuse one saved document checkpoint check across external reload paths.",
-        "commits": [
-          "19b909e95044e60baa57105be908ba4142000e7f"
-        ],
-        "testingProtocol": {
-          "automatic": [
-            {
-              "command": "node node_modules/vitest/vitest.mjs run tests/renderer/store/live-reload.test.js",
-              "result": "All 74 tests passed. The three runtime files and the test file match the reviewed PR head at the port commit.",
-              "date": "2026-12-07",
-              "build": "027251b871c055639f09e4fb34f40bd7cff3c011",
-              "evidence": "tests/renderer/store/live-reload.test.js"
-            }
-          ],
-          "manual": [],
-          "intentionallyUnverified": [
-            {
-              "section": "manual",
-              "scenario": "Reload an externally changed document in the final installed candidate.",
-              "reason": "The exact installed candidate will be tested as part of the combined acceptance matrix."
-            }
-          ]
-        }
-      },
-      {
         "id": "OPS-DEPENDABOT-398",
         "summary": "Update cross-spawn from 7.0.6 to 7.1.2.",
         "commits": [
@@ -826,33 +800,6 @@
               "section": "manual",
               "scenario": "Exercise command launch in the packaged Mark candidate.",
               "reason": "Installed smoke will use the combined candidate."
-            }
-          ]
-        }
-      },
-      {
-        "id": "OPS-DEPENDABOT-386",
-        "summary": "Update clap, ignore, url, and their lockfile dependencies.",
-        "commits": [
-          "1c7f6c4bb38c9db70e1dc10d2213ee2630f09f90"
-        ],
-        "pullRequest": "https://github.com/xronocode/mark/pull/386",
-        "testingProtocol": {
-          "automatic": [
-            {
-              "command": "GitHub Actions required checks",
-              "result": "All four required checks passed on the source PR. The Cargo.lock patch in the standalone commit matches the source PR.",
-              "date": "2026-12-04",
-              "build": "47d47779a9189674ee2b9ac906821457886e55d7",
-              "evidence": "https://github.com/xronocode/mark/actions/runs/47365184121/job/145179827976"
-            }
-          ],
-          "manual": [],
-          "intentionallyUnverified": [
-            {
-              "section": "manual",
-              "scenario": "Exercise the packaged candidate with the combined dependency set.",
-              "reason": "Installed smoke will use the final candidate."
             }
           ]
         }
@@ -883,14 +830,45 @@
             }
           ]
         }
+      },
+      {
+        "id": "OPS-2.9.1-RECORD",
+        "summary": "Record the Mark 2.9.1 release and open the 2.9.2 train.",
+        "state": "merged",
+        "commits": [
+          "6db96fa55e6ddf452d2feba5b78426df646cacb7"
+        ]
+      },
+      {
+        "id": "OPS-2.9.2-PREPARATION",
+        "summary": "Prepare the Mark 2.9.2 version and release materials.",
+        "state": "merged",
+        "commits": [
+          "fa137fd231c70f839a47bc77874c1b47a62b3e20"
+        ]
+      },
+      {
+        "id": "OPS-2.9.2-RELEASE-TEST",
+        "summary": "Compare the locale What's New items with the release entry in the frozen-train materials test.",
+        "state": "merged",
+        "commits": [
+          "a7918be9dfcf4f6008566100fab185dd7a834721"
+        ]
       }
     ],
     "notPresent": []
   },
   "commitAccounting": {
     "fromExclusive": "e7b0597cf0ecbad09ac1791847d0bbd176b18280",
-    "throughInclusive": null,
+    "throughInclusive": "a7918be9dfcf4f6008566100fab185dd7a834721",
     "entries": [
+      {
+        "sha": "6db96fa55e6ddf452d2feba5b78426df646cacb7",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-2.9.1-RECORD"
+        ]
+      },
       {
         "sha": "fa4b83e87146232c49b0f213ed97638ed17c6e5a",
         "classification": "operational",
@@ -906,24 +884,10 @@
         ]
       },
       {
-        "sha": "19b909e95044e60baa57105be908ba4142000e7f",
-        "classification": "operational",
-        "itemIds": [
-          "OPS-RELOAD-CHECKPOINT"
-        ]
-      },
-      {
         "sha": "213e9394cfc079cd19b0d5cdc60863198408ba0a",
         "classification": "operational",
         "itemIds": [
           "OPS-DEPENDABOT-398"
-        ]
-      },
-      {
-        "sha": "1c7f6c4bb38c9db70e1dc10d2213ee2630f09f90",
-        "classification": "operational",
-        "itemIds": [
-          "OPS-DEPENDABOT-386"
         ]
       },
       {
@@ -932,6 +896,38 @@
         "itemIds": [
           "OPS-DEPENDABOT-385"
         ]
+      },
+      {
+        "sha": "1a0ca04fc798cb389665ea6e60e94673a17d4258",
+        "classification": "user-facing",
+        "itemIds": [
+          "C-EDITOR-MULTIWINDOW-REBASED",
+          "C-FS-ATOMIC-DOCUMENT-WRITE",
+          "C-SIDEBAR-FILES-RECENTS",
+          "FIX-029",
+          "FIX-030",
+          "FIX-031",
+          "FIX-032",
+          "FIX-033",
+          "FIX-034",
+          "FIX-035",
+          "FIX-036",
+          "FIX-037"
+        ]
+      },
+      {
+        "sha": "fa137fd231c70f839a47bc77874c1b47a62b3e20",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-2.9.2-PREPARATION"
+        ]
+      },
+      {
+        "sha": "a7918be9dfcf4f6008566100fab185dd7a834721",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-2.9.2-RELEASE-TEST"
+        ]
       }
     ]
   },
@@ -939,20 +935,20 @@
     {
       "name": "status check",
       "app": "GitHub Actions",
-      "status": "pending",
-      "sha": null
+      "status": "success",
+      "sha": "a7918be9dfcf4f6008566100fab185dd7a834721"
     },
     {
       "name": "release/governance",
       "app": "GitHub Actions",
-      "status": "pending",
-      "sha": null
+      "status": "success",
+      "sha": "a7918be9dfcf4f6008566100fab185dd7a834721"
     },
     {
       "name": "release/readiness",
       "app": "GitHub Actions",
-      "status": "pending",
-      "sha": null
+      "status": "success",
+      "sha": "a7918be9dfcf4f6008566100fab185dd7a834721"
     }
   ],
   "materials": {
@@ -990,6 +986,12 @@
       "date": "2026-12-14",
       "actor": "release-normalize",
       "evidence": "Preparation set 2.9.2; no tag or publication was created."
+    },
+    {
+      "state": "Frozen",
+      "date": "2026-12-14",
+      "actor": "release preparation operator",
+      "evidence": "Froze payload a7918be9 after the preparation merge and the release-materials test fix. Required checks passed on the payload. Every commit since v2.9.1 is classified; OPS-RELOAD-CHECKPOINT and OPS-DEPENDABOT-386 entered main inside the #419 squash merge 1a0ca04f and are accounted there."
     }
   ]
 }
