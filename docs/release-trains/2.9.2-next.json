@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1.0.0",
   "trainId": "2.9.2-next",
-  "state": "Ready",
+  "state": "Released",
   "computedVersion": "2.9.2",
   "previousRelease": {
     "tag": "v2.9.1",
@@ -1106,6 +1106,12 @@
       "date": "2026-12-14",
       "actor": "release preparation operator",
       "evidence": "The owner accepted all twelve user-facing items on QA run 49268456329 built from the frozen payload a7918be9, based on the full pre-admission regression on three operating systems. No separate hands-on run of the QA installers was recorded. Required checks passed on the payload."
+    },
+    {
+      "state": "Released",
+      "date": "2026-12-14",
+      "actor": "release operator",
+      "evidence": "Owner approvals created annotated v2.9.2 at seal ee4c44a6 and published the immutable GitHub release at 2026-12-14T14:11:41Z. All 12 GitHub release assets were verified by the release workflow. Public updater feed serves 2.9.2 for darwin-aarch64 and windows-x86_64. Homebrew PR #55 passed cask/validate and merged at a9ab8fef. The public cask serves 2.9.2 with signed DMG SHA-256 36926d567d77b0fe11f82041ba5e21bad6cfd850045c9ef5787932f781d36db1. Promotion: https://github.com/xronocode/mark/actions/runs/49286273863. Release: https://github.com/xronocode/mark/actions/runs/49295644936 (attempt 3; earlier attempts were cancelled while the macOS jobs waited for a runner)."
     }
   ]
 }
