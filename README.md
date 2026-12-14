@@ -38,6 +38,29 @@ Download `Mark_<version>_x64-setup.exe` from [the latest release](https://github
 
 The App Store build and the Homebrew/download build are the same editor with a few differences. See [Two editions, same editor](#two-editions-same-editor).
 
+## What's new in 2.9.2
+
+- **Two editor windows.** File › New Window opens a second editor in the same
+  app. Each window keeps its own tabs, and unsaved drafts survive closing a
+  window and quitting.
+- **Safer saves.** Saving replaces the whole file in one step, and a failed
+  save leaves the previous file intact. Finder tags and extended attributes
+  are kept, new files work on exFAT and FAT32, and a destination that cannot
+  keep a file's owner is refused with a clear message.
+- **Files, Recent and Pinned.** The sidebar has three views. The file tree
+  stays in place while documents open and close, and open documents stay
+  reachable when the tab bar is hidden.
+- **Restart waits for your drafts.** On macOS, Restart, Log Out and Shut Down
+  wait for your answer about unsaved documents.
+
+Also in 2.9.2: Windows paths without the `\\?\` prefix, complete German and
+Russian translations, local PNG images that are still being written load once
+they are complete, and a tab closed while it is still opening stays in
+Recently Closed.
+
+Known issue: on macOS, closing a saved window while a second window is open
+can rarely crash Mark. The document is saved before the crash.
+
 ## What's new in 2.9.1
 
 - What's New titles align with their icons, and item descriptions use less vertical space.
@@ -70,13 +93,6 @@ The App Store build and the Homebrew/download build are the same editor with a f
 Also in 2.9.0: CommonMark-exact emphasis, a lighter diagram engine, smart
 paste of plain-text tables, autosave on by default, and a one-page Export
 settings window — see [CHANGELOG.md](CHANGELOG.md).
-
-## What's new in 2.8.2
-
-**See everything new, in one changelog.** The "See everything new" link in
-What's New opens the release's section of the
-[changelog](https://mark.xronocode.com/changelog) on the Mark website, which
-now lists every release again.
 
 Earlier releases are in [CHANGELOG.md](CHANGELOG.md).
 

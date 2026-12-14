@@ -1090,7 +1090,7 @@
   },
   "whatsNew": {
     "title": "Novidades",
-    "also": "Correções de edição e navegação.",
+    "also": "Também: caminhos do Windows mais limpos, alemão e russo completos e imagens que carregam inteiras.",
     "seeEverything": "Ver todas as novidades",
     "eyebrow": "Mark {version}",
     "v2_4_0": {
@@ -1249,6 +1249,24 @@
       "rollback": {
         "title": "Reversão em um passo",
         "text": "O atualizador do Mark guarda um instantâneo; Roll Back na ajuda o restaura."
+      }
+    },
+    "v2_9_2": {
+      "windows": {
+        "title": "Duas janelas de editor",
+        "text": "Arquivo › Nova janela abre um segundo editor; os rascunhos são mantidos."
+      },
+      "saves": {
+        "title": "Salvamento mais seguro",
+        "text": "O arquivo é substituído de uma vez e mantém suas tags, também em exFAT e FAT32."
+      },
+      "sidebar": {
+        "title": "Arquivos, Recentes, Fixados",
+        "text": "A barra lateral tem três vistas e a árvore de arquivos não se mexe mais."
+      },
+      "quit": {
+        "title": "Reiniciar espera os rascunhos",
+        "text": "No macOS, Reiniciar, Encerrar sessão e Desligar esperam pelos arquivos não salvos."
       }
     },
     "v2_9_1": {

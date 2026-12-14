@@ -1089,7 +1089,7 @@
   },
   "whatsNew": {
     "title": "Novedades",
-    "also": "Correcciones de edición y navegación.",
+    "also": "Además: rutas de Windows más limpias, alemán y ruso completos e imágenes que cargan enteras.",
     "seeEverything": "Ver todas las novedades",
     "eyebrow": "Mark {version}",
     "v2_4_0": {
@@ -1248,6 +1248,24 @@
       "rollback": {
         "title": "Reversión en un paso",
         "text": "El actualizador de Mark guarda una instantánea; Roll Back en Ayuda la restaura."
+      }
+    },
+    "v2_9_2": {
+      "windows": {
+        "title": "Dos ventanas de editor",
+        "text": "Archivo › Nueva ventana abre un segundo editor; los borradores se conservan."
+      },
+      "saves": {
+        "title": "Guardado más seguro",
+        "text": "El archivo se reemplaza en un paso y conserva sus etiquetas, también en exFAT y FAT32."
+      },
+      "sidebar": {
+        "title": "Archivos, Recientes, Fijados",
+        "text": "La barra lateral tiene tres vistas y el árbol de archivos ya no se mueve."
+      },
+      "quit": {
+        "title": "Reiniciar espera tus borradores",
+        "text": "En macOS, Reiniciar, Cerrar sesión y Apagar esperan a tus archivos sin guardar."
       }
     },
     "v2_9_1": {

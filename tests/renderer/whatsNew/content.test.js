@@ -221,9 +221,9 @@ describe('whatsNew 2.5.3 sheet', () => {
 // END_BLOCK_CONTENT_2_5_3
 
 // START_BLOCK_CONTENT_2_5_4
-// Release 2.9.1 draft: What’s New layout, cross-block deletion, long
-// document tab switching and outline navigation.
-const RELEASE_DRAFT_ITEM_KEYS = ['sheet', 'delete', 'tabs', 'outline']
+// Release 2.9.2 draft: a second editor window, atomic saves, the Files /
+// Recent / Pinned sidebar and macOS Restart waiting for drafts.
+const RELEASE_DRAFT_ITEM_KEYS = ['windows', 'saves', 'sidebar', 'quit']
 
 describe('current release-draft sheet', () => {
   it('ships the four accepted-train items in order with distinct one-char icons', () => {
@@ -250,6 +250,8 @@ describe('current release-draft sheet', () => {
         expect(`${title} ${text}`, `${code}: vue-i18n syntax`).not.toMatch(/[{}|@]/)
       }
       expect(table.whatsNew.also.length, `${code}: also`).toBeLessThanOrEqual(120)
+      expect(Object.keys(table.whatsNew.v2_9_1), `${code}: 2.9.1 history kept`)
+        .toEqual(['sheet', 'delete', 'tabs', 'outline'])
       const previous = table.whatsNew.v2_9_0
       expect(previous.word.text, `${code}: word names Word`).toContain('Word')
       expect(`${previous.word.title} ${previous.word.text}`, `${code}: word keeps .docx`).toContain('.docx')

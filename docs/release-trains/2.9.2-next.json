@@ -1,8 +1,8 @@
 {
   "schemaVersion": "1.0.0",
   "trainId": "2.9.2-next",
-  "state": "Collecting",
-  "computedVersion": "2.9.1",
+  "state": "Preparing",
+  "computedVersion": "2.9.2",
   "previousRelease": {
     "tag": "v2.9.1",
     "commit": "e7b0597cf0ecbad09ac1791847d0bbd176b18280",
@@ -19,12 +19,12 @@
         "summary": "Open a second editor window in the same running app, with drafts preserved through window close, app quit and macOS Restart, Log Out and Shut Down.",
         "state": "queued",
         "commits": [
-          "0258671392b16c45a15123db7cb37491db917268"
+          "1a0ca04fc798cb389665ea6e60e94673a17d4258"
         ],
         "pullRequest": {
           "number": 419,
           "headSha": "0258671392b16c45a15123db7cb37491db917268",
-          "mergeSha": null,
+          "mergeSha": "1a0ca04fc798cb389665ea6e60e94673a17d4258",
           "checksEvidence": "https://github.com/xronocode/mark/pull/419/checks"
         },
         "testingProtocol": {
@@ -114,12 +114,12 @@
         "summary": "Replace a saved document in one step, keep the previous file if the save fails, and report the save only after the system confirms it; fall back safely on exFAT and FAT32 and refuse destinations that cannot keep the owner or links.",
         "state": "queued",
         "commits": [
-          "0258671392b16c45a15123db7cb37491db917268"
+          "1a0ca04fc798cb389665ea6e60e94673a17d4258"
         ],
         "pullRequest": {
           "number": 419,
           "headSha": "0258671392b16c45a15123db7cb37491db917268",
-          "mergeSha": null,
+          "mergeSha": "1a0ca04fc798cb389665ea6e60e94673a17d4258",
           "checksEvidence": "https://github.com/xronocode/mark/pull/419/checks"
         },
         "testingProtocol": {
@@ -223,12 +223,12 @@
         "summary": "Give the sidebar separate Files, Recent and Pinned views, keep the file tree in place, and keep open documents reachable when the tab bar is hidden.",
         "state": "queued",
         "commits": [
-          "0258671392b16c45a15123db7cb37491db917268"
+          "1a0ca04fc798cb389665ea6e60e94673a17d4258"
         ],
         "pullRequest": {
           "number": 419,
           "headSha": "0258671392b16c45a15123db7cb37491db917268",
-          "mergeSha": null,
+          "mergeSha": "1a0ca04fc798cb389665ea6e60e94673a17d4258",
           "checksEvidence": "https://github.com/xronocode/mark/pull/419/checks"
         },
         "testingProtocol": {
@@ -318,12 +318,12 @@
         "summary": "A command-line window request after the irreversible Quit returns MT_APP_QUITTING instead of a silent success.",
         "state": "queued",
         "commits": [
-          "597df04b255b265e773a7ad2207b5b91299b24b6"
+          "1a0ca04fc798cb389665ea6e60e94673a17d4258"
         ],
         "pullRequest": {
           "number": 419,
           "headSha": "0258671392b16c45a15123db7cb37491db917268",
-          "mergeSha": null,
+          "mergeSha": "1a0ca04fc798cb389665ea6e60e94673a17d4258",
           "checksEvidence": "https://github.com/xronocode/mark/pull/419/checks"
         },
         "testingProtocol": {
@@ -363,12 +363,12 @@
         "summary": "The unavailable tab Pin item names the same action as the enabled item in all ten languages.",
         "state": "queued",
         "commits": [
-          "597df04b255b265e773a7ad2207b5b91299b24b6"
+          "1a0ca04fc798cb389665ea6e60e94673a17d4258"
         ],
         "pullRequest": {
           "number": 419,
           "headSha": "0258671392b16c45a15123db7cb37491db917268",
-          "mergeSha": null,
+          "mergeSha": "1a0ca04fc798cb389665ea6e60e94673a17d4258",
           "checksEvidence": "https://github.com/xronocode/mark/pull/419/checks"
         },
         "testingProtocol": {
@@ -411,12 +411,12 @@
         "summary": "A failed or interrupted editor-window build is reported to the caller.",
         "state": "queued",
         "commits": [
-          "8bec18b07a01be27c8a52ff023f82ba2317dee77"
+          "1a0ca04fc798cb389665ea6e60e94673a17d4258"
         ],
         "pullRequest": {
           "number": 419,
           "headSha": "0258671392b16c45a15123db7cb37491db917268",
-          "mergeSha": null,
+          "mergeSha": "1a0ca04fc798cb389665ea6e60e94673a17d4258",
           "checksEvidence": "https://github.com/xronocode/mark/pull/419/checks"
         },
         "testingProtocol": {
@@ -456,12 +456,12 @@
         "summary": "Same-day Recent rows are ordered by absolute time.",
         "state": "queued",
         "commits": [
-          "8bec18b07a01be27c8a52ff023f82ba2317dee77"
+          "1a0ca04fc798cb389665ea6e60e94673a17d4258"
         ],
         "pullRequest": {
           "number": 419,
           "headSha": "0258671392b16c45a15123db7cb37491db917268",
-          "mergeSha": null,
+          "mergeSha": "1a0ca04fc798cb389665ea6e60e94673a17d4258",
           "checksEvidence": "https://github.com/xronocode/mark/pull/419/checks"
         },
         "testingProtocol": {
@@ -501,12 +501,12 @@
         "summary": "One list of window-private event channels serves the contract listener and the ipcRenderer shim.",
         "state": "queued",
         "commits": [
-          "8bec18b07a01be27c8a52ff023f82ba2317dee77"
+          "1a0ca04fc798cb389665ea6e60e94673a17d4258"
         ],
         "pullRequest": {
           "number": 419,
           "headSha": "0258671392b16c45a15123db7cb37491db917268",
-          "mergeSha": null,
+          "mergeSha": "1a0ca04fc798cb389665ea6e60e94673a17d4258",
           "checksEvidence": "https://github.com/xronocode/mark/pull/419/checks"
         },
         "testingProtocol": {
@@ -546,12 +546,12 @@
         "summary": "A tab drop that cannot be mapped back to a tab is logged and applies no move.",
         "state": "queued",
         "commits": [
-          "8bec18b07a01be27c8a52ff023f82ba2317dee77"
+          "1a0ca04fc798cb389665ea6e60e94673a17d4258"
         ],
         "pullRequest": {
           "number": 419,
           "headSha": "0258671392b16c45a15123db7cb37491db917268",
-          "mergeSha": null,
+          "mergeSha": "1a0ca04fc798cb389665ea6e60e94673a17d4258",
           "checksEvidence": "https://github.com/xronocode/mark/pull/419/checks"
         },
         "testingProtocol": {
@@ -591,12 +591,12 @@
         "summary": "The German and Russian catalogs carry the full English key set; the misspelled Russian key is gone.",
         "state": "queued",
         "commits": [
-          "8bec18b07a01be27c8a52ff023f82ba2317dee77"
+          "1a0ca04fc798cb389665ea6e60e94673a17d4258"
         ],
         "pullRequest": {
           "number": 419,
           "headSha": "0258671392b16c45a15123db7cb37491db917268",
-          "mergeSha": null,
+          "mergeSha": "1a0ca04fc798cb389665ea6e60e94673a17d4258",
           "checksEvidence": "https://github.com/xronocode/mark/pull/419/checks"
         },
         "testingProtocol": {
@@ -636,12 +636,12 @@
         "summary": "A tab closed while it is still opening keeps its Recently Closed entry.",
         "state": "queued",
         "commits": [
-          "10240ab32bc1cd9812092f517e4765067da64f95"
+          "1a0ca04fc798cb389665ea6e60e94673a17d4258"
         ],
         "pullRequest": {
           "number": 419,
           "headSha": "0258671392b16c45a15123db7cb37491db917268",
-          "mergeSha": null,
+          "mergeSha": "1a0ca04fc798cb389665ea6e60e94673a17d4258",
           "checksEvidence": "https://github.com/xronocode/mark/pull/419/checks"
         },
         "testingProtocol": {
@@ -681,13 +681,12 @@
         "summary": "A local PNG that is still being written is read again until it is complete, so the editor never shows a partly blank image.",
         "state": "queued",
         "commits": [
-          "809bb6db1ed0a647ef98a6801f95ce8e5079bacb",
-          "0258671392b16c45a15123db7cb37491db917268"
+          "1a0ca04fc798cb389665ea6e60e94673a17d4258"
         ],
         "pullRequest": {
           "number": 419,
           "headSha": "0258671392b16c45a15123db7cb37491db917268",
-          "mergeSha": null,
+          "mergeSha": "1a0ca04fc798cb389665ea6e60e94673a17d4258",
           "checksEvidence": "https://github.com/xronocode/mark/pull/419/checks"
         },
         "testingProtocol": {
@@ -957,7 +956,27 @@
     }
   ],
   "materials": {
-    "status": "pending"
+    "status": "ready",
+    "readme": "README.md",
+    "changelog": "CHANGELOG.md",
+    "releaseNotes": "docs/release-notes-en-drafts.md",
+    "whatsNew": "src/renderer/src/whatsNew/data.js",
+    "localeCount": 10,
+    "itemIds": [
+      "C-EDITOR-MULTIWINDOW-REBASED",
+      "C-FS-ATOMIC-DOCUMENT-WRITE",
+      "C-SIDEBAR-FILES-RECENTS",
+      "FIX-029",
+      "FIX-030",
+      "FIX-031",
+      "FIX-032",
+      "FIX-033",
+      "FIX-034",
+      "FIX-035",
+      "FIX-036",
+      "FIX-037"
+    ],
+    "screenshotManifest": "docs/assets/readme/2.9.2.manifest.json"
   },
   "transitions": [
     {
@@ -965,6 +984,12 @@
       "date": "2026-12-04",
       "actor": "release operator",
       "evidence": "Opened the successor after 2.9.1 shipped. The current package version is a provisional tooling label. The next release version is unassigned."
+    },
+    {
+      "state": "Preparing",
+      "date": "2026-12-14",
+      "actor": "release-normalize",
+      "evidence": "Preparation set 2.9.2; no tag or publication was created."
     }
   ]
 }
