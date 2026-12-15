@@ -1,0 +1,26 @@
+<GraceChangeSpec graceVersion="4.0" status="approved">
+  <C-FS-ATOMIC-SANDBOX-SAVE>
+    <Name>Atomic document save under a single-file sandbox grant</Name>
+    <Created>2026-12-15</Created>
+    <Summary>Keep C-FS-ATOMIC-DOCUMENT-WRITE usable in the Mac App Store build, where a document opened from the Open panel or Finder carries a security-scoped grant for that one file only.</Summary>
+    <Problem>The 2.9.2 writer opens the document's parent directory and creates a sibling temporary file in it. A single-file grant covers neither, so Save fails in the sandboxed build for every document that was not opened through a folder grant.</Problem>
+    <Goals>
+      <R-GRANT>When the process is sandboxed and the parent directory cannot be opened or a sibling temporary file cannot be created because access is denied, save through the system item-replacement directory and an atomic item replacement, which a file-only grant permits.</R-GRANT>
+      <R-GUARANTEES>Keep the original intact on every failure, sync the staged bytes before replacement, sync the replaced file, and leave no temporary file or replacement directory behind.</R-GUARANTEES>
+      <R-UNCHANGED>Every path that works today, including all unsandboxed builds and sandboxed saves under a folder grant, runs the existing code with identical behavior.</R-UNCHANGED>
+    </Goals>
+    <Constraints>
+      <Constraint>The fallback is entered only on macOS, only when the process runs in an App Sandbox container, and only after an access-denied error from the existing steps. No other error selects it.</Constraint>
+      <Constraint>No new entitlement, no user-visible text and no new IPC surface.</Constraint>
+      <Constraint>Directory metadata sync is not available without access to the parent. The fallback syncs the replaced file and does not report directory durability uncertainty.</Constraint>
+    </Constraints>
+    <NonGoals><NonGoal>Changing the unsandboxed writer, the grant model, entitlements or the bookmark module.</NonGoal></NonGoals>
+    <AcceptanceCriteria>
+      <AC-01>Under a single-file grant in a sandboxed build, Save replaces the document bytes and leaves no sibling or replacement-directory residue.</AC-01>
+      <AC-02>A failure during staging or replacement leaves the original bytes untouched and removes the temporary file.</AC-02>
+      <AC-03>Existing atomic_document_write tests pass unchanged.</AC-03>
+    </AcceptanceCriteria>
+    <AffectedAreas><Area>M-002 src-tauri/src/m013b/fs/atomic_write.rs</Area></AffectedAreas>
+    <VerificationIntent><Check>Unit tests drive the fallback through a test-only forced route; sandboxed evidence comes from a MAS-entitlement build run in an isolated VM.</Check></VerificationIntent>
+  </C-FS-ATOMIC-SANDBOX-SAVE>
+</GraceChangeSpec>
