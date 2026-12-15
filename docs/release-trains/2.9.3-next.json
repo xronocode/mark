@@ -1,0 +1,56 @@
+{
+  "schemaVersion": "1.0.0",
+  "trainId": "2.9.3-next",
+  "state": "Collecting",
+  "computedVersion": "2.9.2",
+  "previousRelease": {
+    "tag": "v2.9.2",
+    "commit": "ee4c44a6055a0137193637f5ea0c87ce478b66e2",
+    "bootstrapSha": "ee4c44a6055a0137193637f5ea0c87ce478b66e2",
+    "tree": "1cfe842c4c39e82b6fe9564e6fa6e2a98d07899c"
+  },
+  "payloadSha": null,
+  "sealSha": null,
+  "releaseAuthorization": null,
+  "items": {
+    "userFacing": [],
+    "operational": [],
+    "notPresent": []
+  },
+  "commitAccounting": {
+    "fromExclusive": "ee4c44a6055a0137193637f5ea0c87ce478b66e2",
+    "throughInclusive": null,
+    "entries": []
+  },
+  "requiredChecks": [
+    {
+      "name": "status check",
+      "app": "GitHub Actions",
+      "status": "pending",
+      "sha": null
+    },
+    {
+      "name": "release/governance",
+      "app": "GitHub Actions",
+      "status": "pending",
+      "sha": null
+    },
+    {
+      "name": "release/readiness",
+      "app": "GitHub Actions",
+      "status": "pending",
+      "sha": null
+    }
+  ],
+  "materials": {
+    "status": "pending"
+  },
+  "transitions": [
+    {
+      "state": "Collecting",
+      "date": "2026-12-14",
+      "actor": "release operator",
+      "evidence": "Opened the successor after 2.9.2 shipped. The current package version is a provisional tooling label. The next release version is unassigned."
+    }
+  ]
+}
