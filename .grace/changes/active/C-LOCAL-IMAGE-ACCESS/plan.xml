@@ -1,0 +1,33 @@
+<GraceChangePlan graceVersion="4.0" status="approved">
+  <C-LOCAL-IMAGE-ACCESS>
+    <IntentSummary>Add a verified, read-only image fallback to the binary read for single-file document grants.</IntentSummary>
+    <ApprovalBasis>Owner approval of the spec on 2026-12-15.</ApprovalBasis>
+    <BaselineAssertions>
+      <MustExist><Value>M-002</Value><Value>src-tauri/src/m013b/fs.rs</Value><Value>src-tauri/src/m013b/state.rs</Value></MustExist>
+    </BaselineAssertions>
+    <TargetAssertions>
+      <MustVerify><Module>M-002</Module></MustVerify>
+      <MustContain><File>src-tauri/src/m013b/state.rs</File><Text>pub(crate) fn authorize_document_image(</Text></MustContain>
+      <MustContain><File>src-tauri/src/m013b/fs.rs</File><Text>START_BLOCK_DOCUMENT_IMAGE_READ</Text></MustContain>
+      <MustPassCommand><Command budgetSeconds="900">cargo test --manifest-path src-tauri/Cargo.toml --bin mark m013b::fs::tests</Command></MustPassCommand>
+    </TargetAssertions>
+    <DurableScope><GraphAnchors><M-002/></GraphAnchors><VerificationAnchors><V-M-002/></VerificationAnchors></DurableScope>
+    <ObservedWriteScope>
+      <File>src-tauri/src/m013b/fs.rs</File>
+      <File>src-tauri/src/m013b/state.rs</File>
+      <File>.grace/graph/runtime.xml</File>
+      <File>.grace/verification/runtime.xml</File>
+      <Glob>.grace/changes/active/C-LOCAL-IMAGE-ACCESS/**</Glob>
+    </ObservedWriteScope>
+    <ImplementationPlan>
+      <T-001>
+        <Title>Admit verified images beside a single-file document</Title>
+        <DependsOn/>
+        <AcceptanceCriteria><Criterion>Prove AC-01 to AC-03 with unit tests and keep the filesystem test module green. Leave AC-04 pending until run on an installed build.</Criterion></AcceptanceCriteria>
+        <Verification>
+          <Command budgetSeconds="900">cargo test --manifest-path src-tauri/Cargo.toml --bin mark m013b::fs::tests</Command>
+        </Verification>
+      </T-001>
+    </ImplementationPlan>
+  </C-LOCAL-IMAGE-ACCESS>
+</GraceChangePlan>

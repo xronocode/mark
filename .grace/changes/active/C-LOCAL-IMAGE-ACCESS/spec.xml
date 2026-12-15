@@ -1,0 +1,31 @@
+<GraceChangeSpec graceVersion="4.0" status="approved">
+  <C-LOCAL-IMAGE-ACCESS>
+    <Name>Show images beside a document opened as a single file</Name>
+    <Created>2026-12-15</Created>
+    <ApprovalBasis>Owner approval on 2026-12-15 of read-only image access in the document's folder and its subfolders, image kinds only, with App Store builds bounded by the system sandbox.</ApprovalBasis>
+    <Summary>Let an editor that opened one document read images in that document's folder and its subfolders.</Summary>
+    <Problem>A window opened on one document holds a grant for that file only. Images the document references from its own folder or a subfolder, such as evidence/shot.png, are refused by the read-binary bridge, so the document shows them as unavailable. Writers and agents commonly keep screenshots next to the document they describe.</Problem>
+    <Goals>
+      <R-READ>An image in the folder of a document opened as a single file, or in a subfolder of it, renders.</R-READ>
+      <R-BOUND>Nothing else becomes readable: other file kinds, files above the document's folder, outward symbolic links and other editors' documents stay refused.</R-BOUND>
+    </Goals>
+    <Constraints>
+      <Constraint>Read-only. Only the binary read used for image display and image copy gains the fallback; text reads, writes, listing, search and watching are unchanged.</Constraint>
+      <Constraint>Admit only displayed image extensions whose leading bytes match that kind.</Constraint>
+      <Constraint>A document at the filesystem root admits nothing.</Constraint>
+      <Constraint>App Store builds stay bounded by the system sandbox; an image outside the granted document stays unavailable there.</Constraint>
+    </Constraints>
+    <NonGoals>
+      <NonGoal>Images above the document's folder when no workspace folder is open.</NonGoal>
+      <NonGoal>A folder-access prompt in the unavailable-image state for App Store builds.</NonGoal>
+    </NonGoals>
+    <AcceptanceCriteria>
+      <AC-01>With a single-file grant for folder/doc.md, folder/evidence/shade/shot.png with PNG bytes is read, fenced by the document's folder.</AC-01>
+      <AC-02>A text file, a .png holding non-image bytes, an image above the folder (directly or through ..), a symbolic link leaving the folder, a relative path and the same image requested by another editor are all refused with the original error.</AC-02>
+      <AC-03>Image signatures are checked per kind for png, jpeg, gif, webp, bmp, ico, tiff and svg.</AC-03>
+      <AC-04>In an installed direct build, a document opened alone with an image in a subfolder shows the image.</AC-04>
+    </AcceptanceCriteria>
+    <AffectedAreas><M-002/><V-M-002/></AffectedAreas>
+    <VerificationIntent><Check>Rust unit tests for admission and signatures, the existing filesystem test module, production build, and the installed-build check for AC-04.</Check></VerificationIntent>
+  </C-LOCAL-IMAGE-ACCESS>
+</GraceChangeSpec>

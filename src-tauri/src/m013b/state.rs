@@ -16,6 +16,7 @@
 //   STATUS:  Phase-B2 step-2 stub-shipped with permissive default.
 //
 // CHANGE_SUMMARY:
+//   - C-LOCAL-IMAGE-ACCESS: read-only image admission in the folder of a document opened as a single file.
 //   - C-EDITOR-MULTIWINDOW T-004: distinguish native tree grants when saving editor sessions.
 //   - 2026-04-28 B2-step-2: initial container.
 
@@ -211,6 +212,48 @@ impl SecurityCtx {
             .cloned()
             .ok_or_else(|| denied(command))?;
         Ok(GrantedPath { path, grant })
+    }
+
+    /// Read-only image access beside a document opened as a single file:
+    /// an image in the document's folder or a subfolder is admitted with
+    /// that folder as its fence. A document at the filesystem root admits
+    /// nothing; callers still verify the image bytes.
+    pub(crate) fn authorize_document_image(
+        &self,
+        owner: &EditorTarget,
+        requested: &Path,
+        command: &str,
+    ) -> Result<GrantedPath, IpcError> {
+        if !requested.is_absolute() {
+            return Err(denied(command));
+        }
+        let path = m010_security::check_path(Path::new("/"), requested)
+            .map_err(|error| IpcError::from_security_path(command, error))?;
+        if crate::m013b::fs::document_image_extension(&path).is_none() {
+            return Err(denied(command));
+        }
+        let editors = self.editors.lock().expect("Editor grants poisoned");
+        let folder = editors
+            .get(owner)
+            .and_then(|editor| {
+                editor
+                    .grants
+                    .iter()
+                    .filter(|entry| entry.kind == GrantKind::File)
+                    .filter_map(|entry| entry.path.parent())
+                    .filter(|folder| folder.parent().is_some() && path.starts_with(folder))
+                    .max_by_key(|folder| folder.as_os_str().len())
+                    .map(Path::to_path_buf)
+            })
+            .ok_or_else(|| denied(command))?;
+        Ok(GrantedPath {
+            path,
+            grant: Arc::new(PathGrant {
+                path: folder,
+                kind: GrantKind::Tree,
+                _bookmark: None,
+            }),
+        })
     }
 
     pub(crate) fn workspace_access(

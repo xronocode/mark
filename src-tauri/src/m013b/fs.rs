@@ -41,7 +41,9 @@
 //   mt_fs_unlink - native file removal command.
 //   mt_fs_trash_item - report ownership conflicts before returning the desktop Trash availability result.
 //   fs_read_binary_inner - regular-file bounded byte read.
-//   mt_fs_read_binary - native binary read command.
+//   mt_fs_read_binary - native binary read command; falls back to an image beside a single-file document.
+//   document_image_extension - lowercase image extension Mark displays, if any.
+//   has_image_signature - leading-bytes check for one image kind.
 //   fs_write_binary_inner - binary compatibility facade retaining its error command.
 //   mt_fs_write_binary - native binary write command.
 //   fs_copy_inner - validated filesystem copy.
@@ -50,6 +52,7 @@
 //   mt_fs_move - native move command.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
+//   - C-LOCAL-IMAGE-ACCESS: read_binary admits a verified image in the folder of a single-file document.
 //   - C-FS-ATOMIC-DOCUMENT-WRITE: stage document bytes and publish atomically in the held destination directory.
 //   - C-EDITOR-MULTIWINDOW T-003: use exclusive filesystem creation for newly chosen document paths.
 //   - C-EDITOR-MULTIWINDOW T-003: direct writes and deletion reserve the authorized destination.
@@ -642,9 +645,70 @@ pub async fn mt_fs_read_binary(
 ) -> Result<Vec<u8>, IpcError> {
     let command = "mt::fs::read_binary";
     let owner = fs_owner(&window, command)?;
-    let access = resolve_fs_path(&sec, &owner, &path, command, false)?;
-    fs_read_binary_inner(access.path(command)?, access.fence())
+    resolve_fs_path(&sec, &owner, &path, command, false)
+        .and_then(|access| fs_read_binary_inner(access.path(command)?, access.fence()))
+        .or_else(|error| read_document_image(&sec, &owner, &path, command).ok_or(error))
 }
+
+// START_BLOCK_DOCUMENT_IMAGE_READ
+/// Image extensions the renderer's image loader displays.
+const DOCUMENT_IMAGE_EXTENSIONS: &[&str] = &[
+    "png", "jpg", "jpeg", "gif", "svg", "webp", "bmp", "ico", "tif", "tiff",
+];
+
+/// The lowercase image extension of `path`, if Mark displays that kind.
+pub(crate) fn document_image_extension(path: &Path) -> Option<String> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    DOCUMENT_IMAGE_EXTENSIONS
+        .contains(&ext.as_str())
+        .then_some(ext)
+}
+
+/// True when `bytes` start like an image of kind `ext`.
+pub(crate) fn has_image_signature(bytes: &[u8], ext: &str) -> bool {
+    match ext {
+        "png" => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+        "jpg" | "jpeg" => bytes.starts_with(&[0xFF, 0xD8, 0xFF]),
+        "gif" => bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a"),
+        "webp" => bytes.len() >= 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP",
+        "bmp" => bytes.starts_with(b"BM"),
+        "ico" => bytes.starts_with(&[0, 0, 1, 0]),
+        "tif" | "tiff" => bytes.starts_with(b"II*\0") || bytes.starts_with(b"MM\0*"),
+        "svg" => {
+            let head = &bytes[..bytes.len().min(4096)];
+            head.windows(4).any(|window| window == b"<svg")
+        }
+        _ => false,
+    }
+}
+
+/// Read an image beside a document opened as a single file. None leaves
+/// the caller's original refusal in place.
+fn read_document_image(
+    sec: &SecurityCtx,
+    owner: &EditorTarget,
+    path: &str,
+    command: &str,
+) -> Option<Vec<u8>> {
+    let image = sec
+        .authorize_document_image(owner, Path::new(path), command)
+        .ok()?;
+    let ext = document_image_extension(&image.path)?;
+    let bytes = fs_read_binary_inner(image.path.to_str()?, image.fence()).ok()?;
+    if !has_image_signature(&bytes, &ext) {
+        safe_eprintln!(
+            "[FsCmd][read_binary][BLOCK_DOCUMENT_IMAGE_SIGNATURE path={}]",
+            redact(path)
+        );
+        return None;
+    }
+    safe_eprintln!(
+        "[FsCmd][read_binary][BLOCK_DOCUMENT_IMAGE path={}]",
+        redact(path)
+    );
+    Some(bytes)
+}
+// END_BLOCK_DOCUMENT_IMAGE_READ
 
 /// Inner binary write — raw bytes, no UTF-8 assumption.
 pub(crate) fn fs_write_binary_inner(
@@ -829,6 +893,114 @@ fn redact(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const PNG_HEAD: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+
+    fn single_file_editor(doc: &Path) -> (SecurityCtx, EditorTarget) {
+        use crate::m013b::state::GrantKind;
+        let windows = EditorWindows::default();
+        let owner = windows.reserve_editor(None).unwrap();
+        let sec = SecurityCtx::default();
+        sec.register_editor(&owner);
+        sec.grant(&owner, doc, GrantKind::File, None).unwrap();
+        (sec, owner)
+    }
+
+    #[test]
+    fn document_image_beside_a_single_file_is_read_with_its_folder_fence() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("step3");
+        std::fs::create_dir_all(folder.join("evidence/shade")).unwrap();
+        let doc = folder.join("candidate.md");
+        std::fs::write(&doc, "# doc").unwrap();
+        let image = folder.join("evidence/shade/phrase.png");
+        std::fs::write(&image, PNG_HEAD).unwrap();
+        let (sec, owner) = single_file_editor(&doc);
+
+        // The file grant alone still refuses the image.
+        assert!(sec.authorize(&owner, &image, "test").is_err());
+        let bytes = read_document_image(&sec, &owner, image.to_str().unwrap(), "test").unwrap();
+        assert_eq!(bytes, PNG_HEAD);
+        let granted = sec
+            .authorize_document_image(&owner, &image, "test")
+            .unwrap();
+        assert_eq!(granted.fence(), folder.canonicalize().unwrap());
+    }
+
+    #[test]
+    fn document_image_refuses_other_kinds_places_and_owners() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("docs");
+        std::fs::create_dir_all(&folder).unwrap();
+        let doc = folder.join("note.md");
+        std::fs::write(&doc, "# doc").unwrap();
+        let (sec, owner) = single_file_editor(&doc);
+
+        // Not an image extension.
+        let text = folder.join("secret.txt");
+        std::fs::write(&text, "token").unwrap();
+        assert!(read_document_image(&sec, &owner, text.to_str().unwrap(), "test").is_none());
+        // Image extension over non-image bytes.
+        let fake = folder.join("fake.png");
+        std::fs::write(&fake, "token").unwrap();
+        assert!(read_document_image(&sec, &owner, fake.to_str().unwrap(), "test").is_none());
+        // Above the document's folder.
+        let outside = root.path().join("outside.png");
+        std::fs::write(&outside, PNG_HEAD).unwrap();
+        assert!(read_document_image(&sec, &owner, outside.to_str().unwrap(), "test").is_none());
+        let climbing = folder.join("../outside.png");
+        assert!(read_document_image(&sec, &owner, climbing.to_str().unwrap(), "test").is_none());
+        // Another editor holds no grant for this document.
+        let windows = EditorWindows::default();
+        let other = windows.reserve_editor(None).unwrap();
+        sec.register_editor(&other);
+        let inside = folder.join("inside.png");
+        std::fs::write(&inside, PNG_HEAD).unwrap();
+        assert!(read_document_image(&sec, &owner, inside.to_str().unwrap(), "test").is_some());
+        assert!(read_document_image(&sec, &other, inside.to_str().unwrap(), "test").is_none());
+        // Relative paths are refused.
+        assert!(sec
+            .authorize_document_image(&owner, Path::new("inside.png"), "test")
+            .is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn document_image_refuses_a_symlink_that_leaves_the_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("docs");
+        std::fs::create_dir_all(&folder).unwrap();
+        let doc = folder.join("note.md");
+        std::fs::write(&doc, "# doc").unwrap();
+        let outside = root.path().join("private.png");
+        std::fs::write(&outside, PNG_HEAD).unwrap();
+        let link = folder.join("link.png");
+        std::os::unix::fs::symlink(&outside, &link).unwrap();
+        let (sec, owner) = single_file_editor(&doc);
+
+        assert!(read_document_image(&sec, &owner, link.to_str().unwrap(), "test").is_none());
+    }
+
+    #[test]
+    fn image_signatures_match_their_extension() {
+        assert!(has_image_signature(PNG_HEAD, "png"));
+        assert!(!has_image_signature(PNG_HEAD, "jpg"));
+        assert!(has_image_signature(&[0xFF, 0xD8, 0xFF, 0xE0], "jpeg"));
+        assert!(has_image_signature(b"GIF89a....", "gif"));
+        assert!(has_image_signature(b"RIFF\0\0\0\0WEBPVP8 ", "webp"));
+        assert!(!has_image_signature(b"RIFF\0\0\0\0WAVE", "webp"));
+        assert!(has_image_signature(
+            b"<?xml version=\"1.0\"?>\n<svg xmlns=\"\"/>",
+            "svg"
+        ));
+        assert!(!has_image_signature(b"<html></html>", "svg"));
+        assert!(!has_image_signature(b"", "png"));
+        assert_eq!(
+            document_image_extension(Path::new("/a/B.PNG")).as_deref(),
+            Some("png")
+        );
+        assert!(document_image_extension(Path::new("/a/b.md")).is_none());
+    }
 
     #[test]
     fn exclusive_document_open_preserves_an_entry_published_after_both_paths_were_validated() {
