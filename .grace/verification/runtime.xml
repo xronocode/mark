@@ -6144,6 +6144,7 @@
     <V-M-012>
       <Priority>critical</Priority>
       <Commands>
+        <Command>npx --no-install vitest run tests/renderer/muya/load-image-async.test.js</Command>
         <Command>npx --no-install vitest run tests/renderer/muya/mutation-empty-root.test.js tests/renderer/muya/export-current-model.test.js tests/renderer/muya/plugin-registry-lifecycle.test.js tests/renderer/muya/footnote-options.test.js --maxWorkers=2</Command>
         <Command>npx --no-install vitest run tests/renderer/muya/export-current-model.test.js --maxWorkers=2</Command>
         <Command>node node_modules/@playwright/test/cli.js test tests/e2e/live-stream-ownership.spec.ts --project chromium --project webkit-live-stream</Command>
