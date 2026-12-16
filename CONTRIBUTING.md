@@ -84,6 +84,7 @@ Before committing or pushing, follow the [deterministic safety protocol](docs/co
 
 ## Pull requests
 
+- macOS jobs cancelled before a runner was assigned are rerun automatically at most twice; for the manual procedure see [CI and runner shortage](docs/ci-runner-resilience.md).
 - Keep them small and focused: one fix or one feature per pull request.
 - Add or update tests for the behaviour you change, and run the test suites above before you push.
 - Explain what changed, why, and how you tested it. Add screenshots for anything visible.

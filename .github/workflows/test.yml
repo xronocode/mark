@@ -1,5 +1,5 @@
 # FILE: .github/workflows/test.yml
-# VERSION: 1.13.0
+# VERSION: 1.14.0
 # START_MODULE_CONTRACT
 #   PURPOSE: Run renderer/backend unit tests and browser regressions before integration.
 #   SCOPE: Push/PR/manual test jobs, browser installation and aggregate status; no release publication.
@@ -11,6 +11,7 @@
 # START_MODULE_MAP
 # END_MODULE_MAP
 # START_CHANGE_SUMMARY
+#   - 2026-12-16 v1.14.0 C-CI-MACOS-RUNNER-RESILIENCE: the aggregate names jobs cancelled before a runner was assigned (still red; a cancelled job is never success); ci-infra-rerun.yml retries them at most twice. Required jobs, budgets and concurrency are unchanged.
 #   - 2026-12-05 C-EDITOR-MULTIWINDOW: run the tab strip Playwright project alongside the existing WebKit session and stream projects.
 #   - 2026-12-03: share acceptance source restoration with the manual QA workflow.
 #   - 2026-12-02 C-ACCEPTANCE-CI-PROVENANCE: resolve missing historical acceptance commits before renderer coverage.
@@ -424,6 +425,11 @@ jobs:
             echo "docs-only lane: heavy jobs skipped, aggregate green"
             exit 0
           fi
+          for pair in "renderer-unit:${{ needs.renderer-unit.result }}" "backend-unit:${{ needs.backend-unit.result }}" "renderer-e2e:${{ needs.renderer-e2e.result }}" "quicklook-native:${{ needs.quicklook-native.result }}"; do
+            if [ "${pair#*:}" = "cancelled" ]; then
+              echo "::warning::${pair%%:*} was cancelled, not failed: the runner was unavailable or the run was superseded. This is not a test result and is not green; ci-infra-rerun retries it automatically, or rerun failed jobs (docs/ci-runner-resilience.md)."
+            fi
+          done
           if [ "${{ needs.renderer-unit.result }}" != "success" ] \
              || [ "${{ needs.backend-unit.result }}" != "success" ] \
              || [ "${{ needs.renderer-e2e.result }}" != "success" ] \
