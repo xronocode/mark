@@ -2126,6 +2126,15 @@ mod tests {
         assert!(!valid_native_command_label("New\u{007f}Window"));
     }
 
+    // C-SETTINGS-ONLY-NEW-WINDOW: New Window is an application action,
+    // so it stays reachable when no editor window is focused.
+    #[test]
+    fn new_window_is_an_application_action_without_an_editor() {
+        assert!(is_application_action("file.new-window"));
+        assert!(is_application_action("file.preferences"));
+        assert!(!is_application_action("file.save"));
+    }
+
     fn ctx_item(id: &str, label: &str) -> ContextMenuItemSpec {
         ContextMenuItemSpec {
             id: Some(id.to_string()),
