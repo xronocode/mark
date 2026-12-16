@@ -1,0 +1,28 @@
+<GraceChangeSpec graceVersion="4.0" status="approved">
+  <C-WEBKIT-CLOSE-TEARDOWN>
+    <Name>Tear down the editor WebView through public WebKit API before its window is destroyed</Name>
+    <Created>2026-12-16</Created>
+    <ApprovalBasis>Owner decision 2026-12-16 on the macOS window-close crash: a time-boxed experiment using public API only. No private WebKit selector, no native hide-and-delay close guard, no window reuse.</ApprovalBasis>
+    <Summary>On macOS a committed editor close first stops the WKWebView, replaces its page with an empty document, waits for WebKit to report the navigation settled, removes the view from the window and then destroys the native window.</Summary>
+    <Problem>
+      The installed macOS build crashes at a low rate (about 2 percent of closes in a Tart VM loop) when an editor window closes. Crash reports show the application process faulting inside WebKit, in the remote layer tree drawing area proxy, on a commit or display-link refresh that arrives after the page proxy was torn down. No application frame is on the stack. Today the window is destroyed while the page is still live and painting; wry removes the view from its superview only inside its own drop.
+    </Problem>
+    <Goals>
+      <R-TEARDOWN>Before native destruction the WebView has no loading work, no navigation or UI delegate, has settled on an empty document and is detached from its window.</R-TEARDOWN>
+      <R-ORDER>The native destroy is queued only after the teardown reports the empty document settled.</R-ORDER>
+    </Goals>
+    <Constraints>
+      <Constraint>Public AppKit and WebKit API only. No underscore-prefixed selector.</Constraint>
+      <Constraint>No timer, sleep or hidden-window delay around destruction. The old close guard stays removed.</Constraint>
+      <Constraint>Save, Discard and Cancel behavior, close tokens, session removal and registry retirement do not change. Windows and Linux paths do not change.</Constraint>
+      <Constraint>If the measured crash rate does not drop, the change is not merged and the issue stays documented as known.</Constraint>
+    </Constraints>
+    <NonGoals><NonGoal>Patch WebKit, vendor wry, change window reuse, or change release versions.</NonGoal></NonGoals>
+    <AcceptanceCriteria>
+      <AC-01>A pure ordering helper runs teardown steps in the specified order and schedules destruction only after them (Rust unit test).</AC-01>
+      <AC-02>On an installed-style macOS build in a Tart VM, at least 200 baseline closes confirm the crash rate, and at least 300 closes on the patched build end with zero crashes and zero new crash reports.</AC-02>
+    </AcceptanceCriteria>
+    <AffectedAreas><M-001/><V-M-001/></AffectedAreas>
+    <VerificationIntent><Check>Rust unit test; VM loop counts recorded outside the repository.</Check></VerificationIntent>
+  </C-WEBKIT-CLOSE-TEARDOWN>
+</GraceChangeSpec>

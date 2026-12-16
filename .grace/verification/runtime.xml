@@ -20,6 +20,7 @@
       <Command>cargo test --manifest-path src-tauri/Cargo.toml --bin mark link_click_</Command>
       </Commands>
       <Scenarios>
+        <Scenario>C-WEBKIT-CLOSE-TEARDOWN: teardown_then_destroy queues the destroy only after the teardown reports the empty document settled (m001_editor_windows teardown_then_destroy_queues_destruction_only_after_the_teardown_settles). Installed-style macOS VM loops record baseline and patched close counts and crash counts outside the repository.</Scenario>
         <Scenario>C-EDITOR-CLOSE-OPEN-HANDOFF: exercise pending attachment and expiry, close rollback, native retirement, stale tokens and Quit isolation in the close_open_handoff native suite. Repeat the physical Close on installed Windows with the actual pending editor recipient and a single successful peer retry.</Scenario>
         <Scenario>Compare browser and native session fixtures for per-editor writes, duplicate revision refusal and the primary-only legacy projection.</Scenario>
         <Scenario>C-EDITOR-MULTIWINDOW T-005: queue Close before editor readiness, preserve its priority over Quit at the handshake and continue through the original prompt. Prove readiness timeout, one native notice, retry, and stale-lifetime isolation. In the installed application check the native Close and Quit notice while a renderer is stalled.</Scenario>
