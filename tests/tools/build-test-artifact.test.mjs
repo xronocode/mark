@@ -251,5 +251,8 @@ it('can import the guard from Node stdin without starting the builder', () => {
     input: `import { resolvePreparedTauri } from ${JSON.stringify(script)}; console.log(resolvePreparedTauri().version);`,
     encoding: 'utf8', timeout: 5000
   })
-  expect(output.trim()).toBe('2.12.6')
+  // The guard resolves the version pinned by the repository lockfile, so a
+  // dependency bump does not require editing this expectation.
+  const lock = JSON.parse(readFileSync(resolve('package-lock.json'), 'utf8'))
+  expect(output.trim()).toBe(lock.packages['node_modules/@tauri-apps/cli'].version)
 })
