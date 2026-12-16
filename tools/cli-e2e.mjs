@@ -20,6 +20,14 @@
 // END_MODULE_CONTRACT
 // START_MODULE_MAP
 //   FIXTURE_NOTES - the fixture document and the lines the scenario navigates to
+//   FIXTURE_LINES - the 1-based lines of its headings and body
+//   TYPED_TEXT - the characters typed with real key transitions in the guest
+//   sleep - promise delay
+//   USAGE - command line help text
+//   parseArgs - command line parsing
+//   run - synchronous host command with captured output
+//   here - directory of this script
+//   guestAppPid - pid of the Mark this run started, found in the guest
 //   quote - POSIX single-quote escaping for guest command lines
 //   parseJson - strict one-object stdout parse
 //   scenario - the ordered step table

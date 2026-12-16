@@ -11,7 +11,13 @@
 #   MAP_MODE: LOCALS
 # END_MODULE_CONTRACT
 # START_MODULE_MAP
+#   DRIVER - path of the automation tool in the guest image
 #   call - one automation tool call
+#   windows - top-level windows of the app
+#   wait - poll a predicate
+#   panel - the native Open panel window, if shown
+#   tree - accessibility tree text of a window
+#   press - one real key transition
 #   add_folder - File, Add Folder, then the path typed into the Go to sheet and confirmed
 #   keys - one real key transition per character
 # END_MODULE_MAP

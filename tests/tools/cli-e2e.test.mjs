@@ -11,6 +11,8 @@
 // END_MODULE_CONTRACT
 // START_MODULE_MAP
 //   paths - fixture paths
+//   out - success stdout of a fake command
+//   err - failure stdout and stderr of a fake command
 //   fakeApp - in-memory stand-in for a running Mark behind mark cli
 // END_MODULE_MAP
 import { describe, expect, it } from 'vitest'
