@@ -99,8 +99,8 @@ describe('cli-e2e scenario', () => {
     expect(outcome.results.at(-1).detail).toBe('disk content changed')
   })
 
-  it('fails when the channel is group-readable or a TCP listener exists', async () => {
-    for (const found of [{ descriptor: '644', socket: '600', tcpListeners: 0 }, { descriptor: '600', socket: '666', tcpListeners: 0 }, { descriptor: '600', socket: '600', tcpListeners: 1 }]) {
+  it('fails when the channel is group-readable, not a socket, or not what the descriptor names', async () => {
+    for (const found of [{ descriptor: '644', socket: '600', kind: 'Socket', addressIsSocket: true }, { descriptor: '600', socket: '666', kind: 'Socket', addressIsSocket: true }, { descriptor: '600', socket: '600', kind: 'Regular File', addressIsSocket: true }, { descriptor: '600', socket: '600', kind: 'Socket', addressIsSocket: false }]) {
       const app = fakeApp()
       const outcome = await runScenario({ paths, exec: app.exec, typeText: async () => {}, inspect: async () => found, readDisk: async () => '', pause: async () => {} })
       expect(outcome.passed).toBe(false)

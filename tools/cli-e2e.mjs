@@ -69,8 +69,8 @@ export const scenario = (paths) => {
       until: (j) => j.ok && j.result.windows.some((w) => w.ready) && j.result.defaultWindowId,
       check: (j) => j.ok && j.result.windows.length >= 1,
       after: (j, ctx) => { ctx.state.window = j.result.defaultWindowId } },
-    { name: 'the channel is owner-only and is not a network listener', inspect: true,
-      verify: (found) => found.descriptor === '600' && found.socket === '600' && found.tcpListeners === 0 },
+    { name: 'the channel is an owner-only Unix socket with an owner-only descriptor that names it', inspect: true,
+      verify: (found) => found.descriptor === '600' && found.socket === '600' && found.kind === 'Socket' && found.addressIsSocket === true },
     { name: 'a workspace folder is added through the native Open panel (guest-side input)', folder: true },
     { name: 'workspaces: the fixture root is listed and exists', args: ['workspaces', '--json'], exit: 0, retry: 30,
       until: (j) => j.ok && j.result.roots.length > 0,
@@ -127,7 +127,7 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
  * Run the table. `exec(args)` -> { code, stdout, stderr }. `typeText()` performs the guest
  * keyboard input. `readDisk()` returns the fixture file's bytes as the guest sees them.
  */
-export const runScenario = async ({ paths, exec, typeText, addFolder = async () => {}, inspect = async () => ({ descriptor: '600', socket: '600', tcpListeners: 0 }), stopApp = async () => {}, readDisk, log = () => {}, pause = sleep }) => {
+export const runScenario = async ({ paths, exec, typeText, addFolder = async () => {}, inspect = async () => ({ descriptor: '600', socket: '600', kind: 'Socket', addressIsSocket: true }), stopApp = async () => {}, readDisk, log = () => {}, pause = sleep }) => {
   const ctx = { paths, state: {} }
   const results = []
   for (const step of scenario(paths)) {
@@ -295,9 +295,11 @@ const main = async () => {
     const readDisk = async () => guest(`cat ${quote(paths.notes)}`).stdout
     const dataRoot = `${home}/Library/Application Support/${identifier}`
     const inspect = async (ctx) => {
-      const modes = guest(`stat -f '%Lp' ${quote(`${dataRoot}/cli-endpoint.json`)} ${quote(`${dataRoot}/cli.sock`)}`).stdout.trim().split('\n')
-      const listeners = guest(`lsof -nP -a -p ${Number(ctx.state.appPid)} -iTCP -sTCP:LISTEN | wc -l`).stdout.trim()
-      return { descriptor: modes[0], socket: modes[1], tcpListeners: Number(listeners) }
+      const modes = guest(`stat -f '%Lp %HT' ${quote(`${dataRoot}/cli-endpoint.json`)} ${quote(`${dataRoot}/cli.sock`)}`).stdout.trim().split('\n')
+      const descriptor = JSON.parse(guest(`cat ${quote(`${dataRoot}/cli-endpoint.json`)}`).stdout || '{}')
+      // Informational: the separate opt-in live viewer is not this channel and is removed by its own change.
+      const loopback = guest(`lsof -nP -a -p ${Number(ctx.state.appPid)} -iTCP -sTCP:LISTEN | grep -c LISTEN`).stdout.trim()
+      return { descriptor: modes[0].split(' ')[0], socket: modes[1].split(' ')[0], kind: modes[1].split(' ')[1], addressIsSocket: descriptor.address === `${dataRoot}/cli.sock`, otherTcpListeners: Number(loopback) }
     }
     // Stops only the Mark this run started: SIGTERM first, SIGKILL only if it does not exit.
     const stopApp = async (ctx) => {
