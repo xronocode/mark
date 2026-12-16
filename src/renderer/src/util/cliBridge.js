@@ -251,9 +251,11 @@ export const createCliHandlers = ({
     let heading = null
     let rest = []
     // Validate first: a missing heading or an out-of-range line changes nothing.
+    // A final newline ends the last line; it does not start another one.
+    const lineCount = markdown.endsWith('\n') ? lines.length - 1 : lines.length
     if (typeof args.line === 'number') {
-      if (args.line < 1 || args.line > lines.length) {
-        return fail('not_found', `line ${args.line} is out of range (the document has ${lines.length} lines)`, 'Use a line between 1 and the line count.')
+      if (args.line < 1 || args.line > Math.max(1, lineCount)) {
+        return fail('not_found', `line ${args.line} is out of range (the document has ${lineCount} lines)`, 'Use a line between 1 and the line count.')
       }
       target0 = args.line - 1
     } else if (typeof args.heading === 'string' && args.heading !== '') {

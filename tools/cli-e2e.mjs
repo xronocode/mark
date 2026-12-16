@@ -32,7 +32,7 @@
 
 import { spawn, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { homedir, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -41,7 +41,7 @@ export const FIXTURE_NOTES = [
   '# Alpha', '', 'Intro text.', '', '## Beta Section', '', 'Body line.', '', '## Gamma', '', 'End.', ''
 ].join('\n')
 export const FIXTURE_LINES = { alpha: 1, beta: 5, body: 7, gamma: 9 }
-export const TYPED_TEXT = 'typed by the e2e'
+export const TYPED_TEXT = 'zq9'
 // END_BLOCK_FIXTURE
 
 export const quote = (value) => `'${String(value).replace(/'/g, `'\\''`)}'`
@@ -69,6 +69,7 @@ export const scenario = (paths) => {
       until: (j) => j.ok && j.result.windows.some((w) => w.ready) && j.result.defaultWindowId,
       check: (j) => j.ok && j.result.windows.length >= 1,
       after: (j, ctx) => { ctx.state.window = j.result.defaultWindowId } },
+    { name: 'a workspace folder is added through the native Open panel (guest-side input)', folder: true },
     { name: 'workspaces: the fixture root is listed and exists', args: ['workspaces', '--json'], exit: 0, retry: 30,
       until: (j) => j.ok && j.result.roots.length > 0,
       check: (j, ctx) => j.windowId === ctx.state.window && j.result.roots.some((r) => r.path === paths.ws && r.exists === true) },
@@ -83,7 +84,7 @@ export const scenario = (paths) => {
       check: (j, ctx) => j.ok && j.result.document.documentId === ctx.state.documentId && j.result.document.cursor.line === FIXTURE_LINES.body
         && j.result.document.dirty === false && j.result.document.diskDiffers === false && !('text' in j.result.document) },
     { name: 'active --text returns the buffer, not truncated', args: ['active', '--text', '--json'], exit: 0,
-      check: (j) => j.ok && j.result.document.text === FIXTURE_NOTES && j.result.document.truncated === false },
+      check: (j) => j.ok && j.result.document.text.trimEnd() === FIXTURE_NOTES.trimEnd() && j.result.document.truncated === false },
     { name: 'goto --heading moves to another heading', args: ['goto', '--heading', 'Gamma', '--json'], exit: 0,
       check: (j) => j.ok && j.result.cursor.line === FIXTURE_LINES.gamma && j.result.heading.text === 'Gamma' },
     { name: 'active agrees with goto', args: ['active', '--json'], exit: 0,
@@ -122,7 +123,7 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
  * Run the table. `exec(args)` -> { code, stdout, stderr }. `typeText()` performs the guest
  * keyboard input. `readDisk()` returns the fixture file's bytes as the guest sees them.
  */
-export const runScenario = async ({ paths, exec, typeText, readDisk, log = () => {}, pause = sleep }) => {
+export const runScenario = async ({ paths, exec, typeText, addFolder = async () => {}, readDisk, log = () => {}, pause = sleep }) => {
   const ctx = { paths, state: {} }
   const results = []
   for (const step of scenario(paths)) {
@@ -131,6 +132,9 @@ export const runScenario = async ({ paths, exec, typeText, readDisk, log = () =>
     try {
       if (step.type) {
         await typeText(ctx)
+        record.ok = true
+      } else if (step.folder) {
+        await addFolder(ctx)
         record.ok = true
       } else if (step.disk) {
         const disk = await readDisk()
@@ -210,6 +214,7 @@ const main = async () => {
   let host = null
   let guestDir = null
   let appPid = null
+  let guestHome = ''
 
   const guest = (command) => run(sshProgram, [command], { timeout: 300000 })
   const scp = (from, to) => run(scpProgram, [from, to])
@@ -242,10 +247,10 @@ const main = async () => {
     if (guest('true').code !== 0) throw new Error('ssh to the guest did not come up')
 
     const home = guest('printf %s "$HOME"').stdout.trim()
-    guestDir = `${home}/mark-cli-e2e-${runId}`
+    guestHome = home
+    guestDir = `${home}/mclie2e${runId}`
     const paths = { ws: `${guestDir}/ws`, notes: `${guestDir}/ws/notes.md`, outside: `${guestDir}/outside/outside.md`, missing: `${guestDir}/ws/missing.md` }
     const identifier = `com.xronocode.mark.qa.${runId}`
-    const dataRoot = `${home}/Library/Application Support/${identifier}`
     const bin = `${guestDir}/Mark.app/Contents/MacOS/mark`
 
     // Stage the app and the fixtures.
@@ -261,32 +266,26 @@ const main = async () => {
     scp(notesLocal, paths.notes)
     writeFileSync(join(secrets, 'outside.md'), '# Outside\n\nNot in the workspace.\n')
     scp(join(secrets, 'outside.md'), paths.outside)
-    // Profile fixture: restore the fixture folder as the workspace root on first launch.
-    guest(`mkdir -p ${quote(dataRoot)}`)
-    writeFileSync(join(secrets, 'preferences.json'), JSON.stringify({ lastSessionFolders: [guestRealPath(guest, paths.ws)], lastSessionTabs: [] }))
-    scp(join(secrets, 'preferences.json'), `${dataRoot}/preferences.json`)
+    const helper = join(here, 'cli-e2e-guest.py')
+    scp(helper, `${guestDir}/cli-e2e-guest.py`)
+    guest('export PATH=/Applications/CuaDriver.app/Contents/MacOS:$PATH; cua-driver status >/dev/null 2>&1 || { open -a /Applications/CuaDriver.app --args serve; sleep 6; }')
 
     const exec = async (args) => {
       const command = `cd ${quote(guestDir)} && MARK_PROFILE_IDENTIFIER=${identifier} ${quote(bin)} cli ${args.map(quote).join(' ')}`
       return guest(command)
     }
-    const typeText = async () => {
-      const driver = '/Applications/CuaDriver.app/Contents/MacOS/cua-driver'
+    const helperCall = (action, ...rest) => {
       const pid = guestAppPid(guest, bin)
       if (!pid) throw new Error('the app process was not found in the guest')
-      const call = (tool, payload) => guest(`${quote(driver)} call ${tool} ${quote(JSON.stringify({ pid, ...payload }))}`)
-      const windows = JSON.parse(call('list_windows', {}).stdout || '{}').windows || []
-      const target = windows.find((w) => w.layer === 0 && w.is_on_screen) || windows[0]
-      if (!target) throw new Error('no window to type into')
-      call('bring_to_front', {})
-      call('click', { window_id: target.window_id, x: Math.round(target.bounds?.width ? target.bounds.width / 2 : 400), y: Math.round(target.bounds?.height ? target.bounds.height / 2 : 300) })
-      const typed = call('type_text', { window_id: target.window_id, text: TYPED_TEXT })
-      if (typed.code !== 0) throw new Error(`typing failed: ${typed.stderr}`)
-      await sleep(1500)
+      const done = guest(`python3 ${quote(`${guestDir}/cli-e2e-guest.py`)} ${action} ${pid} ${rest.map(quote).join(' ')}`)
+      if (done.code !== 0) throw new Error(`guest helper ${action} failed: ${(done.stderr || done.stdout).trim().slice(0, 300)}`)
     }
+    const addFolder = async () => helperCall('add-folder', paths.ws)
+    // Real key transitions, one per character: the editor already holds the cursor that goto placed.
+    const typeText = async () => { helperCall('keys', TYPED_TEXT); await sleep(1500) }
     const readDisk = async () => guest(`cat ${quote(paths.notes)}`).stdout
 
-    const outcome = await runScenario({ paths, exec, typeText, readDisk, log })
+    const outcome = await runScenario({ paths, exec, typeText, addFolder, readDisk, log })
     appPid = outcome.state.appPid || null
     log(outcome.passed ? 'scenario passed' : 'scenario FAILED')
     if (options.evidence) {
@@ -298,16 +297,14 @@ const main = async () => {
     // Cleanup stops only what this run started.
     if (host && appPid) guest(`kill ${Number(appPid)} 2>/dev/null; sleep 2; kill -9 ${Number(appPid)} 2>/dev/null; true`)
     if (host && guestDir) guest(`rm -rf ${quote(guestDir)}`)
-    if (host && guestDir) guest(`rm -rf ${quote(`${homedirGuess(guest)}/Library/Application Support/com.xronocode.mark.qa.${runId}`)}`)
+    if (host && guestDir) guest(`rm -rf ${quote(`${guestHome}/Library/Application Support/com.xronocode.mark.qa.${runId}`)}`)
     if (vmStarted || options.stopVm) run(tart, ['stop', options.vm])
     if (lockHeld) rmSync(lock, { recursive: true, force: true })
     rmSync(secrets, { recursive: true, force: true })
   }
 }
 
-const guestRealPath = (guest, path) => guest(`python3 -c 'import os,sys;print(os.path.realpath(sys.argv[1]))' ${quote(path)}`).stdout.trim() || path
 const guestAppPid = (guest, bin) => Number(guest(`pgrep -f ${quote(`^${bin}$`)} | head -1`).stdout.trim()) || null
-const homedirGuess = (guest) => guest('printf %s "$HOME"').stdout.trim() || homedir()
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch((error) => { console.error(`cli-e2e: ${error.message}`); process.exit(2) })

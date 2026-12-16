@@ -65,10 +65,12 @@ describe('cli-e2e scenario', () => {
   it('passes against a faithful fake and types exactly once, before the dirty assertions', async () => {
     const app = fakeApp()
     let typed = 0
-    const outcome = await runScenario({ paths, exec: app.exec, typeText: async () => { typed++; app.state.typed = true }, readDisk: async () => FIXTURE_NOTES, pause: async () => {} })
+    let folders = 0
+    const outcome = await runScenario({ paths, exec: app.exec, typeText: async () => { typed++; app.state.typed = true }, addFolder: async () => { folders++ }, readDisk: async () => FIXTURE_NOTES, pause: async () => {} })
     expect(outcome.results.filter((r) => !r.ok)).toEqual([])
     expect(outcome.passed).toBe(true)
     expect(typed).toBe(1)
+    expect(folders).toBe(1)
     expect(outcome.state.appPid).toBe(4242)
     expect(outcome.results.length).toBe(scenario(paths).length)
   })
