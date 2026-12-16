@@ -1,4 +1,4 @@
-<GraceChangePlan graceVersion="4.0" status="approved">
+<GraceChangePlan graceVersion="4.0" status="applied">
   <C-EDITOR-TAB-STRIP-DEFAULT>
     <IntentSummary>Implement the reviewed default-on document strip over the recorded sidebar candidate. Start with isolated executable policies and integrate visibility, direct pin actions and group-owned navigation and gestures before multi-platform acceptance. The owner authorized starting execution after three clean independent spec and test matrix reviews.</IntentSummary>
     <BaselineAssertions>

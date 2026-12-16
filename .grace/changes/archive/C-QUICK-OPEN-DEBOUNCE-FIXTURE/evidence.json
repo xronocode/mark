@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "status": "applied and archived; the fixture and its verification scenario landed in PR #419 (1a0ca04fc) and shipped in v2.9.2.",
+  "verification": {
+    "final": "Final assertions rerun with commands on 2026-12-16 from a worktree at origin main 7e6154b21 (v2.9.2 record); exit 0, zero errors. quickOpen-deep and quickOpen suites pass."
+  }
+}
