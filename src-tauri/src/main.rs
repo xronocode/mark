@@ -158,7 +158,11 @@ mod m016_updater;
 mod m017_recent;
 mod m018_screenshot;
 mod m019_datacenter;
+mod m001_cli_channel;
 mod m020_cli;
+mod m020_cli_client;
+mod m020_cli_endpoint;
+mod m020_cli_proto;
 mod m021_default_handler;
 // C-UPDATER-ROLLBACK M-068: one-step updater rollback manager.
 mod m068_rollback;
@@ -696,6 +700,7 @@ fn native_ipc_registry() -> (
         native_only m001_save_close::mt_response_file_save_as,
         native_only m001_save_close::mt_close_window,
         contract m001_save_close::mt_cancel_window_close,
+        contract m001_cli_channel::mt_cli_reply,
         contract m001_save_close::mt_respond_editor_quit,
         native_only m001_save_close::mt_save_and_close_tabs,
         native_only m001_save_close::mt_close_window_confirm,
@@ -725,7 +730,12 @@ fn main() {
     // clap auto-handles --help / --version by printing + exit(0); a
     // panic hook firing on those paths would write a spurious crash
     // log. parse() is read-only over argv — no FS, no IPC.
-    let cli = m020_cli::parse();
+    // C-AGENT-CLI T-010: `mark cli ...` has its own grammar and runs on the
+    // pre-boot path (no builder, window, migration or reconciliation). The
+    // legacy parser never sees it.
+    let argv: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    let cli_invocation = m020_cli::is_cli_invocation(&argv);
+    let cli = if cli_invocation { m020_cli::CliArgs::default() } else { m020_cli::parse() };
     if cli.print_version {
         println!("mark {}", env!("CARGO_PKG_VERSION"));
         std::process::exit(0);
@@ -751,6 +761,12 @@ fn main() {
     .expect("invalid application profile identifier");
     mt_paths::initialize_application_identifier(&boot_identifier)
         .expect("invalid application profile identifier");
+
+    // C-AGENT-CLI T-010: the profile is selected; run the cli client and exit
+    // before rollback, reconciliation, the panic hook or any boot work.
+    if cli_invocation {
+        std::process::exit(m020_cli_client::run(argv, mt_paths::data_root()));
+    }
 
     // C-UPDATER-ROLLBACK T-004: --rollback runs strictly pre-boot, so a
     // version whose UI cannot start is still recoverable. Store builds
@@ -1096,6 +1112,11 @@ fn main() {
             // opt-in devtools feature) wears the DEV chevron on its icon.
             m069_dev_badge::apply_dev_badge(&handle);
 
+            // C-AGENT-CLI T-020: the owner-only `mark cli` channel. Compiled out
+            // of the store edition: no socket is opened there.
+            #[cfg(not(feature = "app-store"))]
+            m001_cli_channel::start(&handle);
+
             // BUG-5: SIGTERM bypasses Tauri's RunEvent::Exit, so
             // tauri-plugin-window-state never flushes to disk.
             // Catch SIGTERM → trigger graceful exit → plugin saves state.
@@ -1201,6 +1222,7 @@ fn main() {
         .manage(m013b::SearchRegistry::default())
         .manage(PendingOpens { explicit_new_editor, ..Default::default() })
         .manage(m001_editor_windows::EditorWindows::default())
+        .manage(m001_cli_channel::CliBridge::default())
         .manage(m001_editor_sessions::EditorSessions::default())
         .manage(m001_save_close::AppQuit::default())
         .manage(m045_ext::ExtRegistry::new())
@@ -1211,6 +1233,10 @@ fn main() {
         .build(context)
         .expect("error while building tauri application")
         .run(|app, event| {
+            #[cfg(not(feature = "app-store"))]
+            if matches!(event, tauri::RunEvent::Exit) {
+                m001_cli_channel::shutdown();
+            }
             if let tauri::RunEvent::ExitRequested { api, code: _code, .. } = &event {
                 let state = tauri::Manager::state::<PendingOpens>(app);
                 if state.quit_approved.load(std::sync::atomic::Ordering::SeqCst) {

@@ -57,7 +57,7 @@ minisign-verify = "0.3"
 sha2 = "0.11"
 trash = "5"
 rand = "0.10"
-tokio = { version = "1", features = ["sync", "rt", "time", "net", "macros"] }
+tokio = { version = "1", features = ["sync", "rt", "time", "net", "macros", "io-util"] }
 axum = "0.8"
 signal-hook = "0.4"
 raw-window-handle = "0.6"
@@ -84,7 +84,7 @@ core-foundation-sys = "0.8"
 windows-version = "0.100"
 webview2-com = "0.39"
 windows-core = "0.62"
-windows-sys = { version = "0.61", features = ["Win32_Security_Authorization", "Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_Threading", "Win32_System_Memory"] }
 
 [dev-dependencies]
 # C-SEC-AUDIT-FIXES: runtime-generic handler/event fixtures without a webview.

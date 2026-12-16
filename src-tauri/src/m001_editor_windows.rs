@@ -57,6 +57,7 @@
 //   DocumentTransition - Renderer acknowledgement or release for one native ticket.
 //   mt_document_transition - Accept document lifecycle operations from the ticket's editor.
 //   EditorWindows::target_for_session - Resolve a stable saved identity to its current native lifetime.
+//   EditorWindows::cli_snapshot - Label, readiness and focus order of every editor for mark cli window resolution.
 //   EditorWindows::await_ready - Wait for the exact editor to register its listeners.
 //   EditorWindows::adopted_owner - Resolve the current editor for a canonical open document.
 //   EditorWindows::take_window_close - Consume only the matching pending close request.
@@ -534,6 +535,19 @@ impl EditorWindows {
         {
             entry.focus_order = self.focus_sequence.fetch_add(1, Ordering::Relaxed) + 1;
         }
+    }
+
+    /// (label, ready, focus order) of every registered editor, for `mark cli`
+    /// window resolution. Read-only: no document state is kept here.
+    pub(crate) fn cli_snapshot(&self) -> Vec<(String, bool, u64)> {
+        let mut windows: Vec<(String, bool, u64)> = self
+            .lock()
+            .windows
+            .values()
+            .map(|entry| (entry.target.label().to_string(), *entry.ready.borrow(), entry.focus_order))
+            .collect();
+        windows.sort();
+        windows
     }
 
     pub(crate) fn attention_target(&self) -> Option<EditorTarget> {

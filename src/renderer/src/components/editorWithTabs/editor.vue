@@ -472,6 +472,7 @@ import { useLayoutStore } from '@/store/layout'
 import { useNotificationsStore } from '@/store/notifications'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
+import { placeCursorAtLine } from '../../util/cliCursor'
 
 import 'muya/themes/default.css'
 import '@/assets/themes/codemirror/one-dark.css'
@@ -3217,6 +3218,30 @@ const handleCollectPosition = ({ id } = {}) => {
   }
 }
 bus.on('mt::collect-position', handleCollectPosition)
+
+// START_BLOCK_CLI_GOTO_LINE
+// C-AGENT-CLI T-050: `mark cli goto/open` moves the cursor of the rendered tab
+// to a markdown source line. Cursor and scroll only: no text edit, no history
+// entry, no dirty flag. Silent until this surface renders the requested tab, so
+// the caller retries; the answer is the cursor read back from the editor.
+const handleCliGotoLine = ({ id, line, respond } = {}) => {
+  if (typeof respond !== 'function') return
+  if (!id || id !== renderedTabId || !editor.value?.contentState) return
+  try {
+    const point = placeCursorAtLine(editor.value.contentState, line)
+    if (!point) {
+      respond({ ok: false })
+      return
+    }
+    scrollToCursor()
+    respond({ ok: true, cursor: editor.value.contentState.getMuyaIndexCursor?.()?.focus || null })
+  } catch (e) {
+    console.warn(`[Editor][cli][BLOCK_CLI_GOTO_FAILED] ${e}`)
+    respond({ ok: false })
+  }
+}
+bus.on('mt::cli-goto-line', handleCliGotoLine)
+// END_BLOCK_CLI_GOTO_LINE
 // END_BLOCK_POSITION_FLUSH_DEBOUNCE
 
 // START_BLOCK_EXPERIMENTAL_PROGRESSIVE_ORCHESTRATION
@@ -4337,6 +4362,7 @@ onBeforeUnmount(() => {
     anchorWidthObserver = null
   }
   bus.off('mt::collect-position', handleCollectPosition)
+  bus.off('mt::cli-goto-line', handleCliGotoLine)
   bus.off('file-loaded', setMarkdownToEditor)
   bus.off('invalidate-image-cache', handleInvalidateImageCache)
   bus.off('undo', diffGuarded.handleUndo)
@@ -4367,6 +4393,7 @@ onBeforeUnmount(() => {
   bus.off('deleteParagraph', diffGuarded.handleParagraph)
   bus.off('insertParagraph', diffGuarded.handleInsertParagraph)
   bus.off('scroll-to-header', scrollToHeader)
+  bus.off('mt::cli-goto-line', handleCliGotoLine)
   bus.off('screenshot-captured', diffGuarded.handleScreenShot)
   bus.off('switch-spellchecker-language', switchSpellcheckLanguage)
   bus.off('open-command-spellchecker-switch-language', openSpellcheckerLanguageCommand)

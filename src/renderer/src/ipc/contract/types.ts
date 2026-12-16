@@ -91,6 +91,7 @@ export interface RecentRemoval extends DatedRecent {
  */
 export type CommandName =
   | 'mt::cancel_window_close'
+  | 'mt::cli_reply'
   | 'mt::cmd_new_editor_window'
   | 'mt::commit_editor_session'
   | 'mt::confirm_editor_restore_folders'
@@ -228,6 +229,7 @@ interface EditorSessionSnapshot {
 
 export interface CommandMap {
   'mt::cancel_window_close': { args: { request: string }; result: boolean }
+  'mt::cli_reply': { args: { requestId: string; response: unknown }; result: boolean }
   'mt::cmd_new_editor_window': { args: Record<string, never>; result: void }
   'mt::commit_editor_session': { args: { revision: number; snapshot: EditorSessionSnapshot }; result: void }
   'mt::confirm_editor_restore_folders': { args: { token: string; count: number }; result: boolean }

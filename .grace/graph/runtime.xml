@@ -6,6 +6,7 @@
       <LegacySources>docs/knowledge-graph.xml; docs/development-plan.xml</LegacySources>
     </ProjectMetadata>
     <M-001>
+      <SummaryDelta>C-AGENT-CLI T-020/T-030: m001_cli_channel owns an owner-only control channel (Unix socket 0600 with peer-uid check, Windows named pipe with a current-user-only DACL) published through a cli-endpoint.json descriptor under the profile data root with stale-PID detection. Requests are length-prefixed frames with bounded sizes and deadlines; hello negotiates the protocol; window targeting uses the editor label (default is the most recently focused ready editor; a named missing window is exit 8). A request reaches the addressed renderer as the private mt::cli-request event and is answered through the one registered mt::cli_reply command correlated by request id; Rust keeps no document state. The store edition compiles the listener out and opens no socket.</SummaryDelta>
       <SummaryDelta>C-EDITOR-CLOSE-OPEN-HANDOFF: individual Close consumes its correlated token and freezes the exact recipient together. An already admitted unadopted external claim holds its canonical path until the native Close resolves. Retirement reuses the original external retry, while failure resumes the same claim and editor.</SummaryDelta>
       <SummaryDelta>C-FS-ATOMIC-DOCUMENT-WRITE: the snapshot command propagates uncertainty of directory durability as a failed acknowledgement after complete publication, leaving the editor save checkpoint and adoption transaction pending a successful save.</SummaryDelta>
       <SummaryDelta>C-EDITOR-MULTIWINDOW T-005: Close waits once for the exact starting renderer and then enters the normal approval channel or shows a native startup notice. Quit names the starting editor in its native admission outcome and shows the same notice without discarding any editor state.</SummaryDelta>
@@ -106,6 +107,7 @@
         <Source>src-tauri/src/m001_save_close.rs</Source>
         <Source>src-tauri/src/m001_editor_windows.rs</Source>
         <Source>src-tauri/src/m001_editor_sessions.rs</Source>
+        <Source>src-tauri/src/m001_cli_channel.rs</Source>
       </Sources>
       <Observability>
         <LogPrefix>[TauriShell]</LogPrefix>
@@ -2674,6 +2676,7 @@
           <SummaryDelta>C-SEC-SAVE-HANDLE: check_path semantics unchanged (stdlib-only); the shared writer now calls it a second time immediately before the open and denies when the canonical answer changed in the race window.</SummaryDelta>
 </M-010>
     <M-011>
+      <SummaryDelta>C-AGENT-CLI T-030..T-050: the editor window answers native `mark cli` requests (workspaces, docs, active, find-doc, goto) from the editor, project and pinned stores through util/cliBridge.js. active reports cursor, selection, scroll and the buffer hash against the disk hash; buffer text only on request with a cap and truncated flag. Navigation goes through util/cliCursor.js (one marker export maps a source line to a muya block) and the existing tab selection; it never edits text, saves or marks a document dirty.</SummaryDelta>
       <SummaryDelta>C-READING-POSITION-CAS: a reading position save, rename or prune retries from the latest committed value after a peer edit.</SummaryDelta>
       <SummaryDelta>C-COLD-OPEN-POSITION-SNAPSHOT: apply a ticketed startup position before selection. Ordinary opens continue to wait on the serialized position read.</SummaryDelta>
       <SummaryDelta>C-EDITOR-TAB-STRIP-DEFAULT T-030: the document information disclosure restores its trigger on Escape and consumes the matching key release before the document-wide Find handler can take focus. Modal Escape and native outside-pointer focus remain with their owners.</SummaryDelta>
@@ -3652,6 +3655,10 @@
         <Source>src/renderer/src/prefComponents/common/select/index.vue</Source>
         <Source>src/renderer/src/prefComponents/tabs/general/config.js</Source>
         <Source>tests/e2e/settings-shell.spec.ts</Source>
+        <Source>src/renderer/src/util/cliBridge.js</Source>
+        <Source>src/renderer/src/util/cliCursor.js</Source>
+        <Source>tests/renderer/util/cliBridge.test.js</Source>
+        <Source>tests/renderer/util/cliCursor.test.js</Source>
       </Sources>
       <Observability>
         <LogPrefix>[Renderer]</LogPrefix>
@@ -7100,6 +7107,7 @@ C-TABLE-BAR-MENU-OVERLAP (2026-11-09): the table drag-pill
       <LegacySource>docs/knowledge-graph.xml: M-019; docs/development-plan.xml: M-019</LegacySource>
     </M-019>
     <M-020>
+      <SummaryDelta>C-AGENT-CLI T-010/T-020: `mark cli` is a reserved subcommand family with its own parser (hello, status, workspaces, docs, active, open, goto; global --json, --window, --timeout, --no-launch, --protocol, --text) detected from argv[1] before the legacy parser; the legacy flags keep their exact meaning. The client resolves argv paths, finds or launches Mark, negotiates the protocol with hello and prints one JSON envelope or human text, with the exit-code table 0-9 pinned in m020_cli_proto.</SummaryDelta>
       <Name>mt-cli-flags</Name>
       <DisplayName>mt-cli-flags</DisplayName>
       <Type>UTILITY</Type>
@@ -7158,6 +7166,9 @@ C-TABLE-BAR-MENU-OVERLAP (2026-11-09): the table drag-pill
         <Source>src-tauri/src/m020_cli.rs</Source>
         <KnowledgeGraphPath>src-tauri/src/m020_cli.rs</KnowledgeGraphPath>
         <Tests>src-tauri/src/m020_cli.rs (#[cfg(test)])</Tests>
+        <Source>src-tauri/src/m020_cli_proto.rs</Source>
+        <Source>src-tauri/src/m020_cli_client.rs</Source>
+        <Source>src-tauri/src/m020_cli_endpoint.rs</Source>
       </Sources>
       <Observability>
         <LogPrefix>[Cli]</LogPrefix>
@@ -7696,6 +7707,7 @@ C-TABLE-BAR-MENU-OVERLAP (2026-11-09): the table drag-pill
       </ChangeRefs>
     </M-047>
 
+      <SummaryDelta>C-AGENT-CLI T-020: the descriptor gains agentCli (true in desktop builds, false in the store edition, which answers mark cli with exit 7).</SummaryDelta>
     <M-048>
       <Name>BuildMode</Name>
       <DisplayName>build-mode descriptor</DisplayName>

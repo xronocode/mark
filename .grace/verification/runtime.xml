@@ -3,6 +3,7 @@
     <V-M-001>
       <Priority>critical</Priority>
       <Commands>
+        <Command>cargo test --manifest-path src-tauri/Cargo.toml m001_cli_channel</Command>
         <Command>cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m001_validate</Command>
         <Command>cargo test --manifest-path src-tauri/Cargo.toml --locked --offline --bin mark m_v1_compat::tests</Command>
         <Command>cargo test --manifest-path src-tauri/Cargo.toml --bin mark m001_save_close::tests</Command>
@@ -20,6 +21,7 @@
       <Command>cargo test --manifest-path src-tauri/Cargo.toml --bin mark link_click_</Command>
       </Commands>
       <Scenarios>
+        <Scenario>C-AGENT-CLI T-020/T-030: hello negotiation (overlap, no overlap), unknown command exit 6 with a hint, unknown window exit 8 without fallback, default window is the most recently focused ready editor and is echoed, silent renderer exit 9, booting app waits then exit 9, open of a missing file exit 5 before any window is touched, open routed through the existing open route reports created and reuses an existing owner, goto not found passes through, docs survives a silent window, reply correlation drops unknown, expired and foreign request ids, oversize and malformed frames are refused, a real owner-only socket with the descriptor and removal on shutdown.</Scenario>
         <Scenario>C-EDITOR-CLOSE-OPEN-HANDOFF: exercise pending attachment and expiry, close rollback, native retirement, stale tokens and Quit isolation in the close_open_handoff native suite. Repeat the physical Close on installed Windows with the actual pending editor recipient and a single successful peer retry.</Scenario>
         <Scenario>Compare browser and native session fixtures for per-editor writes, duplicate revision refusal and the primary-only legacy projection.</Scenario>
         <Scenario>C-EDITOR-MULTIWINDOW T-005: queue Close before editor readiness, preserve its priority over Quit at the handshake and continue through the original prompt. Prove readiness timeout, one native notice, retry, and stale-lifetime isolation. In the installed application check the native Close and Quit notice while a renderer is stalled.</Scenario>
@@ -54,6 +56,10 @@
       <scenario-security-stabilization-001>C-SEC-AUDIT-FIXES: The registered compatibility link command is fenced before opener access; link_click_refuses_bare_command, link_click_refuses_prefixed_command, link_click_opens_document_sibling, link_click_refuses_escape_from_document_dir and link_click_http_unchanged exercise the real validation seam in m_v1_compat.rs.</scenario-security-stabilization-001>
       </Scenarios>
       <Markers>
+        <Marker>[CliChannel][start][BLOCK_CLI_CHANNEL_PUBLISHED]</Marker>
+        <Marker>[CliChannel][reply][BLOCK_CLI_REPLY_DROPPED id=ID]</Marker>
+        <Marker>[CliChannel][ask][BLOCK_CLI_RENDERER_SILENT op=OP window=LABEL]</Marker>
+        <Marker>[CliChannel][accept][BLOCK_CLI_PEER_REFUSED]</Marker>
         <Marker>[m001][lifecycle][BLOCK_EDITOR_READY_WAIT]</Marker>
         <Marker>[m001][lifecycle][BLOCK_OS_QUIT_INTERCEPTED]</Marker>
         <Marker>[m001][lifecycle][BLOCK_OS_QUIT_REPLIED approved]</Marker>
@@ -3405,6 +3411,7 @@
     <V-M-011>
       <Priority>critical</Priority>
       <Commands>
+        <Command>node node_modules/vitest/vitest.mjs run tests/renderer/util/cliBridge.test.js tests/renderer/util/cliCursor.test.js</Command>
         <Command>node node_modules/vitest/vitest.mjs run tests/renderer/store/preferences-write-truth.test.js tests/renderer/components/titleBar-popover.test.js tests/renderer/contextMenu/pin-menus.test.js</Command>
         <Command>node node_modules/@playwright/test/cli.js test tests/e2e/compact-windows-fit.spec.ts tests/e2e/recently-closed.spec.ts --project=chromium --project=webkit-tab-strip</Command>
         <Command>node node_modules/vitest/vitest.mjs run tests/renderer/util/editor-tab-visibility.test.js tests/renderer/util/editor-tab-order.test.js --coverage.enabled --coverage.include=src/renderer/src/util/editorTabVisibility.js --coverage.include=src/renderer/src/util/editorTabOrder.js --coverage.thresholds.perFile --coverage.thresholds.statements=100 --coverage.thresholds.lines=100 --coverage.thresholds.functions=100 --coverage.thresholds.branches=100</Command>
@@ -3626,6 +3633,7 @@
         <Command>node node_modules/vitest/vitest.mjs run tests/renderer/webkit-floor.test.js</Command>
       </Commands>
       <Scenarios>
+        <Scenario>C-AGENT-CLI T-040/T-050: workspaces, docs, active (cursor, selection, scroll, buffer hash against disk hash with CRLF and BOM ignored, text only on request, capped, truncated flag), heading parsing outside fences and front matter, slug-first then exact-text lookup with the remaining matches listed, not-found for a missing heading or an out-of-range line changes nothing, goto activates another tab, navigation never calls save or content-change, the line-to-block mapping leaves block text untouched, and the mt::cli-request listener replies through mt::cli_reply. The editor-window listener count is 19.</Scenario>
         <Scenario>FIX-292-WEBKIT-FLOOR: tests/renderer/webkit-floor.test.js forbids Object.hasOwn, findLast and findLastIndex in renderer sources (macOS 12.0 WebKit floor).</Scenario>
         <Scenario>C-FS-ATOMIC-DOCUMENT-WRITE review round 3: tests/renderer/util/document-operations.test.js case 'an incompatible destination refusal keeps the document dirty and explains the refusal' covers the MT_FS_INCOMPATIBLE_DESTINATION refusal and its localized notice; tests/renderer/i18n/locale-keys.test.js covers the new keys.</Scenario>
         <Scenario>C-QUICK-OPEN-DEBOUNCE-FIXTURE: unloading cancels and rejects the pending debounce. The test awaits rejection and verifies no later file walk starts.</Scenario>
@@ -11743,9 +11751,11 @@
     <V-M-020>
       <Priority>medium</Priority>
       <Commands>
+        <Command>cargo test --manifest-path src-tauri/Cargo.toml m020_cli</Command>
         <Command>cargo test --manifest-path src-tauri/Cargo.toml cli</Command>
       </Commands>
       <Scenarios>
+        <Scenario>C-AGENT-CLI T-010: the mark cli grammar (every verb, global options before and after the verb, usage errors exit 2, help exit 0, a file named cli is addressed as ./cli), the response envelope and the exit-code table 0-9, human mode derived from the result, stdout carrying only the result and stderr one prefixed line per diagnostic, and the client against a fake channel: hello negotiation, launch-on-demand once, --no-launch exit 3, launch failure exit 3, stale descriptor exit 3, timeout exit 4, no protocol overlap exit 6 with both ranges, store edition exit 7 without connecting. The legacy flag tests are unchanged and still pass.</Scenario>
         <Scenario>C-EDITOR-MULTIWINDOW T-006: forwarded argv consumes the executable as argv zero, preserves the file order and rejects combining an explicit new window with a folder destination.</Scenario>
         <Scenario>
           scenario-1: All 6 flags parsed: --safe, --user-data-dir, --debug,
@@ -13139,6 +13149,7 @@
     <V-M-048>
       <Priority>high</Priority>
       <Commands>
+        <Command>cargo test --manifest-path src-tauri/Cargo.toml --features app-store m048_build_mode</Command>
         <Command>
           cd src-tauri &amp;&amp; cargo test --bin mark --manifest-path
           src-tauri/Cargo.toml m048
@@ -13147,6 +13158,7 @@
         <Command>npx vitest run tests/renderer/editions-doc.test.js</Command>
       </Commands>
       <Scenarios>
+        <Scenario>C-AGENT-CLI T-020: desktop builds advertise agentCli; the store build advertises false, answers mark cli with exit 7 and the listener functions do not exist in that build, so no socket can be opened.</Scenario>
         <Scenario>
           scenario-1: desktop build reports mode=desktop with every flag
           true; app-store build reports mode=app-store with every

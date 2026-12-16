@@ -5,12 +5,13 @@
     "file": "src/renderer/src/ipc/contract/types.ts",
     "generated_from": "CommandMap interface"
   },
-  "generated_at": "2026-12-06T20:36:39.704Z",
+  "generated_at": "2026-12-16T10:19:03.803Z",
   "counts": {
-    "commands": 69,
-    "error_codes": 4
+    "commands": 70,
+    "error_codes": 5
   },
   "error_codes": [
+    "MT_IPC_BACKEND",
     "MT_IPC_TIMEOUT",
     "MT_IPC_UNKNOWN_CHANNEL",
     "MT_IPC_UNKNOWN_COMMAND",
@@ -19,6 +20,14 @@
   "channels": [
     {
       "name": "mt::cancel_window_close",
+      "direction": "renderer->main",
+      "transport": "invoke",
+      "layer": "M-013-A",
+      "has_args": true,
+      "has_result": true
+    },
+    {
+      "name": "mt::cli_reply",
       "direction": "renderer->main",
       "transport": "invoke",
       "layer": "M-013-A",
