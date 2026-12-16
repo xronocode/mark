@@ -7,3 +7,7 @@ The first task reads an exact-path position entry from the committed preferences
 The second task defines a reducer path that applies the snapshot while the normal preference read stays pending. Manual reopen still waits for its serialized restore. The bootstrap listener ordering (native begin, tab commit, native commit, then position pruning, including refusal and legacy delivery) is covered by the vitest suites for `bootstrap-ipc`, `editor-position-memory` and `file-position-store`. Verification anchors are V-M-005, V-M-011 and V-M-025.
 
 The candidate's full regression passed these commands on the frozen 2.9.2 candidate; the release-train acceptance journal records the per-condition evidence.
+
+## Rerun on the 2.9.2 main head
+
+The `cold_open_position` Rust test passes. The `bootstrap-ipc`, `editor-position-memory` and `file-position-store` suites pass (51 tests). The production build passes.

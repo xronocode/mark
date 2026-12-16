@@ -1,4 +1,4 @@
-<GraceChangeSpec graceVersion="4.0" status="approved">
+<GraceChangeSpec graceVersion="4.0" status="applied">
   <C-COMPACT-AA-KEYBOARD-ORIGIN>
     <Name>Start the compact Aa focus test from the title bar</Name>
     <Created>2026-12-09</Created>

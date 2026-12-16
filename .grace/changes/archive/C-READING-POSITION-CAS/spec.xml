@@ -1,4 +1,4 @@
-<GraceChangeSpec graceVersion="4.0" status="approved">
+<GraceChangeSpec graceVersion="4.0" status="applied">
   <C-READING-POSITION-CAS>
     <Name>Preserve concurrent editor reading positions</Name>
     <Created>2026-12-08</Created>

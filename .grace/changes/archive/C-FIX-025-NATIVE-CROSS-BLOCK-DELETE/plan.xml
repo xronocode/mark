@@ -1,4 +1,4 @@
-<GraceChangePlan graceVersion="4.0" status="approved"><C-FIX-025-NATIVE-CROSS-BLOCK-DELETE>
+<GraceChangePlan graceVersion="4.0" status="applied"><C-FIX-025-NATIVE-CROSS-BLOCK-DELETE>
   <ChangeRef>C-FIX-025-NATIVE-CROSS-BLOCK-DELETE</ChangeRef><Created>2026-12-01</Created>
   <IntentSummary>Pin the WebKit destroyed-selection deletion and the stale render range, recover native cross-block deletions from the pre-input cursor, splice the removed range through its untouched neighbours in inputHandler and cutHandler, and gate both engines in the browser.</IntentSummary>
   <ExecutionPolicy>Sequential inside M-012; it shares V-M-012 and the Playwright projects with FIX-012 and C-FIND-SELECTION-CLIPBOARD.</ExecutionPolicy>
