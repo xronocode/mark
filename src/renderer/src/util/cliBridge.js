@@ -15,6 +15,7 @@
 //   parseHeadings - ATX and setext headings of a markdown text with their 1-based lines
 //   findHeading - slug-first, then exact-text heading lookup with the remaining matches
 //   toLineColumn - muya index point to a 1-based line and a scalar-value column
+//   normalizePath - drop the Windows verbatim prefix from a path
 //   capUtf8 - cut text at a UTF-8 byte cap on a character boundary
 //   createCliHandlers - the op table (workspaces, docs, active, find-doc, goto)
 //   installCliBridge - subscribe to mt::cli-request and reply through mt::cli_reply
@@ -88,6 +89,16 @@ export const findHeading = (headings, wanted) => {
 }
 // END_BLOCK_HEADINGS
 
+// START_BLOCK_PATHS
+/** Windows canonical paths may carry the verbatim prefix; the contract uses the ordinary spelling. */
+export const normalizePath = (path) => {
+  if (typeof path !== 'string') return path
+  if (path.startsWith('\\\\?\\UNC\\')) return `\\\\${path.slice(8)}`
+  if (/^\\\\\?\\[A-Za-z]:\\/.test(path)) return path.slice(4)
+  return path
+}
+// END_BLOCK_PATHS
+
 // START_BLOCK_TEXT_HELPERS
 /** Cut `text` to at most `capBytes` UTF-8 bytes on a character boundary. */
 export const capUtf8 = (text, capBytes) => {
@@ -129,11 +140,11 @@ export const createCliHandlers = ({
   const tabs = () => (Array.isArray(editor.displayedTabs) ? editor.displayedTabs : editor.tabs || [])
   const current = () => (editor.currentFile && editor.currentFile.id ? editor.currentFile : null)
   const byId = (id) => (editor.tabs || []).find((tab) => tab.id === id) || null
-  const byPath = (path) => (editor.tabs || []).find((tab) => tab.pathname && tab.pathname === path) || null
+  const byPath = (path) => (editor.tabs || []).find((tab) => tab.pathname && normalizePath(tab.pathname) === normalizePath(path)) || null
 
   const summary = (tab) => ({
     documentId: tab.id,
-    path: tab.pathname || null,
+    path: tab.pathname ? normalizePath(tab.pathname) : null,
     title: tab.filename || '',
     dirty: tab.isSaved === false,
     active: current()?.id === tab.id,
@@ -150,7 +161,7 @@ export const createCliHandlers = ({
 
   const findDoc = (args) => {
     const tab = args.documentId ? byId(args.documentId) : byPath(args.path)
-    return ok(tab ? { found: true, documentId: tab.id, path: tab.pathname || null } : { found: false })
+    return ok(tab ? { found: true, documentId: tab.id, path: tab.pathname ? normalizePath(tab.pathname) : null } : { found: false })
   }
 
   const liveCursor = (tab) => {
@@ -280,7 +291,7 @@ export const createCliHandlers = ({
       cursor = read.cursor
       if (placed.cursor) cursor = toLineColumn(lines, placed.cursor)
     }
-    const result = { documentId: tab.id, path: tab.pathname || null, line: cursor.line, column: cursor.column, cursor }
+    const result = { documentId: tab.id, path: tab.pathname ? normalizePath(tab.pathname) : null, line: cursor.line, column: cursor.column, cursor }
     if (heading) result.heading = describeHeading(heading)
     if (rest.length) result.matches = rest.map(describeHeading)
     return ok(result)

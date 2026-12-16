@@ -23,6 +23,7 @@
 //   run - the real process entry: attach console, run, print, return the exit status
 //   RealDeps - descriptor discovery, connect and launch for the installed app
 //   resolve_path - argv path to absolute UTF-8 form
+//   strip_verbatim - drop the Windows verbatim prefix from a resolved path
 //   attach_parent_console - Windows: make stdout and stderr reach the caller
 // END_MODULE_MAP
 //
@@ -91,7 +92,23 @@ pub fn resolve_path(path: &Path, cwd: &Path) -> Result<String, String> {
         .unwrap_or(absolute)
         .into_os_string()
         .into_string()
+        .map(|resolved| strip_verbatim(&resolved))
         .map_err(|_| "path is not valid UTF-8".to_string())
+}
+
+/// Windows canonical paths carry the `\\?\` verbatim prefix; callers and the JSON
+/// contract use the ordinary spelling (`D:\dir` or `\\server\share`).
+pub fn strip_verbatim(path: &str) -> String {
+    if let Some(rest) = path.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{rest}");
+    }
+    if let Some(rest) = path.strip_prefix(r"\\?\") {
+        let bytes = rest.as_bytes();
+        if bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'\\' {
+            return rest.to_string();
+        }
+    }
+    path.to_string()
 }
 // END_BLOCK_PATHS
 
@@ -387,6 +404,7 @@ impl Deps for RealDeps {
         // Start-Process -Wait does) would otherwise wait for the app to exit. Leave the job
         // when the job allows it; fall back to staying inside it when it does not.
         const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+        disinherit_standard_handles();
         if cfg!(windows) {
             if let Ok(child) = build(CREATE_BREAKAWAY_FROM_JOB).spawn() {
                 drop(child);
@@ -405,6 +423,31 @@ impl Deps for RealDeps {
     }
 }
 // END_BLOCK_REAL_DEPS
+
+// START_BLOCK_HANDLE_INHERITANCE
+/// Windows creates child processes with handle inheritance on, so the redirected standard
+/// handles of this process (a pipe into `jq`, a file) would be inherited by the launched app
+/// even though its own standard streams are null, and the caller's pipeline or file would stay
+/// open until the app exits. Mark them non-inheritable before the launch; this process is about
+/// to print and exit and does not need them to be inheritable.
+#[cfg(windows)]
+fn disinherit_standard_handles() {
+    use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Console::{GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE};
+    // SAFETY: documented Win32 calls on this process's own standard handles.
+    unsafe {
+        for which in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+            let handle = GetStdHandle(which);
+            if !handle.is_null() && handle != INVALID_HANDLE_VALUE {
+                SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0);
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn disinherit_standard_handles() {}
+// END_BLOCK_HANDLE_INHERITANCE
 
 // START_BLOCK_CONSOLE
 /// Windows: the release binary uses the GUI subsystem and starts without a
@@ -555,6 +598,15 @@ mod tests {
         let mut full = vec!["mark", "cli"];
         full.extend_from_slice(args);
         parse_cli(full).unwrap()
+    }
+
+    #[test]
+    fn verbatim_prefixes_are_stripped_and_other_paths_are_untouched() {
+        assert_eq!(strip_verbatim(r"\\?\D:\dir\a.md"), r"D:\dir\a.md");
+        assert_eq!(strip_verbatim(r"\\?\UNC\server\share\a.md"), r"\\server\share\a.md");
+        assert_eq!(strip_verbatim(r"\\?\Volume{1234}\a.md"), r"\\?\Volume{1234}\a.md");
+        assert_eq!(strip_verbatim("/Users/me/a.md"), "/Users/me/a.md");
+        assert_eq!(strip_verbatim(r"C:\x"), r"C:\x");
     }
 
     #[test]

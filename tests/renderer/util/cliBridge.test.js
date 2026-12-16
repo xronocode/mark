@@ -14,7 +14,7 @@
 //   setup - fake stores, bus and disk around the handlers
 // END_MODULE_MAP
 import { describe, it, expect, vi } from 'vitest'
-import { createCliHandlers, installCliBridge, parseHeadings, findHeading, capUtf8, toLineColumn } from '@/util/cliBridge'
+import { createCliHandlers, installCliBridge, parseHeadings, findHeading, capUtf8, toLineColumn, normalizePath } from '@/util/cliBridge'
 
 const sha = async (text) => `h(${text.length}:${text})`
 
@@ -64,6 +64,23 @@ describe('parseHeadings', () => {
     expect(findHeading(headings, 'Setup').first.line).toBe(1)
     expect(findHeading(headings, '#setup').first.line).toBe(1)
     expect(findHeading(headings, 'nope').first).toBeNull()
+  })
+})
+
+describe('Windows verbatim paths', () => {
+  it('strips the verbatim prefix only where it is safe', () => {
+    expect(normalizePath('\\\\?\\D:\\dir\\a.md')).toBe('D:\\dir\\a.md')
+    expect(normalizePath('\\\\?\\UNC\\server\\share\\a.md')).toBe('\\\\server\\share\\a.md')
+    expect(normalizePath('\\\\?\\Volume{1}\\a.md')).toBe('\\\\?\\Volume{1}\\a.md')
+    expect(normalizePath('/Users/me/a.md')).toBe('/Users/me/a.md')
+    expect(normalizePath(null)).toBe(null)
+  })
+
+  it('finds and lists a document whose stored path has the prefix', async () => {
+    const tab = makeTab({ pathname: '\\\\?\\D:\\w\\a.md' })
+    const { handlers } = setup([tab])
+    expect((await handlers.handle('find-doc', { path: 'D:\\w\\a.md' })).result).toMatchObject({ found: true, path: 'D:\\w\\a.md' })
+    expect((await handlers.handle('docs')).result.documents[0].path).toBe('D:\\w\\a.md')
   })
 })
 
