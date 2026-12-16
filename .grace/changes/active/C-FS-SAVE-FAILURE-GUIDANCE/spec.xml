@@ -1,0 +1,37 @@
+<GraceChangeSpec graceVersion="4.0" status="approved">
+  <C-FS-SAVE-FAILURE-GUIDANCE>
+    <Name>Save failure guidance and stale staging cleanup</Name>
+    <Created>2026-12-16</Created>
+    <Summary>Tell the user why a save failed and what to do next, and remove abandoned staging files that a crashed save leaves in document folders. Which saves succeed or fail does not change.</Summary>
+    <Problem>Every save failure other than three known cases shows one generic notice, so a read-only volume, a full disk, a locked file and a missing permission look the same. A process crash between staging and publication leaves a hidden .mark-write-*.tmp file in the document folder, which stays visible in Windows Explorer and is never removed.</Problem>
+    <Goals>
+      <R-CLASSIFY>Classify the failure of a document save into permission denied, read-only location, disk full or over quota, target is a folder, file locked by another program (Windows), hard-linked destination and App Sandbox denial. Every other failure keeps the generic notice.</R-CLASSIFY>
+      <R-NOTICE>Show a dedicated, actionable notice per class in all ten shipped locales through the existing save failure notice and retry action. The document stays open and dirty.</R-NOTICE>
+      <R-SWEEP>After a save that was acknowledged through the pinned-directory writer, remove stale staging files in the folder that save wrote into, under the safe policy in the constraints.</R-SWEEP>
+    </Goals>
+    <Constraints>
+      <Constraint>Classification only renames error codes. No save that succeeds today fails, no save that fails today succeeds, and no fallback, retry or publication step changes.</Constraint>
+      <Constraint>Cleanup deletes a directory entry only when all hold: the name is exactly .mark-write- followed by 32 lowercase hexadecimal digits and .tmp; the entry is a regular file and not a symbolic link or reparse point, read through a no-follow lookup; it has a single hard link; it is owned by the user running Mark (effective user ID on Unix; on Windows the owner security identifier equals that of the staging file created by the same save); and both its modification and status-change times are at least 24 hours old.</Constraint>
+      <Constraint>Cleanup is limited to the one directory held by a successful save. It never recurses, never follows links, never runs for the sandbox replacement route, and examines each directory identity at most once per process. A sweep examines at most 20000 entries and removes at most 64 files.</Constraint>
+      <Constraint>Cleanup is best effort. Any error is logged with a stable marker and ignored. It runs only after the save has been acknowledged and never changes the save result.</Constraint>
+      <Constraint>No new IPC command, entitlement, setting or dependency.</Constraint>
+    </Constraints>
+    <NonGoals>
+      <NonGoal>Automatic retry, a new save route, or changes to the grant model.</NonGoal>
+      <NonGoal>Removing files under other names, other folders, or at startup.</NonGoal>
+      <NonGoal>Changing the durability notice of C-FS-SAVE-DURABILITY-NOTICE.</NonGoal>
+    </NonGoals>
+    <AcceptanceCriteria>
+      <AC-01>A write failure reports one of the classes through a stable code. Unix errno values and Windows error codes for each class are covered by tests, including a full-volume stage failure, a folder at the target path and a hard-linked target.</AC-01>
+      <AC-02>The save notice shows a distinct localized message for each class in all ten locales, each containing the document names and different from the generic notice and from each other.</AC-02>
+      <AC-03>A stale file that matches every rule is removed after a save in its folder. Fresh files, other names, symbolic links, directories, hard-linked files and files of another owner are untouched.</AC-03>
+      <AC-04>A failing sweep does not fail the save, and a directory is swept once per process.</AC-04>
+    </AcceptanceCriteria>
+    <AffectedAreas>
+      <Area>M-002 src-tauri/src/m013b/fs.rs, fs/atomic_write.rs and fs/stale_staging.rs; src-tauri/src/m013b/error.rs</Area>
+      <Area>M-001 src-tauri/src/m001_save_close.rs</Area>
+      <Area>M-011 renderer save notice and static/locales</Area>
+    </AffectedAreas>
+    <VerificationIntent><Check>Rust unit tests for the classifier and the sweep policy, renderer tests for the outcome mapping and the ten-locale inventory.</Check></VerificationIntent>
+  </C-FS-SAVE-FAILURE-GUIDANCE>
+</GraceChangeSpec>

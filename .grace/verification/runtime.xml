@@ -20,6 +20,7 @@
       <Command>cargo test --manifest-path src-tauri/Cargo.toml --bin mark link_click_</Command>
       </Commands>
       <Scenarios>
+        <Scenario>C-FS-SAVE-FAILURE-GUIDANCE: write_failure_tokens tests map each classified native code to its MT_DOCUMENT_* renderer token and keep the generic token for every other code.</Scenario>
         <Scenario>C-EDITOR-CLOSE-OPEN-HANDOFF: exercise pending attachment and expiry, close rollback, native retirement, stale tokens and Quit isolation in the close_open_handoff native suite. Repeat the physical Close on installed Windows with the actual pending editor recipient and a single successful peer retry.</Scenario>
         <Scenario>Compare browser and native session fixtures for per-editor writes, duplicate revision refusal and the primary-only legacy projection.</Scenario>
         <Scenario>C-EDITOR-MULTIWINDOW T-005: queue Close before editor readiness, preserve its priority over Quit at the handshake and continue through the original prompt. Prove readiness timeout, one native notice, retry, and stale-lifetime isolation. In the installed application check the native Close and Quit notice while a renderer is stalled.</Scenario>
@@ -500,6 +501,7 @@
     <V-M-002>
       <Priority>critical</Priority>
       <Commands>
+        <Command>cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark stale_staging</Command>
         <Command>cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark atomic_document_write</Command>
         <Command>cargo test --manifest-path src-tauri/Cargo.toml --bin mark m013b::fs::tests</Command>
         <Command>
@@ -509,6 +511,7 @@
       <Command>cargo test --manifest-path src-tauri/Cargo.toml --bin mark m013b</Command>
       </Commands>
       <Scenarios>
+        <Scenario>C-FS-SAVE-FAILURE-GUIDANCE: write_failure_* tests classify Unix errno and Windows error codes (disk full, quota, read-only, locked, folder at the target) and keep unclassified errors on MT_FS_IO. stale_staging_* tests remove only exact-pattern, 24-hour-old, regular, single-link, user-owned files and leave fresh files, other names, symbolic links, directories, hard-linked files and other owners; a sweep failure never fails the save and a directory is swept once per process.</Scenario>
         <Scenario>C-FS-ATOMIC-DOCUMENT-WRITE: stage creation, partial writes, stage sync and publication failures preserve exact existing bytes or leave a new destination absent. Directory sync failure retains complete new bytes and returns the uncertainty error. Each case checks that the owned stage is gone.</Scenario>
         <Scenario>C-FS-ATOMIC-DOCUMENT-WRITE review round 3: atomic_document_write_reserves_the_name_when_exclusive_rename_is_unsupported and atomic_document_write_keeps_a_winner_when_exclusive_rename_is_unsupported. On a volume without exclusive rename (exFAT, owner decision 2026-12-10) a new name is reserved by an exclusive create; a winner published during staging keeps its bytes.</Scenario>
         <Scenario>C-FS-ATOMIC-DOCUMENT-WRITE review round 3: atomic_document_write_keeps_extended_attributes keeps extended attributes on macOS and user.* attributes on Linux; atomic_document_write_refuses_a_foreign_owner_before_replacement (Linux, manual MARK_TEST_FOREIGN_FILE) refuses a writable file whose owner cannot be restored, before replacement, with MT_FS_INCOMPATIBLE_DESTINATION; volumes with synthetic ownership (vfat, exFAT, drvfs) save normally</Scenario>
@@ -3627,6 +3630,7 @@
         <Command>node node_modules/vitest/vitest.mjs run tests/renderer/webkit-floor.test.js</Command>
       </Commands>
       <Scenarios>
+        <Scenario>C-FS-SAVE-FAILURE-GUIDANCE: the document operation coordinator maps each classified save token to a dedicated reason that keeps the tab dirty, and locale-keys.test.js requires a distinct message with the document names in all ten locales.</Scenario>
         <Scenario>FIX-292-WEBKIT-FLOOR: tests/renderer/webkit-floor.test.js forbids Object.hasOwn, findLast and findLastIndex in renderer sources (macOS 12.0 WebKit floor).</Scenario>
         <Scenario>C-FS-ATOMIC-DOCUMENT-WRITE review round 3: tests/renderer/util/document-operations.test.js case 'an incompatible destination refusal keeps the document dirty and explains the refusal' covers the MT_FS_INCOMPATIBLE_DESTINATION refusal and its localized notice; tests/renderer/i18n/locale-keys.test.js covers the new keys.</Scenario>
         <Scenario>C-QUICK-OPEN-DEBOUNCE-FIXTURE: unloading cancels and rejects the pending debounce. The test awaits rejection and verifies no later file walk starts.</Scenario>
