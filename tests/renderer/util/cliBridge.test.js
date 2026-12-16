@@ -4,7 +4,7 @@
 //            the no-edit guarantee, text caps and the request/reply wiring.
 //   SCOPE: createCliHandlers, parseHeadings, capUtf8, installCliBridge against fake stores.
 //   DEPENDS: src/renderer/src/util/cliBridge.js
-//   LINKS: .grace/changes/active/C-AGENT-CLI/spec.xml R-6, R-12, R-13; V-M-011.
+//   LINKS: .grace/changes/archive/C-AGENT-CLI/spec.xml R-6, R-12, R-13; V-M-011.
 //   ROLE: TEST
 //   MAP_MODE: LOCALS
 // END_MODULE_CONTRACT

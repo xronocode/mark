@@ -9,7 +9,7 @@
 //            (the listener lives in m001_cli_channel). The file and the socket
 //            are readable and writable by the owning OS user only.
 //   DEPENDS: serde_json, sha2, rustix (unix), std::fs.
-//   LINKS:   .grace/changes/active/C-AGENT-CLI/spec.xml R-5, R-8, R-10;
+//   LINKS:   .grace/changes/archive/C-AGENT-CLI/spec.xml R-5, R-8, R-10;
 //            .grace/graph runtime M-020; .grace/verification runtime V-M-020.
 //   ROLE:    RUNTIME
 //   MAP_MODE: EXPORTS

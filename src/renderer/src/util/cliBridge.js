@@ -7,7 +7,7 @@
 //            cursor and the selected tab. Never edits text, saves, closes, or marks a document dirty.
 //            Native owns timeouts, correlation and window resolution; this module only answers.
 //   DEPENDS: stores (editor, project, pinned), bus, fs read, muya GitHub slug, ipcInvoke (mt::cli_reply).
-//   LINKS:   .grace/changes/active/C-AGENT-CLI/spec.xml R-6, R-12, R-13; .grace/verification/runtime.xml V-M-011.
+//   LINKS:   .grace/changes/archive/C-AGENT-CLI/spec.xml R-6, R-12, R-13; .grace/verification/runtime.xml V-M-011.
 //   ROLE:    RUNTIME
 //   MAP_MODE: EXPORTS
 // END_MODULE_CONTRACT

@@ -3,7 +3,7 @@
 //   PURPOSE: Pin the source-line to editor-cursor mapping used by `mark cli goto/open`.
 //   SCOPE: placeCursorAtLine and mapLinesToBlocks over a block tree, the no-edit guarantee.
 //   DEPENDS: src/renderer/src/util/cliCursor.js, muya ExportMarkdown.
-//   LINKS: .grace/changes/active/C-AGENT-CLI/spec.xml R-13; V-M-011.
+//   LINKS: .grace/changes/archive/C-AGENT-CLI/spec.xml R-13; V-M-011.
 //   ROLE: TEST
 //   MAP_MODE: LOCALS
 // END_MODULE_CONTRACT

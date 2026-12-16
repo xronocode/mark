@@ -1,4 +1,4 @@
-<GraceChangePlan graceVersion="4.0" status="approved">
+<GraceChangePlan graceVersion="4.0" status="applied">
   <C-AGENT-CLI>
     <IntentSummary>Deliver the mark cli request/response channel and the read-and-navigate verbs in increments: pinned contract, owner-only channel, renderer bridge, read verbs, navigate verbs, Windows console, a real-app VM end-to-end driver, then durable evidence. No document edits, no MCP, no dependency on the loopback server.</IntentSummary>
     <BaselineAssertions>

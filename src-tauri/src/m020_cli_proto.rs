@@ -8,7 +8,7 @@
 //   SCOPE:   Pure data and codec. No sockets, no Tauri, no filesystem. Shared by
 //            the client (m020_cli_client) and the app-side channel (m001_cli_channel).
 //   DEPENDS: serde, serde_json.
-//   LINKS:   .grace/changes/active/C-AGENT-CLI/spec.xml R-2, R-3, R-4, R-9, R-12;
+//   LINKS:   .grace/changes/archive/C-AGENT-CLI/spec.xml R-2, R-3, R-4, R-9, R-12;
 //            .grace/graph runtime M-020; .grace/verification runtime V-M-020.
 //   ROLE:    RUNTIME
 //   MAP_MODE: EXPORTS

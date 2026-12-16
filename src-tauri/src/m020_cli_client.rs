@@ -10,7 +10,7 @@
 //            only the result; diagnostics go to stderr, one prefixed line each.
 //   DEPENDS: m020_cli (grammar), m020_cli_proto (envelope, codes, frames),
 //            m020_cli_endpoint (descriptor, connect), windows-sys (console attach).
-//   LINKS:   .grace/changes/active/C-AGENT-CLI/spec.xml R-1..R-4, R-8..R-11, R-14;
+//   LINKS:   .grace/changes/archive/C-AGENT-CLI/spec.xml R-1..R-4, R-8..R-11, R-14;
 //            .grace/graph runtime M-020; .grace/verification runtime V-M-020.
 //   ROLE:    RUNTIME
 //   MAP_MODE: EXPORTS

@@ -14,7 +14,7 @@
 //   DEPENDS: m020_cli_proto (envelope, codes, frames), m020_cli_endpoint
 //            (descriptor, address), m001_editor_windows (window registry),
 //            tokio (net, sync, time, io-util), tauri.
-//   LINKS:   .grace/changes/active/C-AGENT-CLI/spec.xml R-5..R-14;
+//   LINKS:   .grace/changes/archive/C-AGENT-CLI/spec.xml R-5..R-14;
 //            .grace/graph runtime M-001; .grace/verification runtime V-M-001.
 //   ROLE:    RUNTIME
 //   MAP_MODE: EXPORTS

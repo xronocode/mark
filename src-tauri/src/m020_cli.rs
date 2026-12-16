@@ -9,7 +9,7 @@
 //            with the parsed intent. Designed so tests can construct synthetic argv.
 //   DEPENDS: clap = "4" with derive.
 //   LINKS:   .grace/graph/runtime.xml M-020; .grace/verification/runtime.xml V-M-020;
-//            .grace/changes/active/C-AGENT-CLI/spec.xml R-1.
+//            .grace/changes/archive/C-AGENT-CLI/spec.xml R-1.
 //   ROLE:    RUNTIME
 //   MAP_MODE: EXPORTS
 // END_MODULE_CONTRACT

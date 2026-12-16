@@ -1,4 +1,4 @@
-<GraceChangeSpec graceVersion="4.0" status="approved">
+<GraceChangeSpec graceVersion="4.0" status="applied">
   <C-AGENT-CLI>
     <Name>Agent CLI: a request/response command channel to the running Mark instance (contract and read-and-navigate)</Name>
     <Created>2026-12-15</Created>

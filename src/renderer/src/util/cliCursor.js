@@ -6,7 +6,7 @@
 //   SCOPE:   Pure map from a source line to a muya block and offset, plus the one write of the
 //            muya cursor. Reads the block tree only; the block texts are restored before returning.
 //   DEPENDS: muya ExportMarkdown and the cursor marker constant.
-//   LINKS:   .grace/changes/active/C-AGENT-CLI/spec.xml R-12, R-13; V-M-011.
+//   LINKS:   .grace/changes/archive/C-AGENT-CLI/spec.xml R-12, R-13; V-M-011.
 //   ROLE:    RUNTIME
 //   MAP_MODE: EXPORTS
 // END_MODULE_CONTRACT
