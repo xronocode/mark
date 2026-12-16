@@ -1,4 +1,4 @@
-<GraceChangePlan graceVersion="4.0" status="approved">
+<GraceChangePlan graceVersion="4.0" status="applied">
   <C-FS-SAVE-FAILURE-GUIDANCE>
     <IntentSummary>Classify write failures at the native boundary, show an actionable notice per class, and sweep stale staging files after a successful save.</IntentSummary>
     <BaselineAssertions><MustExist><Value>M-001</Value></MustExist><MustExist><Value>M-002</Value></MustExist><MustExist><Value>M-011</Value></MustExist></BaselineAssertions>

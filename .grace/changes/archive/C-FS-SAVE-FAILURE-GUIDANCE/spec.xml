@@ -1,4 +1,4 @@
-<GraceChangeSpec graceVersion="4.0" status="approved">
+<GraceChangeSpec graceVersion="4.0" status="applied">
   <C-FS-SAVE-FAILURE-GUIDANCE>
     <Name>Save failure guidance and stale staging cleanup</Name>
     <Created>2026-12-16</Created>

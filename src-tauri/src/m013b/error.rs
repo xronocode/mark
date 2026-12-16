@@ -15,6 +15,8 @@
 //     MT_FS_PERM_DENIED, MT_FS_NOT_REGULAR, MT_FS_IO codes + factory
 //     constructors for M-002 fs commands. Renderer M-013-A mapInvokeError
 //     branches on `code` to surface different UX (toast vs path dialog).
+//   - C-FS-SAVE-FAILURE-GUIDANCE T-001: from_write_io classifies document write failures (disk full,
+//     read-only, locked, folder at the target); from_io is unchanged.
 
 use crate::m010_security::SecurityError;
 use serde::Serialize;
@@ -35,6 +37,64 @@ pub const MT_FS_PERM_DENIED: &str = "MT_FS_PERM_DENIED";
 pub const MT_FS_NOT_REGULAR: &str = "MT_FS_NOT_REGULAR";
 pub const MT_FS_IO: &str = "MT_FS_IO";
 pub const MT_FS_WRITE_DURABILITY_UNCERTAIN: &str = "MT_FS_WRITE_DURABILITY_UNCERTAIN";
+// C-FS-SAVE-FAILURE-GUIDANCE: classes of a failed document write. Only the
+// writer constructor `from_write_io` produces them; `from_io` is unchanged.
+pub const MT_FS_DISK_FULL: &str = "MT_FS_DISK_FULL";
+pub const MT_FS_READ_ONLY: &str = "MT_FS_READ_ONLY";
+pub const MT_FS_LOCKED: &str = "MT_FS_LOCKED";
+pub const MT_FS_IS_DIRECTORY: &str = "MT_FS_IS_DIRECTORY";
+
+/// Message of the refusal to replace a file that has other hard links. The
+/// document save boundary recognizes it to show a dedicated notice.
+pub const HARD_LINK_REFUSAL: &str = "Atomic saving cannot preserve the existing hard links";
+
+/// The process runs in an App Sandbox container (Mac App Store build).
+pub fn app_sandboxed() -> bool {
+    std::env::var_os("APP_SANDBOX_CONTAINER_ID").is_some()
+}
+
+// START_CONTRACT: classify_write_failure
+//   PURPOSE: Name the class of a failed document write from its error kind and raw OS code.
+//   INPUTS: error kind, raw OS code when present, and whether the code is a Windows system error.
+//   OUTPUTS: one of the classified MT_FS_* codes, or None when the failure is not classified.
+// END_CONTRACT: classify_write_failure
+pub(crate) fn classify_write_failure(
+    kind: std::io::ErrorKind,
+    raw: Option<i32>,
+    windows: bool,
+) -> Option<&'static str> {
+    use std::io::ErrorKind;
+    match kind {
+        ErrorKind::StorageFull | ErrorKind::QuotaExceeded => return Some(MT_FS_DISK_FULL),
+        ErrorKind::ReadOnlyFilesystem => return Some(MT_FS_READ_ONLY),
+        ErrorKind::IsADirectory => return Some(MT_FS_IS_DIRECTORY),
+        _ => {}
+    }
+    let raw = raw?;
+    if windows {
+        return match raw {
+            // ERROR_HANDLE_DISK_FULL, ERROR_DISK_FULL
+            39 | 112 => Some(MT_FS_DISK_FULL),
+            // ERROR_WRITE_PROTECT
+            19 => Some(MT_FS_READ_ONLY),
+            // ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION, ERROR_USER_MAPPED_FILE
+            32 | 33 | 1224 => Some(MT_FS_LOCKED),
+            _ => None,
+        };
+    }
+    // Linux and macOS errno values: ENOSPC, EDQUOT, EROFS, EISDIR.
+    let (enospc, edquot, erofs, eisdir) = if cfg!(target_os = "linux") {
+        (28, 122, 30, 21)
+    } else {
+        (28, 69, 30, 21)
+    };
+    match raw {
+        code if code == enospc || code == edquot => Some(MT_FS_DISK_FULL),
+        code if code == erofs => Some(MT_FS_READ_ONLY),
+        code if code == eisdir => Some(MT_FS_IS_DIRECTORY),
+        _ => None,
+    }
+}
 
 /// Structured error envelope. Tauri serializes this to JSON for the
 /// renderer; M-013-A's invoke.ts maps it to an IpcError with the
@@ -105,12 +165,37 @@ impl IpcError {
         }
     }
 
+    /// Document write failure → typed IpcError. Classified failures (disk full,
+    /// read-only location, locked file, folder at the target) get their own code;
+    /// every other error is exactly what `from_io` returns.
+    pub fn from_write_io(command: &str, io_err: std::io::Error) -> Self {
+        match classify_write_failure(io_err.kind(), io_err.raw_os_error(), cfg!(windows)) {
+            Some(code) => Self {
+                code: code.to_string(),
+                message: io_err.to_string(),
+                command: command.to_string(),
+                planned_phase: String::new(),
+            },
+            None => Self::from_io(command, io_err),
+        }
+    }
+
     /// The complete replacement is visible, but its directory metadata could not be synced.
     pub fn uncertain_write_durability(command: &str, source: std::io::Error) -> Self {
         Self {
             code: MT_FS_WRITE_DURABILITY_UNCERTAIN.into(),
             message: format!("The new file is complete, but saving could not confirm durability: {source}"),
             command: command.into(),
+            planned_phase: String::new(),
+        }
+    }
+
+    /// A folder occupies the document path.
+    pub fn target_is_directory(command: &str, path: &std::path::Path) -> Self {
+        Self {
+            code: MT_FS_IS_DIRECTORY.to_string(),
+            message: format!("{} is a folder", path.display()),
+            command: command.to_string(),
             planned_phase: String::new(),
         }
     }
@@ -130,6 +215,44 @@ impl IpcError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{Error, ErrorKind};
+
+    #[test]
+    fn write_failure_classes_cover_unix_and_windows_codes() {
+        let unix = |raw| classify_write_failure(ErrorKind::Other, Some(raw), false);
+        assert_eq!(unix(28), Some(MT_FS_DISK_FULL));
+        assert_eq!(unix(30), Some(MT_FS_READ_ONLY));
+        assert_eq!(unix(21), Some(MT_FS_IS_DIRECTORY));
+        assert_eq!(unix(13), None);
+        let windows = |raw| classify_write_failure(ErrorKind::Other, Some(raw), true);
+        assert_eq!(windows(112), Some(MT_FS_DISK_FULL));
+        assert_eq!(windows(39), Some(MT_FS_DISK_FULL));
+        assert_eq!(windows(19), Some(MT_FS_READ_ONLY));
+        assert_eq!(windows(32), Some(MT_FS_LOCKED));
+        assert_eq!(windows(33), Some(MT_FS_LOCKED));
+        assert_eq!(windows(5), None);
+        assert_eq!(classify_write_failure(ErrorKind::StorageFull, None, false), Some(MT_FS_DISK_FULL));
+        assert_eq!(classify_write_failure(ErrorKind::QuotaExceeded, None, true), Some(MT_FS_DISK_FULL));
+        assert_eq!(classify_write_failure(ErrorKind::ReadOnlyFilesystem, None, false), Some(MT_FS_READ_ONLY));
+        assert_eq!(classify_write_failure(ErrorKind::IsADirectory, None, false), Some(MT_FS_IS_DIRECTORY));
+        assert_eq!(classify_write_failure(ErrorKind::Other, None, false), None);
+    }
+
+    #[test]
+    fn write_failure_keeps_unclassified_errors_on_the_existing_codes() {
+        let denied = IpcError::from_write_io("w", Error::from(ErrorKind::PermissionDenied));
+        assert_eq!(denied.code, MT_FS_PERM_DENIED);
+        let missing = IpcError::from_write_io("w", Error::from(ErrorKind::NotFound));
+        assert_eq!(missing.code, MT_FS_NOT_FOUND);
+        let other = IpcError::from_write_io("w", Error::other("boom"));
+        assert_eq!(other, IpcError::from_io("w", Error::other("boom")));
+        assert_eq!(IpcError::from_write_io("w", Error::from(ErrorKind::StorageFull)).code, MT_FS_DISK_FULL);
+        #[cfg(unix)]
+        assert_eq!(
+            IpcError::from_write_io("w", Error::from_raw_os_error(libc::EROFS)).code,
+            MT_FS_READ_ONLY
+        );
+    }
 
     #[test]
     fn not_implemented_carries_stable_fields() {

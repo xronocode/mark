@@ -50,6 +50,7 @@
 //   mt_fs_move - native move command.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
+//   - C-FS-SAVE-FAILURE-GUIDANCE: document writes report classified failures; stale staging cleanup lives in fs/stale_staging.rs.
 //   - C-FS-ATOMIC-DOCUMENT-WRITE: stage document bytes and publish atomically in the held destination directory.
 //   - C-EDITOR-MULTIWINDOW T-003: use exclusive filesystem creation for newly chosen document paths.
 //   - C-EDITOR-MULTIWINDOW T-003: direct writes and deletion reserve the authorized destination.
@@ -82,6 +83,7 @@ use std::path::PathBuf;
 use tauri::{Manager, State, WebviewWindow};
 
 mod atomic_write;
+mod stale_staging;
 #[cfg(test)]
 pub(crate) use atomic_write::fail_next_directory_sync;
 
@@ -282,10 +284,10 @@ fn write_validated_bytes(
     let validated = m010_security::check_path(sandbox, Path::new(path))
         .map_err(|e| IpcError::from_security_path(cmd, e))?;
     let created_parents = atomic_write::missing_parents(&validated)
-        .map_err(|e| IpcError::from_io(cmd, e))?;
+        .map_err(|e| IpcError::from_write_io(cmd, e))?;
     // (2) directory mutation — unchanged, still BEFORE the last fence.
     if let Some(parent) = validated.parent() {
-        fs::create_dir_all(parent).map_err(|e| IpcError::from_io(cmd, e))?;
+        fs::create_dir_all(parent).map_err(|e| IpcError::from_write_io(cmd, e))?;
     }
     // (3) C-SEC-SAVE-HANDLE test-only seam: deterministic injection point
     //     between directory mutation and the re-fence; inline no-op outside

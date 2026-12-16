@@ -14,6 +14,7 @@
 //   fail_next_reservation_check - test-only, one-shot failure of the reservation fstat (1) or name lookup (2).
 //   missing_parents - track the directory entries created by an ordinary save.
 //   force_next_sandbox_route - test-only, one-shot use of the sandbox replacement route on macOS.
+//   skew_next_sweep_clock - test-only, moves the clock used by the stale staging sweep.
 //   write - stage and publish a complete document through its pinned parent.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
@@ -26,11 +27,14 @@
 //     when the reservation cannot be examined (fstat or name lookup fails).
 //   - C-FS-ATOMIC-SANDBOX-SAVE T-001: under an App Sandbox single-file grant (parent not openable or stage not
 //     creatable, access denied) save through the item-replacement directory and an atomic item replacement.
+//   - C-FS-SAVE-FAILURE-GUIDANCE T-001/T-002: classify write failures through from_write_io, report a folder at the
+//     target, and remove stale exact-pattern staging files once per directory after an acknowledged save.
 // END_CHANGE_SUMMARY
 
 use std::io;
 use std::path::{Path, PathBuf};
 
+use super::stale_staging;
 use super::IpcError;
 
 #[cfg(unix)]
@@ -66,6 +70,17 @@ thread_local! {
 #[cfg(test)]
 pub(crate) fn fail_next_directory_sync() {
     FAIL_DIRECTORY_SYNC.set(true);
+}
+
+// Test-only: seconds added to the clock used by the stale staging sweep.
+#[cfg(test)]
+thread_local! {
+    static SWEEP_CLOCK_SKEW: std::cell::Cell<i64> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn skew_next_sweep_clock(seconds: i64) {
+    SWEEP_CLOCK_SKEW.set(seconds);
 }
 
 #[cfg(all(test, windows))]
@@ -149,9 +164,15 @@ mod unix {
 
     use rustix::fs::{self as native, AtFlags, FileType, Mode, OFlags, RenameFlags, Stat};
 
+    use super::super::stale_staging;
     use super::super::{
         fs_caller_error, fs_incompatible_error, IpcError, MT_FS_DESTINATION_EXISTS,
     };
+
+    #[cfg(test)]
+    pub(super) fn directory_for_test(path: &Path) -> File {
+        directory(path).unwrap()
+    }
 
     fn directory(path: &Path) -> io::Result<File> {
         Ok(native::open(
@@ -413,6 +434,93 @@ mod unix {
         }
     }
 
+    // START_CONTRACT: sweep_stale_staging
+    //   PURPOSE: Remove staging files abandoned by a crashed save from the directory a save just wrote into.
+    //   INPUTS: the held parent directory and its pinned identity.
+    //   SIDE_EFFECTS: Unlinks only entries accepted by stale_staging::eligible through a no-follow
+    //     lookup and a second check on the opened object. Runs once per directory per process,
+    //     examines and removes a bounded number of entries and never reports an error.
+    // END_CONTRACT: sweep_stale_staging
+    pub(super) fn sweep_stale_staging(parent: &File, pinned: &Stat) {
+        if !stale_staging::first_visit((pinned.st_dev as u64, pinned.st_ino as u64)) {
+            return;
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_secs() as i64);
+        #[cfg(test)]
+        let now = now + super::SWEEP_CLOCK_SKEW.get();
+        let (examined, removed) = sweep_directory(parent, now);
+        if removed > 0 {
+            safe_eprintln!(
+                "[FsCmd][write][BLOCK_STALE_STAGING_REMOVED removed={removed} examined={examined}]"
+            );
+        }
+    }
+
+    fn staging_facts(stat: &Stat, now: i64) -> stale_staging::Facts {
+        let newest = (stat.st_mtime as i64).max(stat.st_ctime as i64);
+        stale_staging::Facts {
+            regular: FileType::from_raw_mode(stat.st_mode) == FileType::RegularFile,
+            links: stat.st_nlink as u64,
+            owned_by_user: stat.st_uid == rustix::process::geteuid().as_raw(),
+            newest_age_secs: now - newest,
+        }
+    }
+
+    // Returns (entries examined, files removed).
+    pub(super) fn sweep_directory(parent: &File, now: i64) -> (usize, usize) {
+        let mut names = Vec::new();
+        let mut examined = 0;
+        let Ok(listing) = native::Dir::read_from(parent) else {
+            return (0, 0);
+        };
+        for item in listing {
+            let Ok(item) = item else { break };
+            if examined >= stale_staging::MAX_EXAMINED {
+                break;
+            }
+            examined += 1;
+            if stale_staging::is_staging_name(item.file_name().to_bytes()) {
+                names.push(item.file_name().to_owned());
+            }
+        }
+        let mut removed = 0;
+        for name in names {
+            if removed >= stale_staging::MAX_REMOVED {
+                break;
+            }
+            let Ok(stat) = native::statat(parent, name.as_c_str(), AtFlags::SYMLINK_NOFOLLOW) else {
+                continue;
+            };
+            if !stale_staging::eligible(staging_facts(&stat, now)) {
+                continue;
+            }
+            // Re-check the opened object, so a name swapped after the lookup is not removed.
+            let Ok(held) = native::openat(
+                parent,
+                name.as_c_str(),
+                OFlags::RDONLY | OFlags::NONBLOCK | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+                Mode::empty(),
+            ) else {
+                continue;
+            };
+            let Ok(opened) = native::fstat(&held) else {
+                continue;
+            };
+            if !same_entry(&opened, &stat) || !stale_staging::eligible(staging_facts(&opened, now)) {
+                continue;
+            }
+            match native::unlinkat(parent, name.as_c_str(), AtFlags::empty()) {
+                Ok(()) => removed += 1,
+                Err(error) => {
+                    safe_eprintln!("[FsCmd][write][BLOCK_STALE_STAGING_SKIPPED reason={error}]");
+                }
+            }
+        }
+        (examined, removed)
+    }
+
     pub(super) fn write(
         path: &Path,
         bytes: &[u8],
@@ -422,7 +530,7 @@ mod unix {
         revalidate: impl Fn() -> Result<(), IpcError>,
         mut checkpoint: impl FnMut(super::WritePhase, Option<&mut File>) -> io::Result<()>,
     ) -> Result<(), IpcError> {
-        let io_error = |error| IpcError::from_io(command, error);
+        let io_error = |error| IpcError::from_write_io(command, error);
         let parent_path = path
             .parent()
             .ok_or_else(|| fs_caller_error(command, "Document has no parent directory"))?;
@@ -492,12 +600,16 @@ mod unix {
         }
         let previous = if let Some(expected) = original {
             if FileType::from_raw_mode(expected.st_mode) != FileType::RegularFile {
-                return Err(IpcError::not_regular_file(command, path));
+                return Err(if FileType::from_raw_mode(expected.st_mode) == FileType::Directory {
+                    IpcError::target_is_directory(command, path)
+                } else {
+                    IpcError::not_regular_file(command, path)
+                });
             }
             if expected.st_nlink > 1 {
                 return Err(fs_incompatible_error(
                     command,
-                    "Atomic saving cannot preserve the existing hard links",
+                    crate::m013b::error::HARD_LINK_REFUSAL,
                 ));
             }
             let target: File = native::openat(
@@ -579,6 +691,8 @@ mod unix {
                 .sync_all()
                 .map_err(|source| IpcError::uncertain_write_durability(command, source))?;
         }
+        // The save is acknowledged; abandoned staging files are removed on a best-effort basis.
+        sweep_stale_staging(&parent, &pinned);
         Ok(())
     }
 
@@ -707,7 +821,7 @@ mod unix {
             exclusive: bool,
             revalidate: &impl Fn() -> Result<(), IpcError>,
         ) -> Result<(), IpcError> {
-            let io_error = |error| IpcError::from_io(command, error);
+            let io_error = |error| IpcError::from_write_io(command, error);
             let name_occupied = || {
                 let mut error = io_error(io::Error::from(io::ErrorKind::AlreadyExists));
                 error.code = MT_FS_DESTINATION_EXISTS.into();
@@ -726,12 +840,16 @@ mod unix {
                 return Err(name_occupied());
             }
             if !original.file_type().is_file() {
-                return Err(IpcError::not_regular_file(command, path));
+                return Err(if original.file_type().is_dir() {
+                    IpcError::target_is_directory(command, path)
+                } else {
+                    IpcError::not_regular_file(command, path)
+                });
             }
             if original.nlink() > 1 {
                 return Err(fs_incompatible_error(
                     command,
-                    "Atomic saving cannot preserve the existing hard links",
+                    crate::m013b::error::HARD_LINK_REFUSAL,
                 ));
             }
             let file_name = path
@@ -775,7 +893,7 @@ mod unix {
             name_occupied: &impl Fn() -> IpcError,
             exclusive: bool,
         ) -> Result<(), IpcError> {
-            let io_error = |error| IpcError::from_io(command, error);
+            let io_error = |error| IpcError::from_write_io(command, error);
             let mut file = match std::fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
@@ -1150,11 +1268,13 @@ mod windows {
             Ok(metadata)
                 if metadata.is_file()
                     && metadata.file_attributes() & native::FILE_ATTRIBUTE_REPARSE_POINT == 0 => {}
-            Ok(_) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    "Expected a regular file",
-                ))
+            Ok(metadata) => {
+                let kind = if metadata.is_dir() {
+                    io::ErrorKind::IsADirectory
+                } else {
+                    io::ErrorKind::InvalidInput
+                };
+                return Err(io::Error::new(kind, "Expected a regular file"));
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error),
@@ -1176,7 +1296,7 @@ mod windows {
         if link_count(&file)? > 1 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "Atomic saving cannot preserve the existing hard links",
+                crate::m013b::error::HARD_LINK_REFUSAL,
             ));
         }
         Ok(Some(file))
@@ -1496,6 +1616,100 @@ mod windows {
         }
     }
 
+    // START_CONTRACT: sweep_stale_staging_windows
+    //   PURPOSE: Remove staging files abandoned by a crashed save from the directory a save just wrote into.
+    //   INPUTS: the directory path, its file identity and the staging file of this save, which
+    //     supplies the owner identity of files this user creates.
+    //   SIDE_EFFECTS: Deletes through an opened handle only regular, non-reparse, single-link files
+    //     with the exact staging name, the same owner and an age of at least a day. Once per
+    //     directory per process; bounded; never reports an error.
+    // END_CONTRACT: sweep_stale_staging_windows
+    pub(super) fn sweep_stale_staging_windows(parent_path: &Path, parent_id: (u64, [u8; 16]), reference: &File) {
+        let mut index = [0; 8];
+        index.copy_from_slice(&parent_id.1[..8]);
+        if !stale_staging::first_visit((parent_id.0, u64::from_le_bytes(index))) {
+            return;
+        }
+        let Ok(mut reference_descriptor) = security_descriptor(reference) else {
+            return;
+        };
+        let Ok(reference_owner) = permissions(&mut reference_descriptor).map(|found| found.owner) else {
+            return;
+        };
+        let Ok(listing) = fs::read_dir(parent_path) else {
+            return;
+        };
+        let now = std::time::SystemTime::now();
+        let mut examined = 0;
+        let mut removed = 0;
+        for item in listing {
+            let Ok(item) = item else { break };
+            if examined >= stale_staging::MAX_EXAMINED || removed >= stale_staging::MAX_REMOVED {
+                break;
+            }
+            examined += 1;
+            let name = item.file_name();
+            if !name.to_str().is_some_and(|text| stale_staging::is_staging_name(text.as_bytes())) {
+                continue;
+            }
+            let Ok(file) = OpenOptions::new()
+                .access_mode(native::READ_CONTROL | native::DELETE | native::FILE_READ_ATTRIBUTES)
+                .share_mode(SHARED | native::FILE_SHARE_DELETE)
+                .custom_flags(native::FILE_FLAG_OPEN_REPARSE_POINT)
+                .open(item.path())
+            else {
+                continue;
+            };
+            let Ok(metadata) = file.metadata() else { continue };
+            let Ok(links) = link_count(&file) else { continue };
+            // SAFETY: both identifiers borrow descriptors that are alive during the comparison.
+            let owned_by_user = security_descriptor(&file)
+                .and_then(|mut descriptor| {
+                    permissions(&mut descriptor)
+                        .map(|found| unsafe { Security::EqualSid(found.owner, reference_owner) } != 0)
+                })
+                .unwrap_or(false);
+            let newest = [metadata.modified(), metadata.created()]
+                .into_iter()
+                .flatten()
+                .max();
+            let age = newest
+                .and_then(|time| now.duration_since(time).ok())
+                .map_or(0, |elapsed| elapsed.as_secs() as i64);
+            let facts = stale_staging::Facts {
+                regular: metadata.is_file()
+                    && metadata.file_attributes() & native::FILE_ATTRIBUTE_REPARSE_POINT == 0,
+                links: u64::from(links),
+                owned_by_user,
+                newest_age_secs: age,
+            };
+            if !stale_staging::eligible(facts) {
+                continue;
+            }
+            let info = native::FILE_DISPOSITION_INFO { DeleteFile: true };
+            // SAFETY: The typed buffer is initialized; deleting by handle targets only the verified file.
+            let result = win32(unsafe {
+                native::SetFileInformationByHandle(
+                    file.as_raw_handle(),
+                    native::FileDispositionInfo,
+                    ptr::from_ref(&info).cast(),
+                    size_of::<native::FILE_DISPOSITION_INFO>() as u32,
+                )
+            });
+            match result {
+                Ok(()) => removed += 1,
+                Err(error) => {
+                    safe_eprintln!("[FsCmd][write][BLOCK_STALE_STAGING_SKIPPED reason={error}]");
+                }
+            }
+        }
+        if removed > 0 {
+            safe_eprintln!(
+                "[FsCmd][write][BLOCK_STALE_STAGING_REMOVED removed={removed} examined={examined}]"
+            );
+        }
+    }
+
     pub(super) fn write(
         path: &Path,
         bytes: &[u8],
@@ -1505,7 +1719,7 @@ mod windows {
         revalidate: impl Fn() -> Result<(), IpcError>,
         mut checkpoint: impl FnMut(super::WritePhase, Option<&mut File>) -> io::Result<()>,
     ) -> Result<(), IpcError> {
-        let io_error = |error| IpcError::from_io(command, error);
+        let io_error = |error| IpcError::from_write_io(command, error);
         let name_occupied = || {
             let mut error = io_error(io::Error::from(io::ErrorKind::AlreadyExists));
             error.code = MT_FS_DESTINATION_EXISTS.into();
@@ -1594,6 +1808,8 @@ mod windows {
                 .sync_all()
                 .map_err(|source| IpcError::uncertain_write_durability(command, source))?;
         }
+        // The save is acknowledged; abandoned staging files are removed on a best-effort basis.
+        sweep_stale_staging_windows(parent_path, parent_id, &staged.file);
         Ok(())
     }
 }
@@ -1604,6 +1820,130 @@ mod tests {
     use std::io::{self, Write};
 
     use super::{platform, WritePhase};
+
+    #[cfg(unix)]
+    fn staging_name(seed: u8) -> String {
+        format!(".mark-write-{}.tmp", format!("{seed:02x}").repeat(16))
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stale_staging_sweep_removes_only_eligible_files() {
+        use std::os::unix::fs::symlink;
+        let sandbox = tempfile::tempdir().unwrap();
+        let root = sandbox.path().canonicalize().unwrap();
+        let stale = root.join(staging_name(1));
+        fs::write(&stale, b"abandoned").unwrap();
+        let outside = root.join("outside.md");
+        fs::write(&outside, b"keep").unwrap();
+        let link = root.join(staging_name(2));
+        symlink(&outside, &link).unwrap();
+        let folder = root.join(staging_name(3));
+        fs::create_dir(&folder).unwrap();
+        let shared = root.join(staging_name(4));
+        fs::write(&shared, b"two names").unwrap();
+        fs::hard_link(&shared, root.join("alias.md")).unwrap();
+        let other = root.join(".mark-write-nothex.tmp");
+        fs::write(&other, b"other").unwrap();
+        let document = root.join("note.md");
+        fs::write(&document, b"document").unwrap();
+
+        let parent = super::unix::directory_for_test(&root);
+        let far_future = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64
+            + 3 * 24 * 60 * 60;
+        let (examined, removed) = super::unix::sweep_directory(&parent, far_future);
+
+        assert_eq!(removed, 1);
+        assert!(examined >= 7);
+        assert!(!stale.exists());
+        assert_eq!(fs::read(&outside).unwrap(), b"keep");
+        assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
+        assert!(folder.is_dir());
+        assert_eq!(fs::read(&shared).unwrap(), b"two names");
+        assert!(other.exists() && document.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stale_staging_sweep_keeps_files_younger_than_a_day() {
+        let sandbox = tempfile::tempdir().unwrap();
+        let root = sandbox.path().canonicalize().unwrap();
+        let fresh = root.join(staging_name(5));
+        fs::write(&fresh, b"in flight").unwrap();
+        let parent = super::unix::directory_for_test(&root);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        assert_eq!(super::unix::sweep_directory(&parent, now).1, 0);
+        assert_eq!(super::unix::sweep_directory(&parent, now + 23 * 60 * 60).1, 0);
+        assert!(fresh.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stale_staging_save_sweeps_its_folder_once_and_never_changes_the_result() {
+        let sandbox = tempfile::tempdir().unwrap();
+        let root = sandbox.path().canonicalize().unwrap();
+        let target = root.join("document.md");
+        let first = root.join(staging_name(6));
+        let second = root.join(staging_name(7));
+        fs::write(&first, b"abandoned").unwrap();
+        super::skew_next_sweep_clock(3 * 24 * 60 * 60);
+        super::write(&target, b"saved", "write", false, &[], || Ok(())).unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"saved");
+        assert!(!first.exists());
+
+        fs::write(&second, b"abandoned later").unwrap();
+        super::skew_next_sweep_clock(3 * 24 * 60 * 60);
+        super::write(&target, b"saved again", "write", false, &[], || Ok(())).unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"saved again");
+        assert!(second.exists(), "a directory is swept once per process");
+        super::skew_next_sweep_clock(0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_failure_reports_a_folder_at_the_target() {
+        let sandbox = tempfile::tempdir().unwrap();
+        let root = sandbox.path().canonicalize().unwrap();
+        let target = root.join("document.md");
+        fs::create_dir(&target).unwrap();
+        let error = super::write(&target, b"x", "write", false, &[], || Ok(())).unwrap_err();
+        assert_eq!(error.code, crate::m013b::error::MT_FS_IS_DIRECTORY);
+        assert!(target.is_dir());
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_failure_classifies_a_full_stage_and_keeps_the_original() {
+        let sandbox = tempfile::tempdir().unwrap();
+        let root = sandbox.path().canonicalize().unwrap();
+        let target = root.join("document.md");
+        fs::write(&target, b"original").unwrap();
+        let error = platform::write(
+            &target,
+            b"replacement",
+            "write",
+            false,
+            &[],
+            || Ok(()),
+            |phase, _| {
+                if phase == WritePhase::StageSync {
+                    return Err(io::Error::from_raw_os_error(libc::ENOSPC));
+                }
+                Ok(())
+            },
+        )
+        .unwrap_err();
+        assert_eq!(error.code, crate::m013b::error::MT_FS_DISK_FULL);
+        assert_eq!(fs::read(&target).unwrap(), b"original");
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+    }
 
     #[cfg(unix)]
     #[test]
@@ -1700,7 +2040,7 @@ mod tests {
                 let expected_code = if committed {
                     "MT_FS_WRITE_DURABILITY_UNCERTAIN"
                 } else {
-                    "MT_FS_IO"
+                    "MT_FS_DISK_FULL"
                 };
                 assert_eq!(error.code, expected_code, "{existed} {failure:?}");
                 let remaining = fs::read_dir(&root)

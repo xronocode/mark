@@ -1,4 +1,4 @@
-<GraceChangeSpec graceVersion="4.0" status="approved">
+<GraceChangeSpec graceVersion="4.0" status="applied">
   <C-FS-SAVE-DURABILITY-NOTICE>
     <Name>Document save durability notice</Name>
     <Created>2026-12-07</Created>
