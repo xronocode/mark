@@ -155,7 +155,7 @@ export const runScenario = async ({ paths, exec, typeText, addFolder = async () 
       } else if (step.disk) {
         const disk = await readDisk()
         record.ok = disk === FIXTURE_NOTES
-        if (!record.ok) record.detail = 'disk content changed'
+        if (!record.ok) record.detail = `disk content changed: ${JSON.stringify(disk.slice(0, 120))}`
       } else {
         let outcome
         if (step.stop) record.detail = JSON.stringify(await stopApp(ctx))
@@ -303,7 +303,15 @@ const main = async () => {
     }
     // Real key transitions, one per character: the editor already holds the cursor that goto placed.
     const typeText = async () => { helperCall('keys', TYPED_TEXT); await sleep(1500) }
-    const readDisk = async () => guest(`cat ${quote(paths.notes)}`).stdout
+    // A transient ssh failure must not read as "the file changed": retry until the read itself succeeded.
+    const readDisk = async () => {
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const read = guest(`cat ${quote(paths.notes)}`)
+        if (read.code === 0 && read.stdout !== '') return read.stdout
+        await sleep(1500)
+      }
+      throw new Error('could not read the fixture file from the guest')
+    }
     const dataRoot = `${home}/Library/Application Support/${identifier}`
     const inspect = async (ctx) => {
       const modes = guest(`stat -f '%Lp %HT' ${quote(`${dataRoot}/cli-endpoint.json`)} ${quote(`${dataRoot}/cli.sock`)}`).stdout.trim().split('\n')

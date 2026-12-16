@@ -5,7 +5,7 @@
 //   SCOPE: parseJson, quote, scenario and runScenario. The VM orchestration is not exercised here;
 //          it needs the tart guest and is evidence-only.
 //   DEPENDS: tools/cli-e2e.mjs
-//   LINKS: .grace/changes/active/C-AGENT-CLI/plan.xml T-070; V-M-046.
+//   LINKS: .grace/changes/archive/C-AGENT-CLI/plan.xml T-070; V-M-046.
 //   ROLE: TEST
 //   MAP_MODE: LOCALS
 // END_MODULE_CONTRACT
@@ -98,7 +98,7 @@ describe('cli-e2e scenario', () => {
     const app = fakeApp()
     const outcome = await runScenario({ paths, exec: app.exec, typeText: async () => { app.state.typed = true }, readDisk: async () => `${FIXTURE_NOTES}x`, pause: async () => {} })
     expect(outcome.passed).toBe(false)
-    expect(outcome.results.at(-1).detail).toBe('disk content changed')
+    expect(outcome.results.at(-1).detail).toContain('disk content changed')
   })
 
   it('fails when the channel is group-readable, not a socket, or not what the descriptor names', async () => {
