@@ -501,8 +501,7 @@ impl Host for AppHost {
         let editors = self.app.state::<crate::m001_editor_windows::EditorWindows>();
         let target = editors.ready_target(label).ok_or("MT_EDITOR_UNAVAILABLE")?;
         let request = crate::LaunchOpen { path: path.to_string(), preview, watch: false, diff: false, retried: false };
-        crate::deliver_launch_open(&self.app, &target, &request, "cli");
-        Ok(())
+        crate::m_v1_compat::emit_cli_open(&self.app, &target, &request)
     }
 
     fn focus(&self, label: &str) {
