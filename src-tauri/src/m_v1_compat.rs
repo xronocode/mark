@@ -48,6 +48,7 @@
 //   mt_update_sidebar_menu - Synchronize the allowlisted sidebar menu check.
 //   mt_request_window_content_size - Retain the no-op legacy size request sink.
 //   mt_open_setting_window - Open or restore the existing native settings shell.
+//   classify_link_refusal - Explain a refused link as missing or refused, with an in-folder reveal path.
 //   mt_format_link_click - Route validated documents to invoking-window tabs and other targets to their existing opener.
 //   parse_restored_open_format - allowlisted validated pending format options.
 //   emit_open_new_tab_with_options - shared strict open with visible refusal.
@@ -1338,6 +1339,46 @@ fn validate_link_click_target(href: &str, dirname: &str) -> Result<LinkClickTarg
     })
 }
 
+// START_BLOCK_LINK_REFUSAL_NOTICE
+// C-LINK-REFUSAL-NOTICE: explains a refusal without changing it. Only the
+// error reply is richer; validate_link_click_target still decides policy.
+#[derive(Debug, PartialEq, Eq)]
+struct LinkRefusal {
+    missing: bool,
+    reveal: Option<String>,
+}
+
+fn classify_link_refusal(href: &str, dirname: &str) -> LinkRefusal {
+    let Ok(sandbox) = std::fs::canonicalize(dirname) else {
+        return LinkRefusal { missing: false, reveal: None };
+    };
+    let path = std::path::Path::new(href);
+    let requested = if path.is_absolute() {
+        path.strip_prefix(dirname).map(|rel| sandbox.join(rel)).unwrap_or_else(|_| path.to_path_buf())
+    } else {
+        sandbox.join(href)
+    };
+    // A dangling symlink still exists as a name; only a vanished name is missing.
+    if std::fs::symlink_metadata(&requested).is_err() {
+        return LinkRefusal { missing: true, reveal: None };
+    }
+    // Reveal launches nothing, but stays inside the document folder so the
+    // notice cannot probe outside paths.
+    let reveal = std::fs::canonicalize(&requested).ok()
+        .filter(|resolved| resolved.starts_with(&sandbox))
+        .and_then(|resolved| resolved.to_str().map(str::to_string));
+    LinkRefusal { missing: false, reveal }
+}
+
+fn link_refusal_error(href: &str, dirname: &str) -> String {
+    let refusal = classify_link_refusal(href, dirname);
+    format!("LINK_REFUSAL:{}", serde_json::json!({
+        "kind": if refusal.missing { "missing" } else { "refused" },
+        "reveal": refusal.reveal,
+    }))
+}
+// END_BLOCK_LINK_REFUSAL_NOTICE
+
 // START_BLOCK_LINK_DESTINATION_DISPATCH
 // Production and tests share this dispatch: errors never try another sink.
 fn dispatch_link_click_with(
@@ -1365,7 +1406,9 @@ pub async fn mt_format_link_click(
     if href.is_empty() {
         return Ok(());
     }
-    let target = validate_link_click_target(href, dirname.as_str().unwrap_or("."))?;
+    let dirname = dirname.as_str().unwrap_or(".");
+    let target = validate_link_click_target(href, dirname)
+        .map_err(|_| link_refusal_error(href, dirname))?;
     use tauri_plugin_opener::OpenerExt;
     dispatch_link_click_with(
         target,
@@ -1642,6 +1685,31 @@ mod tests {
         let path = dir.path().join("preferences.json");
         let prefs = PrefsState::from_path(path);
         (dir, prefs)
+    }
+
+    #[test]
+    fn link_refusal_classifies_missing_refused_and_fences_reveal() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let root = dir.path().to_str().unwrap();
+        std::fs::write(dir.path().join("page.html"), "x").unwrap();
+        std::fs::create_dir(dir.path().join("sub")).unwrap();
+        let canonical = std::fs::canonicalize(dir.path()).unwrap();
+        assert!(validate_link_click_target("page.html", root).is_err(), "policy unchanged");
+        let refused = classify_link_refusal("page.html", root);
+        assert_eq!(refused, LinkRefusal { missing: false, reveal: Some(canonical.join("page.html").to_str().unwrap().to_string()) });
+        assert_eq!(classify_link_refusal("sub", root).reveal.as_deref(), canonical.join("sub").to_str());
+        assert!(classify_link_refusal("gone.html", root).missing);
+        assert!(classify_link_refusal("gone.html", root).reveal.is_none());
+        let outside = tempfile::TempDir::new().unwrap();
+        std::fs::write(outside.path().join("o.html"), "x").unwrap();
+        let abs = outside.path().join("o.html");
+        let escaped = classify_link_refusal(abs.to_str().unwrap(), root);
+        assert!(!escaped.missing && escaped.reveal.is_none());
+        let up = classify_link_refusal(&format!("../{}/o.html", outside.path().file_name().unwrap().to_str().unwrap()), root);
+        assert!(up.reveal.is_none());
+        assert!(link_refusal_error("gone.html", root).starts_with("LINK_REFUSAL:{"));
+        assert!(link_refusal_error("gone.html", root).contains("\"missing\""));
+        assert!(link_refusal_error("x", "/no/such/dir").contains("\"refused\""));
     }
 
     #[test]

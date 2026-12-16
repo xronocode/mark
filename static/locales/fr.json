@@ -1989,5 +1989,11 @@
       "gb2312": "La sortie GB2312 stricte n’est pas disponible. GBK est pris en charge séparément.",
       "big5hkscs": "La sortie Big5-HKSCS n’est pas disponible. Big5 est pris en charge séparément."
     }
+  },
+  "linkRefusal": {
+    "refusedTitle": "Lien non ouvert",
+    "refusedBody": "Mark n'ouvre pas « {name} » depuis un lien. Vous pouvez toujours l'afficher dans le gestionnaire de fichiers.",
+    "missingTitle": "Cible du lien introuvable",
+    "missingBody": "« {name} » n'existe pas à l'emplacement visé par le lien."
   }
 }

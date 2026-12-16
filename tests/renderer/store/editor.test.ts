@@ -1212,12 +1212,24 @@ describe('store/editor', () => {
       expect(bus.emit).not.toHaveBeenCalledWith('scroll-to-header', expect.anything())
     })
 
-    it('forwards non-anchor links via ipc', async () => {
+    it('forwards non-anchor links to the native command', async () => {
       editor.FORMAT_LINK_CLICK({ data: { href: 'https://x.com' }, dirname: '/' })
-      expect(window.electron.ipcRenderer.send).toHaveBeenCalledWith(
-        'mt::format-link-click',
-        expect.any(Object)
-      )
+      expect(invoke).toHaveBeenCalledWith('mt_format_link_click', expect.any(Object))
+    })
+
+    it('explains a refused local target with a reveal action and stays quiet otherwise', async () => {
+      const notify = notice.notify as any
+      notify.mockClear()
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      invoke.mockRejectedValueOnce('LINK_REFUSAL:{"kind":"refused","reveal":"/d/a.html"}')
+      await editor.FORMAT_LINK_CLICK({ data: { href: 'a.html' }, dirname: '/d' })
+      expect(notify).toHaveBeenCalledTimes(1)
+      expect(notify.mock.calls[0][0].actions).toHaveLength(1)
+      invoke.mockRejectedValueOnce('Failed to open path: boom')
+      await editor.FORMAT_LINK_CLICK({ data: { href: 'b.pdf' }, dirname: '/d' })
+      expect(notify).toHaveBeenCalledTimes(1)
+      expect(warn).toHaveBeenCalled()
+      warn.mockRestore()
     })
   })
 

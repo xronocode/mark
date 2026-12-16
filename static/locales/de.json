@@ -2003,5 +2003,11 @@
     "title": "Probleme",
     "jumpToIssue": "Zur nächsten Überschrift springen",
     "noIssues": "Keine Probleme gefunden"
+  },
+  "linkRefusal": {
+    "refusedTitle": "Link nicht geöffnet",
+    "refusedBody": "Mark öffnet „{name}“ nicht über einen Link. Sie können die Datei weiterhin im Dateimanager anzeigen.",
+    "missingTitle": "Linkziel nicht gefunden",
+    "missingBody": "„{name}“ existiert an dem Ort, auf den der Link zeigt, nicht."
   }
 }

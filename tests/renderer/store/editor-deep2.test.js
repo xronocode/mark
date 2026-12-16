@@ -301,8 +301,8 @@ describe('store/editor — deep coverage (wave 2)', () => {
         data: { href: 'https://example.com' },
         dirname: '/tmp'
       })
-      expect(window.electron.ipcRenderer.send).toHaveBeenCalledWith(
-        'mt::format-link-click',
+      expect(invoke).toHaveBeenCalledWith(
+        'mt_format_link_click',
         { data: { href: 'https://example.com' }, dirname: '/tmp' }
       )
     })

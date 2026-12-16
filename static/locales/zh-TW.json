@@ -1988,5 +1988,11 @@
       "gb2312": "暫不支援嚴格的 GB2312 輸出。GBK 是單獨支援的選項。",
       "big5hkscs": "暫不支援 Big5-HKSCS 輸出。Big5 是單獨支援的選項。"
     }
+  },
+  "linkRefusal": {
+    "refusedTitle": "未開啟連結",
+    "refusedBody": "Mark 不會透過連結開啟「{name}」。你仍可以在檔案管理員中顯示它。",
+    "missingTitle": "找不到連結目標",
+    "missingBody": "連結指向的位置不存在「{name}」。"
   }
 }
