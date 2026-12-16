@@ -16,6 +16,7 @@
 //   Facts - what a no-follow lookup learned about one candidate.
 //   eligible - the deletion rule.
 //   first_visit - true once per directory identity per process.
+//   forget_visits - test-only reset of the visited set.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
 //   - C-FS-SAVE-FAILURE-GUIDANCE T-002: stale staging policy.
@@ -69,6 +70,12 @@ pub(super) fn first_visit(identity: (u64, u64)) -> bool {
     }
     visited.push(identity);
     true
+}
+
+/// Test-only: forget visited directories, whose inode numbers a later temporary directory may reuse.
+#[cfg(test)]
+pub(super) fn forget_visits() {
+    VISITED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clear();
 }
 
 #[cfg(test)]

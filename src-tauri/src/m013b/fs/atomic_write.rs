@@ -1889,6 +1889,7 @@ mod tests {
         let sandbox = tempfile::tempdir().unwrap();
         let root = sandbox.path().canonicalize().unwrap();
         let target = root.join("document.md");
+        super::super::stale_staging::forget_visits();
         let first = root.join(staging_name(6));
         let second = root.join(staging_name(7));
         fs::write(&first, b"abandoned").unwrap();
