@@ -1,9 +1,10 @@
-<GraceChangeSpec graceVersion="4.0" status="draft">
+<GraceChangeSpec graceVersion="4.0" status="approved">
   <C-REMOVE-LOCAL-SERVER>
     <Name>Remove the local 127.0.0.1 server and its extension host; rewrite the privacy statement</Name>
     <Created>2026-12-16</Created>
     <!-- Provenance. Owner decisions of 2026-12-15/16 for Mark 2.9.3 (recorded privately): the local 127.0.0.1 server (M-045 live server, /ext/*, /stream/*) is removed in 2.9.3; live preview from agents disappears until a CLI replacement exists; the pairing/rate-limit/debug/stream items of the security backlog go away with the server; PRIVACY.md is rewritten to describe the actual behavior (no network listener). Status stays draft only because of OQ-1 (scope of the extension host); every other requirement follows those decisions. -->
     <Relationship>Independent of C-AGENT-CLI: the CLI uses its own owner-only local socket or pipe and shares no code with the server. Supersedes the unimplemented C-EXT-CONTEXT-FIXTURE-RENDEZVOUS (its only target, a context-cancellation test of the server, is deleted). Closes by removal the server-side items of the security backlog (P2, P6, P7, the server items of P8 and P9, and most of P3).</Relationship>
+    <ApprovalBasis>Owner decisions 2026-12-16.</ApprovalBasis>
     <Summary>Delete the axum live server, its discovery file, pairing and incoming routes, the extension host that exists only to authorize clients of that server, and every renderer, setting, document and test surface that depends on them. Mark opens no network listener after this change. Rewrite PRIVACY.md and the store metadata accordingly, and clean up the stale discovery file and the stored pairing secrets once.</Summary>
     <Problem>The server binds 127.0.0.1 on a random port at every launch of the download edition (src-tauri/src/main.rs:1126-1181) and publishes live-endpoint.json, although PRIVACY.md:8 promises an opt-in, off-by-default listener. Any local process can reach it. Its pairing, credential and incoming routes carry most of the open security findings. Owner decision: remove it instead of hardening it.</Problem>
     <Goals>
@@ -35,11 +36,7 @@
       <Consequence>Preferences, Advanced, Customise loses the Extensions row; installed extension manifests are left on disk and ignored.</Consequence>
       <Consequence>The LIVE indicator and live-stream tabs disappear. Normal files, watch and live-reload of local files are unaffected (a different feature).</Consequence>
     </UserVisibleConsequences>
-    <OpenQuestions>
-      <OQ-1>Scope of the extension host. The owner decision removes the server; this spec also removes the extension gallery and host because they depend only on it (see R-3). Recommendation: remove them in this change. Alternative: keep discovery, registry and the gallery as inert UI (not recommended: a gallery whose enable action mints credentials for nothing misleads users and keeps the keyring surface). Owner confirmation moves the status to approved.</OQ-1>
-      <OQ-2>The network.client entitlement (Entitlements.plist:12-14) is described as covering the live-viewer reqwest calls. The updater is compiled out of the store build, so the entitlement may be unneeded there. Recommendation: keep it in this change and audit it with the store submission, because removing a capability can break store review without a visible failure.</OQ-2>
-      <OQ-3>The migration deletes credentials only for manifests still on disk. Recommendation: accept the documented leftover, since an unreadable record in the user's own keychain has no listener left to use it.</OQ-3>
-    </OpenQuestions>
+    <ResolvedQuestions>All open questions were answered by the owner on 2026-12-16 (owner decisions 2026-12-16): extension gallery and whole host removed with the server; network.client kept and audited before store submission; orphaned keyring records accepted; pandoc bridge and detection deleted; exportPandoc flag kept; Worker deploy is a separate owner action.</ResolvedQuestions>
     <FindingsClosedByRemoval>
       <Finding>sec F-006 (no rate limit on /ext/pair), sec F-009 and auth F-010 (/debug/auth), api F-009 (distinguishable /stream/* refusals), api F-006 (file_path in /ext/context), api F-008 and auth F-008 (server starts against PRIVACY.md): closed with the server; the draft P8 and P9 server items are satisfied by R-1 and R-8.</Finding>
       <Finding>api F-002, api F-003, auth F-001 to F-007 and auth F-009 (pairing atomicity, recipient binding, epoch, fail-open reads, outbound key routing, Windows case aliasing): closed, packages P2, P6 and P7 have no remaining subject.</Finding>

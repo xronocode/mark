@@ -1,9 +1,10 @@
-<GraceChangeSpec graceVersion="4.0" status="draft">
+<GraceChangeSpec graceVersion="4.0" status="approved">
   <C-SEC-HYGIENE-V293>
     <Name>Security hygiene: sanitize diagram SVG, harden the package gateway lookup, delete the unused pandoc bridge</Name>
     <Created>2026-12-16</Created>
     <!-- Provenance. Items come from the security hardening backlog (packages P5 and P8) that remain after the local server is removed by C-REMOVE-LOCAL-SERVER. The owner decisions of 2026-12-16 do not name these items; each is a small, low-risk repair, and the deletion in R-3 follows the backlog's own stated alternative, which needs an owner decision (OQ-1). Status stays draft until OQ-1 and OQ-2 are answered. -->
     <Relationship>Independent of C-REMOVE-LOCAL-SERVER and C-AGENT-CLI; no shared files except the graph and verification indexes.</Relationship>
+    <ApprovalBasis>Owner decisions 2026-12-16.</ApprovalBasis>
     <Summary>Three small repairs: (1) diagram SVG produced by pele passes through the DOMPurify SVG profile before it enters the document; (2) the package gateway accepts only platform keys that are own properties of its table, before building a redirect or counting an event; (3) the pandoc bridge, which no product path uses, is deleted with its renderer wrapper and detection shim.</Summary>
     <Problem>
       (1) pelePipeline.js:238 assigns the renderer output to innerHTML without sanitization (sec F-004, informational): the SVG comes from a bundled library and is not attacker-controlled today, but a malicious diagram source plus any library defect would become script in the editor webview.
@@ -24,11 +25,7 @@
       <NonGoal>Site CSP (separate infrastructure task), keyring and token work, sandbox fallback, rollback confirmation, local server removal.</NonGoal>
       <NonGoal>Removing the exportPandoc capability field or the Pandoc preference.</NonGoal>
     </NonGoals>
-    <OpenQuestions>
-      <OQ-1>Delete mt_pandoc_export, or keep it with a fixed format allowlist (backlog P5 alternative A)? Recommendation: delete. There is no caller, native export replaced it, and an allowlist would keep an unreachable spawn path. Also confirm that pandoc detection may go (recommended: yes, no consumer).</OQ-1>
-      <OQ-2>Keep exportPandoc in the capability payload as an informational constant? Recommendation: keep for now and remove with the next capability-schema change.</OQ-2>
-      <OQ-3>Deploying the corrected Worker is an operations step outside the repository gate. Recommendation: the owner runs the existing checked deploy after merge; this change only updates source and tests.</OQ-3>
-    </OpenQuestions>
+    <ResolvedQuestions>All open questions were answered by the owner on 2026-12-16 (owner decisions 2026-12-16): extension gallery and whole host removed with the server; network.client kept and audited before store submission; orphaned keyring records accepted; pandoc bridge and detection deleted; exportPandoc flag kept; Worker deploy is a separate owner action.</ResolvedQuestions>
     <AcceptanceCriteria>
       <AC-01>Negative SVG tests through the real insert path: output containing script, an onload or onclick attribute, an a with a javascript: href, an image with an external href, a foreignObject carrying an iframe or form, and a style with an external url() leaves the DOM with none of them active; the diagram text and shapes of a representative render for every supported pele type remain.</AC-01>
       <AC-02>Every existing pele pipeline, theme, export and appearance test passes without changed expectations except the insertion call shape; the e2e pele render and theme specs pass in Chromium and WebKit.</AC-02>

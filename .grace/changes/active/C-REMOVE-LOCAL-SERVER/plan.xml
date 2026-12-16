@@ -1,7 +1,7 @@
-<GraceChangePlan graceVersion="4.0" status="draft">
+<GraceChangePlan graceVersion="4.0" status="approved">
   <C-REMOVE-LOCAL-SERVER>
     <IntentSummary>Delete the local server and the extension host in ordered, individually verifiable steps; keep registries consistent at every step; clean up stale state once; rewrite the privacy text; retire the superseded bundle.</IntentSummary>
-    <ApprovalBasis>Draft until OQ-1 of the spec is answered by the owner. Implementation starts only after the Agent CLI change has landed and this plan is approved.</ApprovalBasis>
+    <ApprovalBasis>Owner decisions 2026-12-16. Implementation starts after the Agent CLI change lands.</ApprovalBasis>
     <BaselineAssertions>
       <MustExist><Value>M-045</Value></MustExist>
       <MustExist><Value>src-tauri/src/m045_ext/live_server.rs</Value></MustExist>
