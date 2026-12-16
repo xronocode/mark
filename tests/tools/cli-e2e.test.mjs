@@ -66,7 +66,7 @@ describe('cli-e2e scenario', () => {
     const app = fakeApp()
     let typed = 0
     let folders = 0
-    const outcome = await runScenario({ paths, exec: app.exec, typeText: async () => { typed++; app.state.typed = true }, addFolder: async () => { folders++ }, readDisk: async () => FIXTURE_NOTES, pause: async () => {} })
+    const outcome = await runScenario({ paths, exec: app.exec, typeText: async () => { typed++; app.state.typed = true }, addFolder: async () => { folders++ }, stopApp: async () => { app.state.running = false; return { graceful: true } }, readDisk: async () => FIXTURE_NOTES, pause: async () => {} })
     expect(outcome.results.filter((r) => !r.ok)).toEqual([])
     expect(outcome.passed).toBe(true)
     expect(typed).toBe(1)
@@ -77,7 +77,7 @@ describe('cli-e2e scenario', () => {
 
   it('stops at the first failing step and reports why', async () => {
     const app = fakeApp({ exec: async (args, base) => (args[0] === 'goto' && args.includes('--heading') && args.includes('Gamma') ? out({ schema: 1, ok: true, command: 'goto', result: { cursor: { line: 99 } } }) : base(args)) })
-    const outcome = await runScenario({ paths, exec: app.exec, typeText: async () => {}, readDisk: async () => FIXTURE_NOTES, pause: async () => {} })
+    const outcome = await runScenario({ paths, exec: app.exec, typeText: async () => {}, stopApp: async () => { app.state.running = false }, readDisk: async () => FIXTURE_NOTES, pause: async () => {} })
     expect(outcome.passed).toBe(false)
     const failed = outcome.results.at(-1)
     expect(failed.ok).toBe(false)
@@ -99,10 +99,19 @@ describe('cli-e2e scenario', () => {
     expect(outcome.results.at(-1).detail).toBe('disk content changed')
   })
 
+  it('fails when the channel is group-readable or a TCP listener exists', async () => {
+    for (const found of [{ descriptor: '644', socket: '600', tcpListeners: 0 }, { descriptor: '600', socket: '666', tcpListeners: 0 }, { descriptor: '600', socket: '600', tcpListeners: 1 }]) {
+      const app = fakeApp()
+      const outcome = await runScenario({ paths, exec: app.exec, typeText: async () => {}, inspect: async () => found, readDisk: async () => '', pause: async () => {} })
+      expect(outcome.passed).toBe(false)
+      expect(outcome.results.at(-1).name).toContain('owner-only')
+    }
+  })
+
   it('retries a step until its condition holds', async () => {
     let calls = 0
     const app = fakeApp({ exec: async (args, base) => (args[0] === 'status' && !args.includes('--no-launch') && ++calls < 3 ? out({ schema: 1, ok: true, command: 'status', result: { windows: [], defaultWindowId: null } }) : base(args)) })
-    const outcome = await runScenario({ paths, exec: app.exec, typeText: async () => { app.state.typed = true }, readDisk: async () => FIXTURE_NOTES, pause: async () => {} })
+    const outcome = await runScenario({ paths, exec: app.exec, typeText: async () => { app.state.typed = true }, stopApp: async () => { app.state.running = false }, readDisk: async () => FIXTURE_NOTES, pause: async () => {} })
     expect(outcome.passed).toBe(true)
     expect(calls).toBe(3)
   })

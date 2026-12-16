@@ -69,6 +69,8 @@ export const scenario = (paths) => {
       until: (j) => j.ok && j.result.windows.some((w) => w.ready) && j.result.defaultWindowId,
       check: (j) => j.ok && j.result.windows.length >= 1,
       after: (j, ctx) => { ctx.state.window = j.result.defaultWindowId } },
+    { name: 'the channel is owner-only and is not a network listener', inspect: true,
+      verify: (found) => found.descriptor === '600' && found.socket === '600' && found.tcpListeners === 0 },
     { name: 'a workspace folder is added through the native Open panel (guest-side input)', folder: true },
     { name: 'workspaces: the fixture root is listed and exists', args: ['workspaces', '--json'], exit: 0, retry: 30,
       until: (j) => j.ok && j.result.roots.length > 0,
@@ -111,7 +113,9 @@ export const scenario = (paths) => {
     { name: 'active: dirty and different from the disk', args: ['active', '--text', '--json'], exit: 0,
       check: (j, ctx) => j.ok && j.result.document.dirty === true && j.result.document.diskDiffers === true
         && j.result.document.text.includes(TYPED_TEXT) && j.result.document.bufferHash !== j.result.document.diskHash },
-    { name: 'the file on disk is untouched (navigation and reads never save)', disk: true }
+    { name: 'the file on disk is untouched (navigation and reads never save)', disk: true },
+    { name: 'after Mark stops, the channel is gone: --no-launch exits 3 (stale or removed descriptor)', stop: true, args: ['status', '--no-launch', '--json'], exit: 3,
+      check: (j) => j.ok === false && j.error.code === 'unavailable' }
   ]
 }
 // END_BLOCK_SCENARIO
@@ -123,7 +127,7 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
  * Run the table. `exec(args)` -> { code, stdout, stderr }. `typeText()` performs the guest
  * keyboard input. `readDisk()` returns the fixture file's bytes as the guest sees them.
  */
-export const runScenario = async ({ paths, exec, typeText, addFolder = async () => {}, readDisk, log = () => {}, pause = sleep }) => {
+export const runScenario = async ({ paths, exec, typeText, addFolder = async () => {}, inspect = async () => ({ descriptor: '600', socket: '600', tcpListeners: 0 }), stopApp = async () => {}, readDisk, log = () => {}, pause = sleep }) => {
   const ctx = { paths, state: {} }
   const results = []
   for (const step of scenario(paths)) {
@@ -136,12 +140,17 @@ export const runScenario = async ({ paths, exec, typeText, addFolder = async () 
       } else if (step.folder) {
         await addFolder(ctx)
         record.ok = true
+      } else if (step.inspect) {
+        const found = await inspect(ctx)
+        record.ok = step.verify(found)
+        record.detail = record.ok ? JSON.stringify(found) : `unexpected ${JSON.stringify(found)}`
       } else if (step.disk) {
         const disk = await readDisk()
         record.ok = disk === FIXTURE_NOTES
         if (!record.ok) record.detail = 'disk content changed'
       } else {
         let outcome
+        if (step.stop) record.detail = JSON.stringify(await stopApp(ctx))
         for (let attempt = 0; ; attempt++) {
           outcome = await exec(step.args)
           let parsed = null
@@ -284,9 +293,27 @@ const main = async () => {
     // Real key transitions, one per character: the editor already holds the cursor that goto placed.
     const typeText = async () => { helperCall('keys', TYPED_TEXT); await sleep(1500) }
     const readDisk = async () => guest(`cat ${quote(paths.notes)}`).stdout
+    const dataRoot = `${home}/Library/Application Support/${identifier}`
+    const inspect = async (ctx) => {
+      const modes = guest(`stat -f '%Lp' ${quote(`${dataRoot}/cli-endpoint.json`)} ${quote(`${dataRoot}/cli.sock`)}`).stdout.trim().split('\n')
+      const listeners = guest(`lsof -nP -a -p ${Number(ctx.state.appPid)} -iTCP -sTCP:LISTEN | wc -l`).stdout.trim()
+      return { descriptor: modes[0], socket: modes[1], tcpListeners: Number(listeners) }
+    }
+    // Stops only the Mark this run started: SIGTERM first, SIGKILL only if it does not exit.
+    const stopApp = async (ctx) => {
+      const pid = Number(ctx.state.appPid)
+      guest(`kill ${pid} 2>/dev/null`)
+      let alive = true
+      for (let i = 0; i < 10 && alive; i++) { await sleep(1000); alive = guest(`kill -0 ${pid} 2>/dev/null && echo alive`).stdout.includes('alive') }
+      if (alive) guest(`kill -9 ${pid} 2>/dev/null`)
+      await sleep(500)
+      ctx.state.appStopped = true
+      const descriptorLeft = guest(`test -e ${quote(`${dataRoot}/cli-endpoint.json`)} && echo left`).stdout.includes('left')
+      return { graceful: !alive, descriptorLeft }
+    }
 
-    const outcome = await runScenario({ paths, exec, typeText, addFolder, readDisk, log })
-    appPid = outcome.state.appPid || null
+    const outcome = await runScenario({ paths, exec, typeText, addFolder, inspect, stopApp, readDisk, log })
+    appPid = outcome.state.appStopped ? null : (outcome.state.appPid || null)
     log(outcome.passed ? 'scenario passed' : 'scenario FAILED')
     if (options.evidence) {
       mkdirSync(options.evidence, { recursive: true })
