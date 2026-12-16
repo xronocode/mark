@@ -14,7 +14,7 @@
 //            entirely the wrappers' business: this file holds no connection options or secrets.
 //   DEPENDS: Node22 built-ins, the tart CLI and ssh/scp on the host, python3 and the cua-driver
 //            automation tool inside the guest image.
-//   LINKS:   .grace/changes/active/C-AGENT-CLI/spec.xml acceptance criterion 3, plan T-070; M-046; V-M-046.
+//   LINKS:   .grace/changes/archive/C-AGENT-CLI/spec.xml acceptance criterion 3, plan T-070; M-046; V-M-046.
 //   ROLE:    SCRIPT
 //   MAP_MODE: LOCALS
 // END_MODULE_CONTRACT
@@ -297,7 +297,10 @@ const main = async () => {
       const done = guest(`python3 ${quote(`${guestDir}/cli-e2e-guest.py`)} ${action} ${pid} ${rest.map(quote).join(' ')}`)
       if (done.code !== 0) throw new Error(`guest helper ${action} failed: ${(done.stderr || done.stdout).trim().slice(0, 300)}`)
     }
-    const addFolder = async () => helperCall('add-folder', paths.ws)
+    // The native panel is the one slow, timing-sensitive surface; one retry keeps a slow guest from failing the run.
+    const addFolder = async () => {
+      try { helperCall('add-folder', paths.ws) } catch (error) { await sleep(2000); helperCall('add-folder', paths.ws) }
+    }
     // Real key transitions, one per character: the editor already holds the cursor that goto placed.
     const typeText = async () => { helperCall('keys', TYPED_TEXT); await sleep(1500) }
     const readDisk = async () => guest(`cat ${quote(paths.notes)}`).stdout

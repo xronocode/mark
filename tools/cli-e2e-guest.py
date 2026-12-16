@@ -100,11 +100,15 @@ def add_folder(pid, path):
     if not wait(lambda: 'GoToWindow' not in tree(pid, wid), 8):
         sys.exit('the go-to sheet did not close')
     time.sleep(0.8)
-    state = call('get_window_state', pid, window_id=wid)
-    match = re.search(r'\[(\d+)\] AXButton "Open" \[id=OKButton', state.get('tree_markdown', ''))
-    if not match:
+    def open_button():
+        state = call('get_window_state', pid, window_id=wid)
+        match = re.search(r'\[(\d+)\] AXButton "Open" \[id=OKButton', state.get('tree_markdown', ''))
+        return '%s:%s' % (state['snapshot_id'], match.group(1)) if match else None
+
+    token = wait(open_button, 12)
+    if not token:
         sys.exit('the Open button was not found')
-    call('click', pid, window_id=wid, element_token='%s:%s' % (state['snapshot_id'], match.group(1)), delivery_mode='foreground')
+    call('click', pid, window_id=wid, element_token=token, delivery_mode='foreground')
     if not wait(lambda: panel(pid) is None, 10):
         sys.exit('the open panel did not close')
 
