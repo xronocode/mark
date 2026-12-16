@@ -1,0 +1,139 @@
+<GraceChangePlan graceVersion="4.0" status="draft">
+  <C-REMOVE-LOCAL-SERVER>
+    <IntentSummary>Delete the local server and the extension host in ordered, individually verifiable steps; keep registries consistent at every step; clean up stale state once; rewrite the privacy text; retire the superseded bundle.</IntentSummary>
+    <ApprovalBasis>Draft until OQ-1 of the spec is answered by the owner. Implementation starts only after the Agent CLI change has landed and this plan is approved.</ApprovalBasis>
+    <BaselineAssertions>
+      <MustExist><Value>M-045</Value></MustExist>
+      <MustExist><Value>src-tauri/src/m045_ext/live_server.rs</Value></MustExist>
+      <MustExist><Value>src/renderer/src/components/liveViewer/index.vue</Value></MustExist>
+    </BaselineAssertions>
+    <TargetAssertions>
+      <MustNotExist><Value>src-tauri/src/m045_ext</Value></MustNotExist>
+      <MustNotExist><Value>src/renderer/src/components/liveViewer</Value></MustNotExist>
+      <MustNotExist><Value>src/renderer/src/components/extensionGallery</Value></MustNotExist>
+      <MustNotExist><Value>src/renderer/src/prefComponents/tabs/advanced/sheets/extensionsSheet.vue</Value></MustNotExist>
+      <MustNotExist><Value>tests/e2e/live-stream-ownership.spec.ts</Value></MustNotExist>
+      <MustNotContain><File>src-tauri/Cargo.toml</File><Text>axum</Text></MustNotContain>
+      <MustNotContain><File>src-tauri/Entitlements.plist</File><Text>network.server</Text></MustNotContain>
+      <MustNotContain><File>PRIVACY.md</File><Text>127.0.0.1</Text></MustNotContain>
+      <MustNotContain><File>test/fixtures/ipc-channels/tauri.v2.json</File><Text>mt::ext::</Text></MustNotContain>
+      <MustNotContain><File>src-tauri/src/main.rs</File><Text>start_live_server</Text></MustNotContain>
+      <MustPassCommand><Command budgetSeconds="900">cargo test --manifest-path src-tauri/Cargo.toml --bin mark</Command></MustPassCommand>
+      <MustPassCommand><Command budgetSeconds="900">cargo test --manifest-path src-tauri/Cargo.toml --features app-store --bin mark</Command></MustPassCommand>
+      <MustPassCommand><Command budgetSeconds="120">npm run typecheck:ipc</Command></MustPassCommand>
+      <MustPassCommand><Command budgetSeconds="900">node node_modules/vitest/vitest.mjs run tests/renderer tests/tools/no-local-server.test.mjs</Command></MustPassCommand>
+      <MustPassCommand><Command budgetSeconds="180">npm run build</Command></MustPassCommand>
+      <MustPassCommand><Command budgetSeconds="60">! git grep -nE "m045_ext|live_server|start_live_server|mt_ext_|mt::ext::" -- src src-tauri/src test tests ':!src-tauri/src/m0*_migrate*'</Command></MustPassCommand>
+    </TargetAssertions>
+    <DurableScope>
+      <GraphAnchors><M-001/><M-011/></GraphAnchors>
+      <VerificationAnchors><V-M-001/><V-M-011/></VerificationAnchors>
+    </DurableScope>
+    <ObservedWriteScope>
+      <Glob>src-tauri/src/m045_ext/**</Glob>
+      <File>src-tauri/src/main.rs</File>
+      <File>src-tauri/src/m001_validate.rs</File>
+      <File>src-tauri/Cargo.toml</File>
+      <File>Cargo.lock</File>
+      <File>src-tauri/Entitlements.plist</File>
+      <File>test/fixtures/ipc-channels/tauri.v2.json</File>
+      <Glob>src/renderer/src/components/liveViewer/**</Glob>
+      <Glob>src/renderer/src/components/extensionGallery/**</Glob>
+      <File>src/renderer/src/prefComponents/tabs/advanced/index.vue</File>
+      <File>src/renderer/src/prefComponents/tabs/advanced/sheets/extensionsSheet.vue</File>
+      <File>src/renderer/src/pages/app.vue</File>
+      <File>src/renderer/src/bootstrap-ipc.js</File>
+      <File>src/renderer/src/store/editor.js</File>
+      <File>src/renderer/src/components/editorWithTabs/editor.vue</File>
+      <File>src/renderer/src/ipc/contract/types.ts</File>
+      <Glob>static/locales/*.json</Glob>
+      <Glob>tests/renderer/**</Glob>
+      <Glob>tests/e2e/**</Glob>
+      <File>tests/tools/no-local-server.test.mjs</File>
+      <File>PRIVACY.md</File>
+      <File>tools/release/asc-metadata.md</File>
+      <File>docs/release-notes-en-drafts.md</File>
+      <Glob>.grace/graph/*.xml</Glob>
+      <Glob>.grace/verification/*.xml</Glob>
+      <File>.grace/context/deployment.xml</File>
+      <Glob>.grace/changes/active/C-EXT-CONTEXT-FIXTURE-RENDEZVOUS/**</Glob>
+      <Glob>.grace/changes/archive/C-EXT-CONTEXT-FIXTURE-RENDEZVOUS/**</Glob>
+      <Glob>.grace/changes/active/C-REMOVE-LOCAL-SERVER/**</Glob>
+    </ObservedWriteScope>
+    <ImplementationPlan>
+      <T-001>
+        <Title>Freeze the inventory and the graph owners</Title>
+        <DependsOn/>
+        <AcceptanceCriteria>
+          <Criterion>Re-run the inventory in verification.md against the then-current main and the landed Agent CLI; every hit is classified delete, edit or keep. Name the graph and verification owners of the Preferences pane, locales and IPC contract. Confirm OQ-1 is answered; if the owner chose to keep the gallery, stop and split R-3 into a new spec.</Criterion>
+          <Criterion>Confirm the Agent CLI code imports nothing from m045_ext (git grep) and record the result.</Criterion>
+        </AcceptanceCriteria>
+        <Verification><Command budgetSeconds="60">grace lint --path . --assertions current</Command></Verification>
+      </T-001>
+      <T-002>
+        <Title>Backend removal in one compiling step</Title>
+        <DependsOn>T-001</DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>Delete m045_ext, the setup block, the module declaration, the seven command registrations and the managed ExtRegistry in main.rs; remove the commands from the startup validation registry and the embedded IPC fixture in the same commit so the parity check never fails; remove axum and any dependency left unused; remove the network.server entitlement and its comment. Keep the app-store feature compiling.</Criterion>
+          <Criterion>The updater and rollback loopback fixtures in test code are untouched.</Criterion>
+        </AcceptanceCriteria>
+        <Verification>
+          <Command budgetSeconds="900">cargo test --manifest-path src-tauri/Cargo.toml --bin mark</Command>
+          <Command budgetSeconds="900">cargo test --manifest-path src-tauri/Cargo.toml --features app-store --bin mark</Command>
+        </Verification>
+      </T-002>
+      <T-003>
+        <Title>One-time migration cleanup</Title>
+        <DependsOn>T-002</DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>A small pre-window startup pass deletes live-endpoint.json from the durable data root and the three credential records per manifest found in the former discovery directories, through an injectable credential backend; best effort, content-free count logs, idempotent, never blocks startup, never touches extension files.</Criterion>
+          <Criterion>Tests cover: seeded records and stale file removed, second run no-op, backend failure tolerated, profile isolation (QA identifier does not clean the release profile), no secret in logs.</Criterion>
+        </AcceptanceCriteria>
+        <Verification><Command budgetSeconds="600">cargo test --manifest-path src-tauri/Cargo.toml --bin mark legacy_server_cleanup</Command></Verification>
+      </T-003>
+      <T-004>
+        <Title>Renderer, store, locales and tests</Title>
+        <DependsOn>T-002</DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>Delete liveViewer, extensionGallery and the Preferences Extensions sheet and row; remove the LiveViewer mount, the textOps listener bootstrap, the editor.vue ack, context and text-op relays and the live-document store actions with their binding; remove the mt::ext::* contract entries and the removed locale keys from all ten locales; delete or reduce the tests that exist only for them (live-stream-ownership e2e, liveViewer, extensionGallery, textOps, extension-theme-tokens, locale-key and shim entries).</Criterion>
+          <Criterion>The markdown Extensions section, live-reload of local files and tab, save and close behavior keep their tests unchanged.</Criterion>
+        </AcceptanceCriteria>
+        <Verification>
+          <Command budgetSeconds="900">node node_modules/vitest/vitest.mjs run tests/renderer</Command>
+          <Command budgetSeconds="120">npm run typecheck:ipc</Command>
+          <Command budgetSeconds="180">npm run build</Command>
+        </Verification>
+      </T-004>
+      <T-005>
+        <Title>Policy text and the deterministic gate</Title>
+        <DependsOn>T-002</DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>Rewrite PRIVACY.md (remove the Live viewer item, state that Mark opens no network listener and the update check is the only network activity); update the App Review notes in tools/release/asc-metadata.md; adjust the release-note draft bullet if it targets an unreleased version.</Criterion>
+          <Criterion>Add tests/tools/no-local-server.test.mjs: no axum in Cargo.toml or Cargo.lock, no TcpListener bind in non-test Rust sources, no network.server in Entitlements.plist, no live-endpoint or 127.0.0.1 listener claim in PRIVACY.md and asc-metadata.md.</Criterion>
+        </AcceptanceCriteria>
+        <Verification><Command budgetSeconds="120">node node_modules/vitest/vitest.mjs run tests/tools/no-local-server.test.mjs</Command></Verification>
+      </T-005>
+      <T-006>
+        <Title>Graph, verification and bundle retirement</Title>
+        <DependsOn>T-003</DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>Remove M-045 and V-M-045 and every reference from the graph index, features, flows, runtime summary deltas, verification index and features, and the deployment context; record the removal as a summary delta on the owners that remain. Frozen docs/*.xml are not edited.</Criterion>
+          <Criterion>Move C-EXT-CONTEXT-FIXTURE-RENDEZVOUS to the archive with a note that it was retired unimplemented because its test was deleted by this change; repair navigation links per the archive link maintenance rule.</Criterion>
+          <Criterion>Add verification entries: source gate, migration cleanup, IPC parity, and the runtime listener probe below.</Criterion>
+        </AcceptanceCriteria>
+        <Verification>
+          <Command budgetSeconds="120">grace lint --path . --assertions current</Command>
+          <Command budgetSeconds="600">grace lint --path . --change C-REMOVE-LOCAL-SERVER --assertions final --run-commands</Command>
+        </Verification>
+      </T-006>
+      <T-007>
+        <Title>Runtime witness on a built app</Title>
+        <DependsOn>T-006</DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>On a built download-edition app with a fresh profile and with an upgraded profile that contains a stale live-endpoint.json: no listening TCP socket owned by the process; the stale file is gone; connection attempts to the stale port are refused. Record the result as release-train evidence; run inside the isolated QA VM, not on the owner's session, and use no global input.</Criterion>
+        </AcceptanceCriteria>
+        <Verification><Command budgetSeconds="300">lsof -nP -a -p $MARK_PID -iTCP -sTCP:LISTEN | wc -l</Command></Verification>
+      </T-007>
+    </ImplementationPlan>
+  </C-REMOVE-LOCAL-SERVER>
+</GraceChangePlan>
