@@ -249,7 +249,7 @@ mod tests {
         assert_eq!(IpcError::from_write_io("w", Error::from(ErrorKind::StorageFull)).code, MT_FS_DISK_FULL);
         #[cfg(unix)]
         assert_eq!(
-            IpcError::from_write_io("w", Error::from_raw_os_error(libc::EROFS)).code,
+            IpcError::from_write_io("w", Error::from_raw_os_error(rustix::io::Errno::ROFS.raw_os_error())).code,
             MT_FS_READ_ONLY
         );
     }

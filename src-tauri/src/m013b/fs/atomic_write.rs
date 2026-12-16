@@ -34,7 +34,6 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use super::stale_staging;
 use super::IpcError;
 
 #[cfg(unix)]
@@ -1185,6 +1184,7 @@ mod windows {
     use windows_sys::Win32::Security::{self, Authorization, ACL, PSID};
     use windows_sys::Win32::Storage::FileSystem as native;
 
+    use super::super::stale_staging;
     use super::super::{
         fs_caller_error, fs_incompatible_error, IpcError, MT_FS_DESTINATION_EXISTS,
     };
@@ -1934,7 +1934,7 @@ mod tests {
             || Ok(()),
             |phase, _| {
                 if phase == WritePhase::StageSync {
-                    return Err(io::Error::from_raw_os_error(libc::ENOSPC));
+                    return Err(io::Error::from_raw_os_error(rustix::io::Errno::NOSPC.raw_os_error()));
                 }
                 Ok(())
             },
