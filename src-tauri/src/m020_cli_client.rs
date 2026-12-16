@@ -364,22 +364,36 @@ impl Deps for RealDeps {
 
     fn launch(&self) -> Result<(), String> {
         let executable = std::env::current_exe().map_err(|error| error.to_string())?;
-        let mut command = std::process::Command::new(executable);
-        // All three streams are detached: an inherited stdout pipe would keep a
-        // `mark cli --json | tool` pipeline open for as long as the app runs.
-        command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt;
-            command.process_group(0);
+        let build = |extra_flags: u32| {
+            let mut command = std::process::Command::new(&executable);
+            // All three streams are detached: an inherited stdout pipe would keep a
+            // `mark cli --json | tool` pipeline open for as long as the app runs.
+            command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+            #[cfg(unix)]
+            {
+                use std::os::unix::process::CommandExt;
+                let _ = extra_flags;
+                command.process_group(0);
+            }
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP, plus whatever the caller asks for.
+                command.creation_flags(0x0000_0008 | 0x0000_0200 | extra_flags);
+            }
+            command
+        };
+        // Windows: a caller that waits on its whole process tree (a job object, as PowerShell's
+        // Start-Process -Wait does) would otherwise wait for the app to exit. Leave the job
+        // when the job allows it; fall back to staying inside it when it does not.
+        const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+        if cfg!(windows) {
+            if let Ok(child) = build(CREATE_BREAKAWAY_FROM_JOB).spawn() {
+                drop(child);
+                return Ok(());
+            }
         }
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
-            command.creation_flags(0x0000_0008 | 0x0000_0200);
-        }
-        command.spawn().map(drop).map_err(|error| error.to_string())
+        build(0).spawn().map(drop).map_err(|error| error.to_string())
     }
 
     fn now(&self) -> Instant {
