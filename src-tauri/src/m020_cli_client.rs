@@ -566,7 +566,8 @@ mod tests {
         assert_eq!(seen[1].command, "open");
         assert_eq!(seen[1].protocol, 1);
         assert_eq!(seen[1].window.as_deref(), Some("main"));
-        assert_eq!(seen[1].args["path"], "/work/rel/a.md");
+        // Platform-neutral: the client joins with the platform separator.
+        assert_eq!(seen[1].args["path"], Path::new("/work").join("rel/a.md").to_string_lossy().as_ref());
         assert_eq!(seen[1].args["line"], 7);
     }
 
