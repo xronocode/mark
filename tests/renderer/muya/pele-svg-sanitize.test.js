@@ -4,7 +4,7 @@
 //   PURPOSE: Pin C-SEC-HYGIENE-V293 R-1 (sec F-004): pele SVG is sanitized before the cache write and the innerHTML insert. Hostile SVG through the real insert path leaves nothing active; real pele output of every supported diagram type keeps its tags, text and ids (characterization that decides the sanitizer profile: plain SVG profile plus role/rel, no foreignObject).
 //   SCOPE: sanitizePeleSvg and createPelePipeline insertion; the real pele engine for the characterization cases.
 //   DEPENDS: src/muya/lib/parser/render/pelePipeline.js, pele, Vitest + jsdom.
-//   LINKS: .grace/changes/active/C-SEC-HYGIENE-V293 AC-01, T-001, T-002; .grace/verification/runtime.xml V-M-012.
+//   LINKS: .grace/changes/archive/C-SEC-HYGIENE-V293 AC-01, T-001, T-002; .grace/verification/runtime.xml V-M-012.
 //   ROLE: TEST
 //   MAP_MODE: LOCALS
 // END_MODULE_CONTRACT

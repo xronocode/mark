@@ -1,4 +1,4 @@
-<GraceChangePlan graceVersion="4.0" status="approved">
+<GraceChangePlan graceVersion="4.0" status="applied">
   <C-SEC-HYGIENE-V293>
     <IntentSummary>Sanitize pele SVG at the insertion point, make the gateway platform lookup own-property only, and delete the unused pandoc bridge, each with a negative test that fails before the repair.</IntentSummary>
     <ApprovalBasis>Owner decisions 2026-12-16. Implementation starts after the Agent CLI change lands.</ApprovalBasis>

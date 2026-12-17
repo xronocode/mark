@@ -1,4 +1,4 @@
-<GraceChangeSpec graceVersion="4.0" status="approved">
+<GraceChangeSpec graceVersion="4.0" status="applied">
   <C-SEC-HYGIENE-V293>
     <Name>Security hygiene: sanitize diagram SVG, harden the package gateway lookup, delete the unused pandoc bridge</Name>
     <Created>2026-12-16</Created>
