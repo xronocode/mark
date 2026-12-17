@@ -1,0 +1,105 @@
+<GraceChangePlan graceVersion="4.0" status="approved">
+  <C-SEC-HYGIENE-V293>
+    <IntentSummary>Sanitize pele SVG at the insertion point, make the gateway platform lookup own-property only, and delete the unused pandoc bridge, each with a negative test that fails before the repair.</IntentSummary>
+    <ApprovalBasis>Owner decisions 2026-12-16. Implementation starts after the Agent CLI change lands.</ApprovalBasis>
+    <BaselineAssertions>
+      <MustExist><Value>M-012</Value></MustExist>
+      <MustExist><Value>M-015</Value></MustExist>
+      <MustExist><Value>M-071</Value></MustExist>
+      <MustExist><Value>src-tauri/src/m015_pandoc.rs</Value></MustExist>
+      <MustContain><File>tools/stats-gateway/worker.mjs</File><Text>PLATFORM_TABLE[platform]</Text></MustContain>
+    </BaselineAssertions>
+    <TargetAssertions>
+      <MustVerify><Module>M-012</Module></MustVerify>
+      <MustVerify><Module>M-071</Module></MustVerify>
+      <MustContain><File>tools/stats-gateway/worker.mjs</File><Text>Object.hasOwn(PLATFORM_TABLE, platform)</Text></MustContain>
+      <MustNotExist><Value>src-tauri/src/m015_pandoc.rs</Value></MustNotExist>
+      <MustNotContain><File>src-tauri/src/main.rs</File><Text>m015_pandoc</Text></MustNotContain>
+      <MustNotContain><File>src/renderer/src/ipc/runtime/integrations.ts</File><Text>ipcPandoc</Text></MustNotContain>
+      <MustNotContain><File>src/renderer/src/ipc/contract/types.ts</File><Text>mt::pandoc::</Text></MustNotContain>
+      <MustNotContain><File>test/fixtures/ipc-channels/tauri.v2.json</File><Text>mt::pandoc::</Text></MustNotContain>
+      <MustContain><File>src/muya/lib/parser/render/pelePipeline.js</File><Text>USE_PROFILES</Text></MustContain>
+      <MustPassCommand><Command budgetSeconds="300">node node_modules/vitest/vitest.mjs run tests/renderer/muya/pele-pipeline.test.js tests/renderer/muya/export-pele-theme.test.js tests/renderer/muya/pele-node-contrast.test.js tests/renderer/muya/diagram-appearance-menu.test.js tests/renderer/muya/export-diagram-appearance.test.js</Command></MustPassCommand>
+      <MustPassCommand><Command budgetSeconds="300">node node_modules/vitest/vitest.mjs run tests/tools/stats-gateway.test.mjs tests/tools/stats-gateway-deploy.test.mjs</Command></MustPassCommand>
+      <MustPassCommand><Command budgetSeconds="900">node node_modules/@playwright/test/cli.js test tests/e2e/pele-render.spec.ts tests/e2e/pele-theme.spec.ts --project=chromium</Command></MustPassCommand>
+      <MustPassCommand><Command budgetSeconds="900">cargo test --manifest-path src-tauri/Cargo.toml --bin mark</Command></MustPassCommand>
+      <MustPassCommand><Command budgetSeconds="900">cargo test --manifest-path src-tauri/Cargo.toml --features app-store --bin mark</Command></MustPassCommand>
+      <MustPassCommand><Command budgetSeconds="120">npm run typecheck:ipc</Command></MustPassCommand>
+      <MustPassCommand><Command budgetSeconds="60">! git grep -nE "m015_pandoc|mt_pandoc|mt::pandoc|ipcPandoc" -- src src-tauri/src test tests</Command></MustPassCommand>
+    </TargetAssertions>
+    <DurableScope>
+      <GraphAnchors><M-012/><M-015/><M-071/><M-001/></GraphAnchors>
+      <VerificationAnchors><V-M-012/><V-M-015/><V-M-071/><V-M-001/></VerificationAnchors>
+    </DurableScope>
+    <ObservedWriteScope>
+      <File>src/muya/lib/parser/render/pelePipeline.js</File>
+      <File>src/muya/lib/utils/dompurify.js</File>
+      <File>tests/renderer/muya/pele-pipeline.test.js</File>
+      <File>tools/stats-gateway/worker.mjs</File>
+      <File>tests/tools/stats-gateway.test.mjs</File>
+      <File>src-tauri/src/m015_pandoc.rs</File>
+      <File>src-tauri/src/main.rs</File>
+      <File>src-tauri/src/m001_validate.rs</File>
+      <File>test/fixtures/ipc-channels/tauri.v2.json</File>
+      <File>src/renderer/src/ipc/runtime/integrations.ts</File>
+      <File>src/renderer/src/ipc/runtime/index.ts</File>
+      <File>src/renderer/src/ipc/contract/types.ts</File>
+      <File>src/renderer/src/_shims/install-window-globals.js</File>
+      <File>src/renderer/src/main.js</File>
+      <File>tests/renderer/ipc/runtime-integrations.test.ts</File>
+      <File>tests/e2e/fixtures/tauri-shim.ts</File>
+      <Glob>.grace/graph/*.xml</Glob>
+      <Glob>.grace/verification/*.xml</Glob>
+      <File>.grace/context/deployment.xml</File>
+      <Glob>.grace/changes/active/C-SEC-HYGIENE-V293/**</Glob>
+    </ObservedWriteScope>
+    <ImplementationPlan>
+      <T-001>
+        <Title>Characterize real pele output before choosing the sanitizer profile</Title>
+        <DependsOn/>
+        <AcceptanceCriteria>
+          <Criterion>Render one fixture per supported pele diagram type, record which tags, attributes and URL forms appear (foreignObject, style, image, a, use), and pin them as a test fixture. This decides whether the plain SVG profile suffices or foreignObject must be added for labels.</Criterion>
+        </AcceptanceCriteria>
+        <Verification><Command budgetSeconds="300">node node_modules/vitest/vitest.mjs run tests/renderer/muya/pele-pipeline.test.js</Command></Verification>
+      </T-001>
+      <T-002>
+        <Title>Hostile-SVG negative tests, then the sanitizer at insertSvg</Title>
+        <DependsOn>T-001</DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>Add the AC-01 hostile fixtures first and watch them fail on the current code. Sanitize inside the pipeline before the cache write and before insertSvg, through the shared wrapper; keep applyZoomableMaxWidth, appearance and expand-need behavior.</Criterion>
+          <Criterion>All pele unit tests and both browser specs pass.</Criterion>
+        </AcceptanceCriteria>
+        <Verification>
+          <Command budgetSeconds="300">node node_modules/vitest/vitest.mjs run tests/renderer/muya</Command>
+          <Command budgetSeconds="900">node node_modules/@playwright/test/cli.js test tests/e2e/pele-render.spec.ts tests/e2e/pele-theme.spec.ts --project=chromium</Command>
+        </Verification>
+      </T-002>
+      <T-003>
+        <Title>Gateway own-property lookup with inherited-key tests</Title>
+        <DependsOn/>
+        <AcceptanceCriteria>
+          <Criterion>Add tests for constructor, __proto__, toString, hasOwnProperty and valueOf asserting 404, zero data points and zero dashboard pushes; they fail before the change. Then guard derivePkgUrl with Object.hasOwn. Supported platforms behave byte-identically.</Criterion>
+        </AcceptanceCriteria>
+        <Verification><Command budgetSeconds="300">node node_modules/vitest/vitest.mjs run tests/tools/stats-gateway.test.mjs tests/tools/stats-gateway-deploy.test.mjs</Command></Verification>
+      </T-003>
+      <T-004>
+        <Title>Delete the pandoc bridge end to end</Title>
+        <DependsOn/>
+        <AcceptanceCriteria>
+          <Criterion>Remove the Rust module and registrations, the startup validation and embedded fixture entries, the contract types, the renderer wrapper and runtime export, the commandExists shim and its comment, and the tests that only exercised them; keep every other integration wrapper and its tests. Remove M-015 and V-M-015 from graph, verification and deployment context, leaving a summary delta on the neighboring owner.</Criterion>
+        </AcceptanceCriteria>
+        <Verification>
+          <Command budgetSeconds="900">cargo test --manifest-path src-tauri/Cargo.toml --bin mark</Command>
+          <Command budgetSeconds="900">cargo test --manifest-path src-tauri/Cargo.toml --features app-store --bin mark</Command>
+          <Command budgetSeconds="120">npm run typecheck:ipc</Command>
+        </Verification>
+      </T-004>
+      <T-005>
+        <Title>Final integrity</Title>
+        <DependsOn>T-002</DependsOn>
+        <AcceptanceCriteria><Criterion>Run the final assertions with commands and the current-state lint; archive the bundle with evidence.</Criterion></AcceptanceCriteria>
+        <Verification><Command budgetSeconds="900">grace lint --path . --change C-SEC-HYGIENE-V293 --assertions final --run-commands</Command></Verification>
+      </T-005>
+    </ImplementationPlan>
+  </C-SEC-HYGIENE-V293>
+</GraceChangePlan>

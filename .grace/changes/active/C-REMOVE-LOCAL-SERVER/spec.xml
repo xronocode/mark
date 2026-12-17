@@ -1,0 +1,64 @@
+<GraceChangeSpec graceVersion="4.0" status="approved">
+  <C-REMOVE-LOCAL-SERVER>
+    <Name>Remove the local 127.0.0.1 server and its extension host; rewrite the privacy statement</Name>
+    <Created>2026-12-16</Created>
+    <!-- Provenance. Owner decisions of 2026-12-15/16 for Mark 2.9.3 (recorded privately): the local 127.0.0.1 server (M-045 live server, /ext/*, /stream/*) is removed in 2.9.3; live preview from agents disappears until a CLI replacement exists; the pairing/rate-limit/debug/stream items of the security backlog go away with the server; PRIVACY.md is rewritten to describe the actual behavior (no network listener). Status stays draft only because of OQ-1 (scope of the extension host); every other requirement follows those decisions. -->
+    <Relationship>Independent of C-AGENT-CLI: the CLI uses its own owner-only local socket or pipe and shares no code with the server. Supersedes the unimplemented C-EXT-CONTEXT-FIXTURE-RENDEZVOUS (its only target, a context-cancellation test of the server, is deleted). Closes by removal the server-side items of the security backlog (P2, P6, P7, the server items of P8 and P9, and most of P3).</Relationship>
+    <ApprovalBasis>Owner decisions 2026-12-16.</ApprovalBasis>
+    <Summary>Delete the axum live server, its discovery file, pairing and incoming routes, the extension host that exists only to authorize clients of that server, and every renderer, setting, document and test surface that depends on them. Mark opens no network listener after this change. Rewrite PRIVACY.md and the store metadata accordingly, and clean up the stale discovery file and the stored pairing secrets once.</Summary>
+    <Problem>The server binds 127.0.0.1 on a random port at every launch of the download edition (src-tauri/src/main.rs:1126-1181) and publishes live-endpoint.json, although PRIVACY.md:8 promises an opt-in, off-by-default listener. Any local process can reach it. Its pairing, credential and incoming routes carry most of the open security findings. Owner decision: remove it instead of hardening it.</Problem>
+    <Goals>
+      <R-1>No listener. After the change the application contains no code path that binds a TCP socket for serving, and the axum dependency is gone from Cargo.toml and Cargo.lock. A fresh and an upgraded profile show no listening socket owned by the Mark process.</R-1>
+      <R-2>Live server removed: live_server.rs (routes /ext/pair, /ext/text-insert, /ext/context, /ext/apply, /stream/open, /stream/patch, /stream/close, /stream/heartbeat, the debug-only /debug/auth route, the heartbeat monitor, session and budget state, the mt::ext::context_response and mt::ext::text_op_ack listeners), live_endpoint.rs (live-endpoint.json write, retry, cleanup), live_bridge.rs (mt::live::update and mt::ext::context_request emitters) and the setup block that starts them.</R-2>
+      <R-3>Extension host removed (subject to OQ-1, recommended): the remaining m045_ext files auth.rs (keyring-backed pairing secret, grant and revoke-pending records), discovery.rs, invoke.rs, manifest.rs, registry.rs, text_ops.rs, tests.rs and mod.rs, the commands mt_ext_discover, mt_ext_enable, mt_ext_disable, mt_ext_invoke, mt_ext_list, mt_ext_text_insert and mt_ext_text_transform, and the managed ExtRegistry. Rationale from the inventory: the only renderer caller of the host is the Extensions gallery, which calls list, discover, enable and disable; enable mints the credential and grant that only the removed server routes consume; mt_ext_invoke has no renderer caller; mt_ext_text_insert and mt_ext_text_transform already refuse unconditionally (ext_text_op_refused). The host's only outbound path, invoke to an extension endpoint, has no caller once the gallery is gone.</R-3>
+      <R-4>Renderer surfaces removed: components/liveViewer, components/extensionGallery (index.vue, textOps.js), the Preferences advanced Extensions row and sheet, the live-document store actions OPEN_LIVE_DOCUMENT, PATCH_LIVE_DOCUMENT and CLOSE_LIVE_DOCUMENT with the liveDocument binding, the editor.vue context and text-op relays, the textOps listener bootstrap, the mt::ext::* IPC contract entries and the matching locale keys in all ten locales. Non-extension Preferences rows and the markdown Extensions section (a different feature) are untouched.</R-4>
+      <R-5>Registries stay consistent: the removed commands leave the generate_handler list, the startup validation registry and the embedded IPC fixture together, so the startup channel validation passes and reports no fixture-only or handler-only channel.</R-5>
+      <R-6>Entitlements and build: the macOS sandbox entitlement com.apple.security.network.server is removed; the app-store feature and the download edition both compile without axum; dependencies used only by the removed code (axum, and url, rand or tokio features only if nothing else uses them) are removed; keyring stays because mt_secret_* uses it.</R-6>
+      <R-7>One-time migration cleanup on the first launch after upgrade, best effort and non-blocking: delete live-endpoint.json from the durable data root if present; for every extension manifest found in the former discovery directories, delete the credential records ext:{id}:shared_secret, ext:{id}:approved_grant and ext:{id}:revoke_pending from the OS credential store; never delete extension files or directories; log only content-free counts. Records of extensions whose manifest is gone cannot be enumerated and are documented as inert leftovers. After cleanup the pass is idempotent and costs one stat when nothing is left.</R-7>
+      <R-8>Documents: PRIVACY.md describes the actual behavior: the only network activity is the update check (download edition) and Mark opens no network listener or port; the Live viewer item is removed. The local control channel of the Agent CLI is described by that change in one sentence (it is a per-user local socket or pipe, never a network listener). tools/release/asc-metadata.md drops the live viewer sentence of the App Review notes. docs/release-notes-en-drafts.md loses the extension-sessions bullet if it belongs to an unreleased version. Frozen docs/*.xml, docs/migrations/** and archived bundles are not rewritten.</R-8>
+      <R-9>GRACE: module M-045 and V-M-045 leave the graph and verification (index, features, flows, runtime summary deltas, deployment context); the unimplemented bundle C-EXT-CONTEXT-FIXTURE-RENDEZVOUS is archived as superseded; docs/knowledge-graph.xml, docs/development-plan.xml and docs/verification-plan.xml are frozen and stay as they are. A deterministic gate test pins the no-listener, no-axum, no-entitlement and policy-text facts.</R-9>
+      <R-10>The Agent CLI is unaffected: nothing in its socket, descriptor, pre-boot dispatch or tests imports from m045_ext. The C-AGENT-CLI AffectedAreas entry for M-045 is obsolete after this change and is amended when both changes are on main.</R-10>
+    </Goals>
+    <Constraints>
+      <Constraint>No product behavior other than the removed surfaces changes. mt_secret_* commands, the updater, rollback, export and every editor feature keep their behavior.</Constraint>
+      <Constraint>No replacement transport is introduced here. The agent live preview returns only through a later CLI change.</Constraint>
+      <Constraint>Do not edit frozen docs/*.xml, docs/migrations/** or archived change bundles; do not touch version, tags or release-train state.</Constraint>
+      <Constraint>The migration cleanup never blocks startup, never shows UI, and never reads or logs a secret value.</Constraint>
+    </Constraints>
+    <NonGoals>
+      <NonGoal>A CLI replacement for live preview, document streaming or context reads.</NonGoal>
+      <NonGoal>Moving GitHub-token or other secrets between stores, the keyring namespace redesign, the main-window sandbox fallback or the rollback confirmation (separate security work).</NonGoal>
+      <NonGoal>Site CSP and any change outside this repository.</NonGoal>
+    </NonGoals>
+    <UserVisibleConsequences>
+      <Consequence>Agents and tools that stream a document into a live tab (stream.document clients such as meeting-mode tools), read editor context or apply text operations over HTTP stop working. No in-app notice is possible because the paired clients are external; the release notes state it.</Consequence>
+      <Consequence>Already paired clients lose access permanently. A client that reads live-endpoint.json finds no file (deleted by the migration) or a dead port and must fail with a connection error; there is no re-pair path.</Consequence>
+      <Consequence>Preferences, Advanced, Customise loses the Extensions row; installed extension manifests are left on disk and ignored.</Consequence>
+      <Consequence>The LIVE indicator and live-stream tabs disappear. Normal files, watch and live-reload of local files are unaffected (a different feature).</Consequence>
+    </UserVisibleConsequences>
+    <ResolvedQuestions>All open questions were answered by the owner on 2026-12-16 (owner decisions 2026-12-16): extension gallery and whole host removed with the server; network.client kept and audited before store submission; orphaned keyring records accepted; pandoc bridge and detection deleted; exportPandoc flag kept; Worker deploy is a separate owner action.</ResolvedQuestions>
+    <FindingsClosedByRemoval>
+      <Finding>sec F-006 (no rate limit on /ext/pair), sec F-009 and auth F-010 (/debug/auth), api F-009 (distinguishable /stream/* refusals), api F-006 (file_path in /ext/context), api F-008 and auth F-008 (server starts against PRIVACY.md): closed with the server; the draft P8 and P9 server items are satisfied by R-1 and R-8.</Finding>
+      <Finding>api F-002, api F-003, auth F-001 to F-007 and auth F-009 (pairing atomicity, recipient binding, epoch, fail-open reads, outbound key routing, Windows case aliasing): closed, packages P2, P6 and P7 have no remaining subject.</Finding>
+      <Finding>sec F-003 and api F-001 (renderer access to extension credentials through mt_secret_*): the extension credentials no longer exist after R-7; the shared namespace question for future secrets stays with the separate secrets work.</Finding>
+    </FindingsClosedByRemoval>
+    <AcceptanceCriteria>
+      <AC-01>Fresh profile launch: the Mark process owns no listening TCP socket (lsof or equivalent), and no live-endpoint.json exists in the data root. Upgraded profile with a stale live-endpoint.json: the file is gone after the first launch.</AC-01>
+      <AC-02>Negative probes: a POST to /ext/pair, /stream/open and GET /debug/auth on the port named by a stale descriptor gets connection refused; nothing answers a pairing prompt.</AC-02>
+      <AC-03>Source gate: Cargo.toml and Cargo.lock contain no axum; no non-test source under src-tauri/src binds a TCP listener; no source mentions m045_ext, live_server or live-endpoint outside the migration cleanup and its test; Entitlements.plist has no network.server key.</AC-03>
+      <AC-04>The renderer builds and its tests pass with the gallery, viewer and store actions deleted; no locale file contains the removed extensions.* or live keys; the Preferences Advanced pane renders without the Extensions row.</AC-04>
+      <AC-05>Startup IPC validation reports neither fixture-only nor handler-only channels; typecheck:ipc passes; no mt_ext_* or mt::ext::* name remains in handler, registry, fixture, contract or shim.</AC-05>
+      <AC-06>Migration test: with seeded credential records for two manifests and a stale descriptor, the first run deletes them and logs only counts; a second run changes nothing; a credential backend failure does not prevent startup.</AC-06>
+      <AC-07>PRIVACY.md and tools/release/asc-metadata.md contain no live viewer or 127.0.0.1 listener claim and state that Mark opens no network listener; a test pins this text.</AC-07>
+      <AC-08>The Agent CLI branch tests still pass on top of this change and contain no import of the removed module.</AC-08>
+      <AC-09>grace lint passes with the current-state assertions before and after, and with the target and final assertions of the plan.</AC-09>
+    </AcceptanceCriteria>
+    <AffectedAreas>
+      <M-045/><V-M-045/>
+      <M-001/><V-M-001/>
+      <M-011/><V-M-011/>
+      <!-- Further graph owners of the Preferences pane, locale files and the IPC contract are named by plan task T-001 from the current graph; the unlisted ones are updated in the same change. -->
+    </AffectedAreas>
+    <VerificationIntent><Check>Deterministic source and policy gate, Rust and renderer suites, IPC registry parity, migration test with an injected credential backend, and one runtime listener probe on a built app recorded as release-train evidence.</Check></VerificationIntent>
+  </C-REMOVE-LOCAL-SERVER>
+</GraceChangeSpec>
