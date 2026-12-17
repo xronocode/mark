@@ -36,7 +36,6 @@ export {
   ipcShortcut,
   ipcSpell,
   ipcMenu,
-  ipcPandoc,
   ipcUpdater,
   ipcScreenshot,
   ipcSecret
@@ -45,7 +44,6 @@ export type {
   IpcShortcut,
   IpcSpell,
   IpcMenu,
-  IpcPandoc,
   IpcUpdater,
   IpcScreenshot,
   IpcSecret,
@@ -63,7 +61,6 @@ import {
   ipcShortcut,
   ipcSpell,
   ipcMenu,
-  ipcPandoc,
   ipcUpdater,
   ipcScreenshot,
   ipcSecret
@@ -80,7 +77,6 @@ export const ipc = {
   shortcut: ipcShortcut,
   spell: ipcSpell,
   menu: ipcMenu,
-  pandoc: ipcPandoc,
   updater: ipcUpdater,
   screenshot: ipcScreenshot,
   secret: ipcSecret

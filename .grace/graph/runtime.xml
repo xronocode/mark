@@ -6,6 +6,7 @@
       <LegacySources>docs/knowledge-graph.xml; docs/development-plan.xml</LegacySources>
     </ProjectMetadata>
     <M-001>
+      <SummaryDelta>C-SEC-HYGIENE-V293 (2026-12-17): the M-015 pandoc bridge (mt_pandoc_status, mt_pandoc_export, the ipcPandoc wrapper, the window.commandExists shim) is deleted with its graph and verification entries; the command registry and the embedded IPC fixture shrink by those two commands. Export stays native; the informational exportPandoc capability flag is untouched and recorded as a follow-up. Pele SVG is sanitized before insertion (M-012) and the stats gateway /pkg lookup accepts own platform keys only (M-071).</SummaryDelta>
       <SummaryDelta>C-AGENT-CLI T-020/T-030: m001_cli_channel owns an owner-only control channel (Unix socket 0600 with peer-uid check, Windows named pipe with a current-user-only DACL) published through a cli-endpoint.json descriptor under the profile data root with stale-PID detection. Requests are length-prefixed frames with bounded sizes and deadlines; hello negotiates the protocol; window targeting uses the editor label (default is the most recently focused ready editor; a named missing window is exit 8). A request reaches the addressed renderer as the private mt::cli-request event and is answered through the one registered mt::cli_reply command correlated by request id; Rust keeps no document state. The store edition compiles the listener out and opens no socket.</SummaryDelta>
       <SummaryDelta>C-EDITOR-CLOSE-OPEN-HANDOFF: individual Close consumes its correlated token and freezes the exact recipient together. An already admitted unadopted external claim holds its canonical path until the native Close resolves. Retirement reuses the original external retry, while failure resumes the same claim and editor.</SummaryDelta>
       <SummaryDelta>C-FS-ATOMIC-DOCUMENT-WRITE: the snapshot command propagates uncertainty of directory durability as a failed acknowledgement after complete publication, leaving the editor save checkpoint and adoption transaction pending a successful save.</SummaryDelta>
@@ -56,7 +57,6 @@
         <M-010/>
         <M-013-B/>
         <M-014/>
-        <M-015/>
         <M-016/>
         <M-017/>
         <M-018/>
@@ -204,8 +204,8 @@
               <Attribute>
                 <Name>purpose</Name>
                 <Value>
-                  mt::print_to_pdf MT_UNSUPPORTED stub; PDF export delegated to
-                  M-015 mt-pandoc-bridge per phase-b1-pdf-export-strategy.md
+                  mt::print_to_pdf MT_UNSUPPORTED stub; PDF export is native
+                  (print panel); the former M-015 pandoc bridge was deleted
                 </Value>
               </Attribute>
               <Attribute>
@@ -5101,7 +5101,6 @@ C-TABLE-BAR-MENU-OVERLAP (2026-11-09): the table drag-pill
         <M-013-A/>
         <M-013-B/>
         <M-014/>
-        <M-015/>
         <M-016/>
         <M-017/>
         <M-018/>
@@ -5611,7 +5610,6 @@ C-TABLE-BAR-MENU-OVERLAP (2026-11-09): the table drag-pill
         <M-010/>
         <M-013-A/>
         <M-014/>
-        <M-015/>
         <M-016/>
         <M-017/>
         <M-018/>
@@ -6164,202 +6162,6 @@ C-TABLE-BAR-MENU-OVERLAP (2026-11-09): the table drag-pill
       </LegacyAttributes>
       <LegacySource>docs/knowledge-graph.xml: M-014; docs/development-plan.xml: M-014</LegacySource>
     </M-014>
-    <M-015>
-      <Name>mt-pandoc-bridge</Name>
-      <DisplayName>mt-pandoc-bridge</DisplayName>
-      <Type>INTEGRATION</Type>
-      <Status>shipped</Status>
-      <Layer>1</Layer>
-      <PhaseRef>B3-step-9</PhaseRef>
-      <Summary>
-        Import docx/odt/latex/rst/etc. → Markdown via pandoc subprocess.
-        C-15 T-103: PATH augmentation and pandoc resolution are cross-platform
-        (macOS Homebrew/TeX dirs; Windows %PROGRAMFILES%/%LOCALAPPDATA%
-        Pandoc install dirs; no `which` shellout).
-      </Summary>
-      <Path>src-tauri/src/m015_pandoc.rs</Path>
-      <Dependencies>
-        <M-010/>
-      </Dependencies>
-      <VerificationRef>V-M-015</VerificationRef>
-      <Contract>
-        <Purpose>
-          Convert foreign document formats (docx, odt, latex, rst, org, wiki,
-          textile, opml, epub, html) to Markdown via pandoc subprocess.
-        </Purpose>
-        <Inputs>
-          <Input>
-            <Name>filePath</Name>
-            <Type>String (validated by M-010)</Type>
-          </Input>
-          <Input>
-            <Name>pandocOverride</Name>
-            <Type>Option&lt;String&gt; (from MARKTEXT_PANDOC env)</Type>
-          </Input>
-        </Inputs>
-        <Outputs>
-          <Output>
-            <Name>markdown</Name>
-            <Type>String</Type>
-          </Output>
-        </Outputs>
-        <Errors>
-          <Error>
-            <Code>MT_PANDOC_NOT_FOUND</Code>
-          </Error>
-          <Error>
-            <Code>MT_PANDOC_FAILED</Code>
-          </Error>
-          <Error>
-            <Code>MT_PANDOC_TIMEOUT</Code>
-          </Error>
-        </Errors>
-      </Contract>
-      <Interface>
-        <fn-pandoc_available>
-          <LegacyAttributes>
-            <Attribute>
-              <Name>PURPOSE</Name>
-              <Value>Probe PATH (honors macOS /Library/TeX/texbin) and MARKTEXT_PANDOC env</Value>
-            </Attribute>
-          </LegacyAttributes>
-        </fn-pandoc_available>
-        <fn-pandoc_import>
-          <LegacyAttributes>
-            <Attribute>
-              <Name>PURPOSE</Name>
-              <Value>Spawn pandoc, stream stdout, return markdown</Value>
-            </Attribute>
-          </LegacyAttributes>
-        </fn-pandoc_import>
-      </Interface>
-      <Sources>
-        <Source>src-tauri/src/m015_pandoc.rs</Source>
-        <KnowledgeGraphPath>src-tauri/src/m015_pandoc.rs</KnowledgeGraphPath>
-        <Tests>src-tauri/src/m015_pandoc.rs (#[cfg(test)])</Tests>
-      </Sources>
-      <Observability>
-        <LogPrefix>[Pandoc]</LogPrefix>
-        <CriticalBlock>BLOCK_PROBE_BIN</CriticalBlock>
-        <CriticalBlock>BLOCK_SPAWN</CriticalBlock>
-      </Observability>
-      <LegacyKnowledgeDetail>
-        <annotations>
-          <fn-pandoc_available>
-            <LegacyAttributes>
-              <Attribute>
-                <Name>PURPOSE</Name>
-                <Value>Probe pandoc on PATH with MARKTEXT_PANDOC override</Value>
-              </Attribute>
-            </LegacyAttributes>
-          </fn-pandoc_available>
-          <fn-pandoc_import>
-            <LegacyAttributes>
-              <Attribute>
-                <Name>PURPOSE</Name>
-                <Value>Spawn pandoc; pipe stdio; return markdown</Value>
-              </Attribute>
-            </LegacyAttributes>
-          </fn-pandoc_import>
-          <fn-mt_pandoc_status>
-            <LegacyAttributes>
-              <Attribute>
-                <Name>PURPOSE</Name>
-                <Value>Tauri command: check pandoc availability, return {available, version, path}</Value>
-              </Attribute>
-            </LegacyAttributes>
-          </fn-mt_pandoc_status>
-          <fn-mt_pandoc_export>
-            <LegacyAttributes>
-              <Attribute>
-                <Name>PURPOSE</Name>
-                <Value>Tauri command: convert markdown to target format (PDF) via pandoc subprocess</Value>
-              </Attribute>
-            </LegacyAttributes>
-          </fn-mt_pandoc_export>
-        </annotations>
-      </LegacyKnowledgeDetail>
-      <LegacyDevelopmentDetail>
-        <notes>
-          <note-1>
-            On macOS, `/Library/TeX/texbin` and `/usr/local/bin` are appended to
-            PATH for subprocess (UC-026).
-          </note-1>
-          <note-2>
-            If pandoc missing, user sees notification with link to pandoc
-            install docs — mirrors upstream `mt::pandoc-not-exists` IPC.
-          </note-2>
-        </notes>
-      </LegacyDevelopmentDetail>
-      <LegacyAttributes>
-        <Attribute>
-          <Source>knowledge-graph</Source>
-          <Name>NAME</Name>
-          <Value>mt-pandoc-bridge</Value>
-        </Attribute>
-        <Attribute>
-          <Source>knowledge-graph</Source>
-          <Name>TYPE</Name>
-          <Value>INTEGRATION</Value>
-        </Attribute>
-        <Attribute>
-          <Source>knowledge-graph</Source>
-          <Name>STATUS</Name>
-          <Value>shipped</Value>
-        </Attribute>
-        <Attribute>
-          <Source>knowledge-graph</Source>
-          <Name>PHASE-REF</Name>
-          <Value>B3-step-9</Value>
-        </Attribute>
-        <Attribute>
-          <Source>knowledge-graph</Source>
-          <Name>PATH</Name>
-          <Value>src-tauri/src/m015_pandoc.rs</Value>
-        </Attribute>
-        <Attribute>
-          <Source>knowledge-graph</Source>
-          <Name>CLOSURE</Name>
-          <Value>docs/gate-phase-b3-closure.md</Value>
-        </Attribute>
-        <Attribute>
-          <Source>knowledge-graph</Source>
-          <Name>RELATED-DOC</Name>
-          <Value>docs/phase-b1-pdf-export-strategy.md</Value>
-        </Attribute>
-        <Attribute>
-          <Source>knowledge-graph</Source>
-          <Name>DEFERRED</Name>
-          <Value>F-PANDOC-PROGRESS</Value>
-        </Attribute>
-        <Attribute>
-          <Source>development-plan</Source>
-          <Name>NAME</Name>
-          <Value>mt-pandoc-bridge</Value>
-        </Attribute>
-        <Attribute>
-          <Source>development-plan</Source>
-          <Name>TYPE</Name>
-          <Value>INTEGRATION</Value>
-        </Attribute>
-        <Attribute>
-          <Source>development-plan</Source>
-          <Name>LAYER</Name>
-          <Value>1</Value>
-        </Attribute>
-        <Attribute>
-          <Source>development-plan</Source>
-          <Name>ORDER</Name>
-          <Value>3</Value>
-        </Attribute>
-        <Attribute>
-          <Source>development-plan</Source>
-          <Name>STATUS</Name>
-          <Value>planned</Value>
-        </Attribute>
-      </LegacyAttributes>
-      <LegacySource>docs/knowledge-graph.xml: M-015; docs/development-plan.xml: M-015</LegacySource>
-    </M-015>
     <M-016>
       <SummaryDelta>C-UPDATER-NET-BOUNDS (2026-11-23): every network hop of the forward update path is bounded and the install flow is serialized. mt_updater_check builds through the plugin's own UpdaterBuilder::timeout seam (UPDATER_CHECK_TIMEOUT_SECS = 15 s per request over the metadata-only latest.json feed — the two-endpoint sweep worst case ≈ 30 s tolerated by the 24 h launch check, mirrored on the rollback connect deadline; a builder failure joins the existing quiet-with-statusNote path, the Ok/Err arms and their BLOCK markers are byte-identical, the app-store stub is untouched). The renderer's shared installSignedUpdate (C-66 block) passes CheckOptions.timeout = 15000 ms and DownloadOptions.timeout = 300000 ms (the ROLLBACK_FETCH_DEADLINE_SECS parity, justified against the measured v2.8.2 artifacts: 14.4 MB macOS archive / 9.5 MB Windows installer ≈ 120 s at 1 Mbit/s); a module-scope single-flight guard makes a second overlapping invocation an explicit localized refusal (updater.inProgressTitle/Body) that invokes nothing and re-arms after the live attempt settles — all entries serialize within each webview context, the Settings window is its own context, and cross-context overlap stays the recorded Rust-level escalation path (not built); the progress toast names update.version from the flow's own fresh re-check and status.latestVersion reaches no user-visible string; the terminal failure surfaces exactly one localized updater.failureTitle/Body notice with the raw error demoted to the console marker, and a deadline exhaustion never renders as «is up to date» (the manual path's English statusNote rendering and the launch check's silent-by-design corner-2 stay as they are). Mark's code passes only timeout options to check()/downloadAndInstall() and constructs, rewrites or overrides no URL anywhere in the flow (R-7). The mandatory backup-channel stand drives the real registered plugin over a local two-endpoint fixture (hung primary → mirror latest.json → gateway-imitating /pkg route) proving the package bytes arrive via the feed-carried URL under the builder deadline with zero external network. Idempotent prepare via the root-explicit prepare_inner_at seam is recorded on the M-068 delta.</SummaryDelta>
       <Name>mt-updater</Name>

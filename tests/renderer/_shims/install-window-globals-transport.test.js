@@ -29,7 +29,7 @@ vi.mock('@/ipc/contract/listener', () => ({
 vi.mock('@/ipc/runtime', () => ({ ipc: {} }))
 
 it('forwards session writes and addressed editor events through the installed shim', async () => {
-  const names = ['electron', 'fileUtils', 'path', 'commandExists', 'i18nUtils', '__markImageLoader']
+  const names = ['electron', 'fileUtils', 'path', 'i18nUtils', '__markImageLoader']
   const previous = names.map(name => [name, Object.getOwnPropertyDescriptor(window, name)])
   const originalUrl = window.location.href
   const buildVersion = Object.getOwnPropertyDescriptor(globalThis, '__APP_VERSION__')

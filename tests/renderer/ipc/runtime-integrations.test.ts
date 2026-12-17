@@ -1,7 +1,7 @@
 /**
  * Tests for src/renderer/src/ipc/runtime/integrations.ts
  *
- * Covers: ipcShortcut, ipcSpell, ipcMenu, ipcPandoc, ipcUpdater,
+ * Covers: ipcShortcut, ipcSpell, ipcMenu, ipcUpdater,
  * ipcScreenshot, ipcSecret — all thin wrappers over ipcInvoke.
  */
 
@@ -10,7 +10,7 @@ import {
   ipcShortcut,
   ipcSpell,
   ipcMenu,
-  ipcPandoc,
+ 
   ipcUpdater,
   ipcScreenshot,
   ipcSecret
@@ -77,28 +77,6 @@ describe('ipcMenu', () => {
     const result = await ipcMenu.taxonomy()
     expect(tauriInvoke).toHaveBeenCalledWith('mt_menu_taxonomy', {})
     expect(result).toEqual(items)
-  })
-})
-
-describe('ipcPandoc', () => {
-  it('status returns availability info', async () => {
-    const status = { available: true, version: '3.1', path: '/usr/bin/pandoc' }
-    ;(tauriInvoke as any).mockResolvedValueOnce(status)
-
-    const result = await ipcPandoc.status()
-    expect(tauriInvoke).toHaveBeenCalledWith('mt_pandoc_status', {})
-    expect(result).toEqual(status)
-  })
-
-  it('export calls ipcInvoke with input and format', async () => {
-    ;(tauriInvoke as any).mockResolvedValueOnce(new Uint8Array([1, 2, 3]))
-
-    const result = await ipcPandoc.export('# Hello', 'pdf')
-    expect(tauriInvoke).toHaveBeenCalledWith('mt_pandoc_export', {
-      input: '# Hello',
-      format: 'pdf'
-    })
-    expect(result).toEqual(new Uint8Array([1, 2, 3]))
   })
 })
 

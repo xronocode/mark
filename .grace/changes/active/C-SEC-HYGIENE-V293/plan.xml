@@ -25,7 +25,7 @@
       <MustPassCommand><Command budgetSeconds="900">cargo test --manifest-path src-tauri/Cargo.toml --bin mark</Command></MustPassCommand>
       <MustPassCommand><Command budgetSeconds="900">cargo test --manifest-path src-tauri/Cargo.toml --features app-store --bin mark</Command></MustPassCommand>
       <MustPassCommand><Command budgetSeconds="120">npm run typecheck:ipc</Command></MustPassCommand>
-      <MustPassCommand><Command budgetSeconds="60">! git grep -nE "m015_pandoc|mt_pandoc|mt::pandoc|ipcPandoc" -- src src-tauri/src test tests</Command></MustPassCommand>
+      <MustPassCommand><Command budgetSeconds="60">! git grep -nE "m015_pandoc|mt_pandoc|mt::pandoc|ipcPandoc" -- src src-tauri/src test tests ':!test/fixtures/ipc-channels/electron.v1.json'</Command></MustPassCommand>
     </TargetAssertions>
     <DurableScope>
       <GraphAnchors><M-012/><M-015/><M-071/><M-001/></GraphAnchors>

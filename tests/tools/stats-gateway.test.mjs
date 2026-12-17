@@ -408,6 +408,20 @@ describe('tools/stats-gateway — dashboard push (C-STATS-DASH-PUSH)', () => {
     expect(rec.calls.length, 'malformed /pkg pushes nothing either').toBe(0)
   })
 
+  it('404s inherited Object.prototype names as platforms: no redirect, no datapoint, no dashboard push', async () => {
+    await writePoint() // drain datapoints left by earlier dashboard tests
+    const rec = dashRecorder()
+    for (const name of ['constructor', '__proto__', 'toString', 'hasOwnProperty', 'valueOf']) {
+      const url = `https://updates.mark.xronocode.com/pkg/${name}/2.9.0`
+      const res = await withFetchStub(rec.impl, () => call('GET', url, dashEnv(), makeCtx()))
+      await Promise.allSettled(waiting.splice(0))
+      expect(res.status, url).toBe(404)
+      expect(res.headers.get('Location'), url).toBeNull()
+    }
+    expect(rec.calls.length, 'no dashboard event for inherited keys').toBe(0)
+    expect(await writePoint()).toHaveLength(0)
+  })
+
   it('the pushDash function body contains no console token and aborts at 10 seconds', () => {
     const raw = readSource('tools/stats-gateway/worker.mjs')
     const begin = raw.indexOf('function pushDash')

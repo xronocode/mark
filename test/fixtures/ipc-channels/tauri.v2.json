@@ -5,9 +5,9 @@
     "file": "src/renderer/src/ipc/contract/types.ts",
     "generated_from": "CommandMap interface"
   },
-  "generated_at": "2026-12-16T10:19:03.803Z",
+  "generated_at": "2026-12-17T05:44:36.603Z",
   "counts": {
-    "commands": 70,
+    "commands": 68,
     "error_codes": 5
   },
   "error_codes": [
@@ -260,22 +260,6 @@
     },
     {
       "name": "mt::menu::taxonomy",
-      "direction": "renderer->main",
-      "transport": "invoke",
-      "layer": "M-013-A",
-      "has_args": true,
-      "has_result": true
-    },
-    {
-      "name": "mt::pandoc::export",
-      "direction": "renderer->main",
-      "transport": "invoke",
-      "layer": "M-013-A",
-      "has_args": true,
-      "has_result": true
-    },
-    {
-      "name": "mt::pandoc::status",
       "direction": "renderer->main",
       "transport": "invoke",
       "layer": "M-013-A",

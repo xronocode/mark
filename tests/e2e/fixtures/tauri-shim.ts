@@ -220,7 +220,6 @@ export async function installTauriShim(page: Page, label = 'main'): Promise<void
       }),
       mt_request_keybindings_response: () => ({}),
       mt_set_user_preference: () => null,
-      mt_pandoc_status: () => ({ available: false }),
       // C-38 T-007: Windows 11 Mica surface — default inactive so every
       // other spec sees today's opaque chrome; window-mica.spec.ts
       // overrides both handlers per test.

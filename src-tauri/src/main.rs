@@ -153,7 +153,6 @@ mod m009_menu;
 mod m001_save_close;
 mod m010_security;
 mod m014_encoding;
-mod m015_pandoc;
 mod m016_updater;
 mod m017_recent;
 mod m018_screenshot;
@@ -637,14 +636,12 @@ fn native_ipc_registry() -> (
         // allow-listed walker; same handler family as the line-ending
         // sync — not part of the M-013-A typed fixture).
         native_only m009_menu::mt_menu_set_checked,
-        contract m015_pandoc::mt_pandoc_status,
         native_only m048_build_mode::mt_build_mode,
         // C-38 T-007: window-effect surface (outside the M-013-A
         // typed fixture, like the other m048/m053 capability
         // commands).
         native_only m058_window_effects::mt_window_effects_state,
         native_only m058_window_effects::mt_window_set_mica_theme,
-        contract m015_pandoc::mt_pandoc_export,
         native_only m052_print::mt_print_webview,
         // C-61: silent save-to-PDF for the webview content (WKWebView
         // print-to-file on macOS, WebView2 PrintToPdf on Windows).

@@ -138,8 +138,6 @@ export type CommandName =
   | 'mt::spell::set_lang'
   | 'mt::menu::taxonomy'
   | 'mt::menu::set_open_documents_label'
-  | 'mt::pandoc::status'
-  | 'mt::pandoc::export'
   | 'mt::updater::check'
   | 'mt::screenshot::capture'
   | 'mt::secret::set'
@@ -392,14 +390,6 @@ export interface CommandMap {
       accelerator: string | null
       items: unknown[] | null
     }>
-  }
-  'mt::pandoc::status': {
-    args: Record<string, never>
-    result: { available: boolean; version: string | null; path: string | null }
-  }
-  'mt::pandoc::export': {
-    args: { input: string; format: string }
-    result: Uint8Array
   }
   'mt::updater::check': {
     args: Record<string, never>

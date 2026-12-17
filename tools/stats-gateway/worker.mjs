@@ -129,6 +129,9 @@ export function utcDay(now = new Date()) {
 }
 
 export function derivePkgUrl(platform, version) {
+  // Own properties only: inherited names (constructor, __proto__, toString)
+  // are not platforms.
+  if (!Object.hasOwn(PLATFORM_TABLE, platform)) return null;
   const asset = PLATFORM_TABLE[platform];
   if (!asset || !strictSemver(version)) return null;
   return `${GITHUB_RELEASE_BASE}/v${version}/${asset(version)}`;

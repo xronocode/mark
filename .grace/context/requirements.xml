@@ -275,7 +275,7 @@
         user sees actionable notification with install link
       </AcceptanceCriteria>
       <Priority>medium</Priority>
-      <RelatedFlows>DF-014</RelatedFlows>
+      <!-- C-SEC-HYGIENE-V293: the pandoc bridge (M-015) and its flow were deleted; this use case has no implementation. -->
     </UC-018>
     <UC-019>
       <Actor>User</Actor>
@@ -394,7 +394,7 @@
         Linux/Windows unaffected
       </AcceptanceCriteria>
       <Priority>low</Priority>
-      <RelatedFlows>DF-014</RelatedFlows>
+      <!-- C-SEC-HYGIENE-V293: the pandoc bridge (M-015) and its flow were deleted; no subprocess PATH augmentation remains. -->
     </UC-026>
     <UC-027>
       <Actor>User</Actor>

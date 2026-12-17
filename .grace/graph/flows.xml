@@ -432,54 +432,6 @@
       </LegacyDetail>
       <LegacySource>docs/development-plan.xml: DF-013</LegacySource>
     </DF-013>
-    <DF-014>
-      <Name>PandocImport</Name>
-      <Summary>
-        Renderer opens file dialog, user selects docx/odt/etc.
-        `ipc.pandoc.import(path)` → M-015. M-015 probes pandoc via
-        M-015.pandoc_available (PATH, `/Library/TeX/texbin` on macOS,
-        MARKTEXT_PANDOC env). If missing, emit `mt:pandoc:not-found` with
-        install URL. Else spawn pandoc, pipe stdin/stdout, return markdown.
-        Renderer opens new tab with markdown + `UntitledDocument` pathname.
-      </Summary>
-      <Steps>
-        <Step>
-          <Order>1</Order>
-          <Description>Renderer opens file dialog, user selects docx/odt/etc.</Description>
-        </Step>
-        <Step>
-          <Order>2</Order>
-          <Description>`ipc.pandoc.import(path)` → M-015.</Description>
-        </Step>
-        <Step>
-          <Order>3</Order>
-          <Description>
-            M-015 probes pandoc via M-015.pandoc_available (PATH,
-            `/Library/TeX/texbin` on macOS, MARKTEXT_PANDOC env).
-          </Description>
-        </Step>
-        <Step>
-          <Order>4</Order>
-          <Description>If missing, emit `mt:pandoc:not-found` with install URL.</Description>
-        </Step>
-        <Step>
-          <Order>5</Order>
-          <Description>Else spawn pandoc, pipe stdin/stdout, return markdown.</Description>
-        </Step>
-        <Step>
-          <Order>6</Order>
-          <Description>Renderer opens new tab with markdown + `UntitledDocument` pathname.</Description>
-        </Step>
-      </Steps>
-      <Modules/>
-      <LegacyDetail>
-        <evidence>
-          [Pandoc][pandoc_available][BLOCK_PROBE_BIN] path_resolved;
-          [Pandoc][pandoc_import][BLOCK_SPAWN] exit_code.
-        </evidence>
-      </LegacyDetail>
-      <LegacySource>docs/development-plan.xml: DF-014</LegacySource>
-    </DF-014>
     <DF-015>
       <Name>AutoUpdateCheck</Name>
       <Summary>
@@ -1504,22 +1456,6 @@
           </Attribute>
           <Attribute>
             <Name>to</Name>
-            <Value>M-015</Value>
-          </Attribute>
-          <Attribute>
-            <Name>relation</Name>
-            <Value>invokes-commands-on</Value>
-          </Attribute>
-        </LegacyAttributes>
-      </CrossLink>
-      <CrossLink>
-        <LegacyAttributes>
-          <Attribute>
-            <Name>from</Name>
-            <Value>M-013</Value>
-          </Attribute>
-          <Attribute>
-            <Name>to</Name>
             <Value>M-016</Value>
           </Attribute>
           <Attribute>
@@ -1744,22 +1680,6 @@
           </Attribute>
           <Attribute>
             <Name>to</Name>
-            <Value>M-015</Value>
-          </Attribute>
-          <Attribute>
-            <Name>relation</Name>
-            <Value>invokes-commands-on</Value>
-          </Attribute>
-        </LegacyAttributes>
-      </CrossLink>
-      <CrossLink>
-        <LegacyAttributes>
-          <Attribute>
-            <Name>from</Name>
-            <Value>M-013-B</Value>
-          </Attribute>
-          <Attribute>
-            <Name>to</Name>
             <Value>M-016</Value>
           </Attribute>
           <Attribute>
@@ -1829,22 +1749,6 @@
           <Attribute>
             <Name>relation</Name>
             <Value>decodes-files-via</Value>
-          </Attribute>
-        </LegacyAttributes>
-      </CrossLink>
-      <CrossLink>
-        <LegacyAttributes>
-          <Attribute>
-            <Name>from</Name>
-            <Value>M-001</Value>
-          </Attribute>
-          <Attribute>
-            <Name>to</Name>
-            <Value>M-015</Value>
-          </Attribute>
-          <Attribute>
-            <Name>relation</Name>
-            <Value>imports-via</Value>
           </Attribute>
         </LegacyAttributes>
       </CrossLink>
@@ -1989,22 +1893,6 @@
           <Attribute>
             <Name>relation</Name>
             <Value>legacy-direct-decode-replaced-by-M-021</Value>
-          </Attribute>
-        </LegacyAttributes>
-      </CrossLink>
-      <CrossLink>
-        <LegacyAttributes>
-          <Attribute>
-            <Name>from</Name>
-            <Value>M-015</Value>
-          </Attribute>
-          <Attribute>
-            <Name>to</Name>
-            <Value>M-010</Value>
-          </Attribute>
-          <Attribute>
-            <Name>relation</Name>
-            <Value>validates-paths-via</Value>
           </Attribute>
         </LegacyAttributes>
       </CrossLink>
