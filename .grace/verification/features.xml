@@ -2473,6 +2473,7 @@
             <Command>node node_modules/vitest/vitest.mjs run tests/tools/ci-rust-receipt-retention.test.mjs tests/tools/ci-rust-test-lifecycle.test.mjs tests/tools/cargo-workspace-cache.test.mjs tests/renderer/action-ref-check.test.js tests/renderer/release-github-controls.test.js tests/renderer/release-preflight.test.js --maxWorkers=2</Command>
             <Command>node node_modules/vitest/vitest.mjs run tests/tools/run-rust-tests.test.mjs tests/tools/ci-rust-test-lifecycle.test.mjs tests/tools/ci-rust-receipt-retention.test.mjs --maxWorkers=2</Command>
         <Command>node node_modules/vitest/vitest.mjs run tests/tools/sign-staged-handoff.test.mjs tests/renderer/release-governance.test.js --maxWorkers=2</Command>
+        <Command>node node_modules/vitest/vitest.mjs run tests/tools/ci-infra-rerun.test.mjs</Command>
       </Commands>
       <Scenarios>
         <Scenario>C-ACCEPTANCE-CI-PROVENANCE: a clean branch-only Git object store fails the unchanged acceptance registry check. After the workflow fetches the missing exact source commits, all 11 artifacts and 50 items validate.</Scenario>

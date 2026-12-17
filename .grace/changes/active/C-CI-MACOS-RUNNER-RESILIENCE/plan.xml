@@ -1,0 +1,27 @@
+<GraceChangePlan graceVersion="4.0" status="approved">
+  <C-CI-MACOS-RUNNER-RESILIENCE>
+    <IntentSummary>Classify unassigned-runner cancellations in a tested tool, rerun them boundedly from a workflow_run workflow, and label them in the aggregate.</IntentSummary>
+    <BaselineAssertions><MustExist><Value>M-046</Value></MustExist></BaselineAssertions>
+    <TargetAssertions>
+      <MustVerify><Module>M-046</Module></MustVerify>
+      <MustPassCommand><Command budgetSeconds="120">node node_modules/vitest/vitest.mjs run tests/tools/ci-infra-rerun.test.mjs tests/tools/test-workflow-concurrency.test.mjs tests/tools/ci-rust-receipt-retention.test.mjs tests/tools/node-version-pin.test.mjs</Command></MustPassCommand>
+    </TargetAssertions>
+    <DurableScope><GraphAnchors><M-046/></GraphAnchors><VerificationAnchors><V-M-046/></VerificationAnchors></DurableScope>
+    <ObservedWriteScope>
+      <File>.github/workflows/ci-infra-rerun.yml</File>
+      <File>.github/workflows/test.yml</File>
+      <File>tools/ci-infra-classify.mjs</File>
+      <File>tests/tools/ci-infra-rerun.test.mjs</File>
+      <File>docs/ci-runner-resilience.md</File>
+      <File>CONTRIBUTING.md</File>
+      <File>.grace/graph/features.xml</File>
+      <File>.grace/verification/features.xml</File>
+    </ObservedWriteScope>
+    <ImplementationPlan>
+      <T-001><Title>Classifier, rerun workflow, aggregate diagnosis, documentation</Title><DependsOn></DependsOn>
+        <AcceptanceCriteria><Criterion>AC-01 and AC-02 of the spec hold and are covered by tests.</Criterion></AcceptanceCriteria>
+        <Verification><Command budgetSeconds="120">node node_modules/vitest/vitest.mjs run tests/tools/ci-infra-rerun.test.mjs</Command></Verification>
+      </T-001>
+    </ImplementationPlan>
+  </C-CI-MACOS-RUNNER-RESILIENCE>
+</GraceChangePlan>

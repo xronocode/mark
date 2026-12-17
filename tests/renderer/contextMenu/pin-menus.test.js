@@ -4,7 +4,7 @@
 //   PURPOSE: Verify menu contracts and shared eligibility for editor-tab pin intents.
 //   SCOPE: Tree and editor item IDs and grouping, disabled explanations, captured live identity and desired pin state.
 //   DEPENDS: src/renderer/src/contextMenu/**, src/renderer/src/store/pinned, tests/renderer/setup.ts window.electron shim.
-//   LINKS: .grace/changes/active/C-SIDEBAR-FILES-RECENTS T-050; .grace/verification/runtime.xml V-M-011.
+//   LINKS: .grace/changes/archive/C-SIDEBAR-FILES-RECENTS T-050; .grace/verification/runtime.xml V-M-011.
 //   ROLE: TEST
 //   MAP_MODE: LOCALS
 // END_MODULE_CONTRACT

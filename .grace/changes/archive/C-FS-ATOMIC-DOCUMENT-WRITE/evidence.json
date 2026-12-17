@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "status": "applied and archived; Squash-merged as PR #419 (commit 1a0ca04fc798cb389665ea6e60e94673a17d4258 on main), published in v2.9.2 (release 2026-12-14).",
+  "verification": {
+    "final": "Final assertions rerun with commands on 2026-12-16 from a worktree at origin main 7e6154b21 (v2.9.2 record); exit 0, zero errors. Rust suites atomic_document_write, m001_save_close, m013b::fs, m010_security and m013b::watch."
+  }
+}
