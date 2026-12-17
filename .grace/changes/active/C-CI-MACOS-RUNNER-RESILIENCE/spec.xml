@@ -1,0 +1,25 @@
+<GraceChangeSpec graceVersion="4.0" status="approved">
+  <C-CI-MACOS-RUNNER-RESILIENCE>
+    <Name>Make hosted CI resilient to macOS runner shortage</Name>
+    <Created>2026-12-16</Created>
+    <Summary>Jobs on hosted macOS runners that never receive a runner are cancelled and turn the required aggregate red with no test having run. Add a bounded automatic rerun of exactly those jobs, a clear aggregate diagnosis, and a documented manual rerun procedure. Every required check keeps its strength.</Summary>
+    <Problem>Measured over the latest 100 workflow runs (attempt-level job records): 39 jobs were cancelled; 38 of them had no runner assigned and executed zero steps, and 36 of those were macOS jobs. They waited 11 to 102 minutes (median about 35, a cluster at exactly 15 and 20) and were then cancelled. Ubuntu and Windows jobs of the same runs finished normally, so concurrency supersession and timeout-minutes (which starts only after assignment) are not the cause. 10 of 22 test runs lost at least one macOS job and 18 aggregate "status check" jobs went red with no failing test.</Problem>
+    <Goals>
+      <R-RERUN>A workflow reruns the cancelled jobs of a completed test or dry-run attempt at most twice, only when every non-success job was cancelled before a runner was assigned.</R-RERUN>
+      <R-DIAGNOSE>The aggregate names cancelled jobs as infrastructure or supersession cancellations while staying red.</R-DIAGNOSE>
+      <R-DOC>The manual rerun procedure and the classification rules are documented.</R-DOC>
+    </Goals>
+    <Constraints>
+      <Constraint>No required job, matrix entry, test, budget or assertion is weakened, skipped or made optional; a cancelled job never counts as success.</Constraint>
+      <Constraint>Real failures, timeouts after assignment, jobs that ran any step, superseded runs and release publication workflows are never rerun automatically.</Constraint>
+      <Constraint>The rerun workflow reads job metadata through the API only and never checks out or runs pull-request code.</Constraint>
+    </Constraints>
+    <NonGoals><NonGoal>Self-hosted runners, release workflow reruns, changing the concurrency policy.</NonGoal></NonGoals>
+    <AcceptanceCriteria>
+      <AC-01>The classifier approves a rerun only for unassigned, step-less cancelled jobs below the attempt cap and rejects every other case.</AC-01>
+      <AC-02>The aggregate still exits non-zero when any required job is cancelled.</AC-02>
+    </AcceptanceCriteria>
+    <AffectedAreas><Area>M-046 test workflow, a new rerun workflow, its classifier tool and tests, CI documentation.</Area></AffectedAreas>
+    <VerificationIntent><Check>Classifier unit tests, workflow structure tests, existing workflow tests and a hosted run of the pull request.</Check></VerificationIntent>
+  </C-CI-MACOS-RUNNER-RESILIENCE>
+</GraceChangeSpec>

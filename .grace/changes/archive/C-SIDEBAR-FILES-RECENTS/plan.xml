@@ -1,4 +1,4 @@
-<GraceChangePlan graceVersion="4.0" status="approved">
+<GraceChangePlan graceVersion="4.0" status="applied">
   <C-SIDEBAR-FILES-RECENTS>
     <IntentSummary>Separate the sidebar panes from open document buffers. Deliver the agreed interaction and persistence contracts in independently testable increments. The first increment is the sidebar shell and window-scoped pane state. Keep the existing document actions reachable throughout integration. The final acceptance gate covers the complete approved specification.</IntentSummary>
     <BaselineAssertions>

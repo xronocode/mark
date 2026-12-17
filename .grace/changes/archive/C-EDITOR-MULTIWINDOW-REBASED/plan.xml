@@ -1,4 +1,4 @@
-<GraceChangePlan graceVersion="4.0" status="approved">
+<GraceChangePlan graceVersion="4.0" status="applied">
   <C-EDITOR-MULTIWINDOW-REBASED>
     <Supersedes>C-EDITOR-MULTIWINDOW</Supersedes>
     <IntentSummary>Implement two real native editor windows for the approved tab-strip and sidebar candidate. Add a single native ownership registry, explicit per-window routing, compatible session persistence, and transactional app Quit. Baseline commit a70a02e9f48effb1512c48590431a0abdba13c4c has production and test tree 37aa32353f421080efb43e5fe0e2d6aaf46b683a. Keep editor creation internal until close, permissions and session paths are wired. Complete the installed AC-14 matrix before archive.</IntentSummary>
@@ -17,7 +17,7 @@
       <MustExist><Value>M-055</Value></MustExist>
       <MustExist><Value>M-057</Value></MustExist>
       <MustPassCommand>
-        <Command budgetSeconds="20">git merge-base --is-ancestor a70a02e9f48effb1512c48590431a0abdba13c4c HEAD</Command>
+        <Command budgetSeconds="20">git merge-base --is-ancestor 1a0ca04fc798cb389665ea6e60e94673a17d4258 HEAD</Command>
       </MustPassCommand>
     </BaselineAssertions>
     <TargetAssertions>
