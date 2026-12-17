@@ -28,7 +28,7 @@
       <SummaryDelta>C-MD-LINK-TABS: the validated local Markdown/text branch emits the existing document payload only to the invoking Window; Web and other Local targets retain their openers, and a read failure never falls back.</SummaryDelta>
       <SummaryDelta>C-SAVE-CLOSE-DATA-SAFETY: Correlated mt_document_choose_save_target and mt_document_write_snapshot select a native target separately from writing; results echo request/lifetime/revision/source ownership. Sandbox validation and canonical live-owned-path collision checks precede writes. The legacy batch-close command explicitly rejects without write/close broadcasts.</SummaryDelta>
       <SummaryDelta>C-STABILIZE-LINK-ALIASES: absolute local links using the supplied document-directory alias rebase onto its canonical directory before existing lexical/canonical document fencing. Requested and resolved executable guards remain; global M-010 policy and HTTP routing are unchanged.</SummaryDelta>
-      <SummaryDelta>C-EXT-DELIVERY-HONESTY (2026-11-23): the in-source M-045 B5a setup block publishes the discovery endpoint through m045_ext::publish_endpoint_with_retry with the real m045_ext::write_endpoint as the injected writer (bounded ENDPOINT_PUBLISH_ATTEMPTS/ENDPOINT_PUBLISH_RETRY_PAUSE_MS retry with per-attempt and exhaustion states distinct from BLOCK_START_FAILED); the start-failure arm and the LiveServerState literal stay textually unchanged. M-045 has no runtime.xml entry (verified 2026-11-23) and gains none.</SummaryDelta>
+      <SummaryDelta>C-REMOVE-LOCAL-SERVER (2026-12-17): Mark opens no network listener. The local live server, its discovery file, the extension host (m045_ext, M-045) and the seven mt_ext_* commands are removed from the setup block, the command registry and the embedded IPC fixture together; the setup block starts m001_legacy_server_cleanup, a one-time best-effort cleanup (detached thread, content-free counts, marker file) of the stale live-endpoint.json and of the stored extension pairing records of manifests still on disk, never touching extension files. The macOS sandbox entitlement com.apple.security.network.server and the axum dependency are gone; network.client stays. The Agent CLI owner-only socket is unrelated and unchanged.</SummaryDelta>
       <Name>mt-tauri-shell</Name>
       <DisplayName>mt-tauri-shell</DisplayName>
       <Type>ENTRY_POINT</Type>
@@ -108,6 +108,7 @@
         <Source>src-tauri/src/m001_editor_windows.rs</Source>
         <Source>src-tauri/src/m001_editor_sessions.rs</Source>
         <Source>src-tauri/src/m001_cli_channel.rs</Source>
+        <Source>src-tauri/src/m001_legacy_server_cleanup.rs</Source>
       </Sources>
       <Observability>
         <LogPrefix>[TauriShell]</LogPrefix>
@@ -3919,6 +3920,7 @@
         </Attribute>
       </LegacyAttributes>
       <LegacySource>docs/knowledge-graph.xml: M-011; docs/development-plan.xml: M-011</LegacySource>
+      <SummaryDelta>C-REMOVE-LOCAL-SERVER (2026-12-17): the renderer side of the removed server and extension host is deleted: the LiveViewer mount, the Extensions gallery and its Preferences row and sheet, the textOps listener bootstrap, the editor.vue ext text-op, verdict-ack and context relays with the source-pane ack, the liveDocument binding with OPEN/PATCH/CLOSE_LIVE_DOCUMENT in the editor store, the mt::ext contract entries and the removed locale keys in all ten locales. The earlier ext-targeting and verdict summary deltas on this module describe code that no longer exists. Tab, save and close behavior and live reload of local files are unchanged.</SummaryDelta>
           <SummaryDelta>C-TABLE-DIALOG-CREATION-VERIFICATION: the table-creation dialog focuses the rows input through the trap-committed lifecycle (@open-auto-focus chain) with a trapDefault guard, so the opening claim never steals a deliberate user focus; the two previously skipped component cases run on a real Element Plus mount with mutation controls, and a new browser spec covers default/cancel/7×5 flows in both engines.</SummaryDelta>
       <SummaryDelta>C-EXTERNAL-RELOAD-OPERATION: one zero-import util/externalReload.js owner governs external file reload — admission policy (clean-automatic skips equal text; confirmed replaces even on equal), one read/settle per attempt with no retry, generation/tab/path-bound one-shot confirmations, permission-aware replacement preserving the exact legacy commit order; APPLY_FILE_CHANGE and loadChange are thin adapters.</SummaryDelta>
           <SummaryDelta>C-SEC-EDIT-TARGETING: the four extension handlers in editor.vue share one extBindingMatchesRendered gate over the rendered tab identity — mismatch or missing identity rejects before any mutation; the context-request handler supplies the binding.</SummaryDelta>

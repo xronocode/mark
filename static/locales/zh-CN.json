@@ -517,8 +517,6 @@
       },
       "customise": {
         "title": "自定义",
-        "extensions": "扩展",
-        "browse": "浏览…",
         "keyboardShortcuts": "键盘快捷键",
         "edit": "编辑…",
         "customCss": "自定义 CSS",
@@ -1933,11 +1931,6 @@
       "rememberSizes": "记住列尺寸",
       "rememberSizesHelp": "列尺寸按文件保存，宽度变化时按比例重新应用"
     }
-  },
-  "extensions": {
-    "disableFailed": "扩展已禁用，但无法确认访问权限已撤销。请重试。",
-    "revokePending": "请再次停用该扩展以重试撤销其访问权限；撤销成功后请重新配对。",
-    "scanFailed": "部分扩展清单在发现过程中无法读取或解析，已跳过。"
   },
   "documentOperations": {
     "title": "未保存的更改",

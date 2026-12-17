@@ -4,6 +4,8 @@
       <Priority>critical</Priority>
       <Commands>
         <Command>cargo test --manifest-path src-tauri/Cargo.toml m001_cli_channel</Command>
+        <Command>cargo test --manifest-path src-tauri/Cargo.toml --bin mark legacy_server_cleanup</Command>
+        <Command>node node_modules/vitest/vitest.mjs run tests/tools/no-local-server.test.mjs</Command>
         <Command>cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m001_validate</Command>
         <Command>cargo test --manifest-path src-tauri/Cargo.toml --locked --offline --bin mark m_v1_compat::tests</Command>
         <Command>cargo test --manifest-path src-tauri/Cargo.toml --bin mark m001_save_close::tests</Command>
@@ -21,6 +23,10 @@
       <Command>cargo test --manifest-path src-tauri/Cargo.toml --bin mark link_click_</Command>
       </Commands>
       <Scenarios>
+        <Scenario>C-REMOVE-LOCAL-SERVER V-SRC-GATE: tests/tools/no-local-server.test.mjs pins no axum in Cargo.toml and Cargo.lock, no TCP listener bind outside test-only Rust modules, no network.server entitlement, no source naming the removed server or extension host, no extension channel in the IPC fixture, contract types and startup registry, and PRIVACY.md and the App Review notes without a loopback or live viewer claim while stating that Mark opens no network listener.</Scenario>
+        <Scenario>C-REMOVE-LOCAL-SERVER V-MIGRATE: m001_legacy_server_cleanup tests inject a credential backend. Seeded records for two manifests and a stale live-endpoint.json are removed on the first pass and the second pass is a no-op that never touches the backend; a backend failure is tolerated, leaves no marker and is retried; a missing data root skips; a QA profile never cleans the release profile's records or scans the release-only directory; unusable manifests are skipped and ids deduplicated; the report summary carries counts only; extension files are never deleted.</Scenario>
+        <Scenario>C-REMOVE-LOCAL-SERVER V-IPC-PARITY: the startup validation registry, the embedded IPC fixture and typecheck:ipc agree with the seven mt_ext_* commands gone (no fixture-only or handler-only channel).</Scenario>
+        <Scenario>C-REMOVE-LOCAL-SERVER V-RUNTIME: on a built download-edition app in the isolated QA VM a fresh profile and an upgraded profile with a planted stale live-endpoint.json show no listening TCP socket owned by the process (lsof -nP -a -p PID -iTCP -sTCP:LISTEN), the planted file is removed by the first launch, and connections to the stale port are refused. Recorded as release-train evidence, not an automated gate.</Scenario>
         <Scenario>C-AGENT-CLI T-020/T-030: hello negotiation (overlap, no overlap), unknown command exit 6 with a hint, unknown window exit 8 without fallback, default window is the most recently focused ready editor and is echoed, silent renderer exit 9, booting app waits then exit 9, open of a missing file exit 5 before any window is touched, open routed through the existing open route reports created and reuses an existing owner, goto not found passes through, docs survives a silent window, reply correlation drops unknown, expired and foreign request ids, oversize and malformed frames are refused, a real owner-only socket with the descriptor and removal on shutdown.</Scenario>
         <Scenario>C-EDITOR-CLOSE-OPEN-HANDOFF: exercise pending attachment and expiry, close rollback, native retirement, stale tokens and Quit isolation in the close_open_handoff native suite. Repeat the physical Close on installed Windows with the actual pending editor recipient and a single successful peer retry.</Scenario>
         <Scenario>Compare browser and native session fixtures for per-editor writes, duplicate revision refusal and the primary-only legacy projection.</Scenario>

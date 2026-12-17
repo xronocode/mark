@@ -48,6 +48,5 @@ export {
   type DocumentWriteRequest,
   type DocumentWriteReply,
   type FsStat,
-  type SearchOptions,
-  type ExtensionInfo
+  type SearchOptions
 } from './types'

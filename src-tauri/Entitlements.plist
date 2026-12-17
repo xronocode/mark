@@ -9,11 +9,8 @@
     <key>com.apple.security.files.user-selected.read-write</key>
     <true/>
     <!-- Updater is compiled out in app-store builds; network client covers
-         the live-viewer invoke/reqwest calls and localhost connections. -->
+         outbound requests (audited before store submission). -->
     <key>com.apple.security.network.client</key>
-    <true/>
-    <!-- M-045 live viewer listens on 127.0.0.1 (opt-in). -->
-    <key>com.apple.security.network.server</key>
     <true/>
 </dict>
 </plist>

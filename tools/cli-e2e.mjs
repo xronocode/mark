@@ -316,7 +316,7 @@ const main = async () => {
     const inspect = async (ctx) => {
       const modes = guest(`stat -f '%Lp %HT' ${quote(`${dataRoot}/cli-endpoint.json`)} ${quote(`${dataRoot}/cli.sock`)}`).stdout.trim().split('\n')
       const descriptor = JSON.parse(guest(`cat ${quote(`${dataRoot}/cli-endpoint.json`)}`).stdout || '{}')
-      // Informational: the separate opt-in live viewer is not this channel and is removed by its own change.
+      // Informational: any TCP listener owned by the app process (none since the local server was removed).
       const loopback = guest(`lsof -nP -a -p ${Number(ctx.state.appPid)} -iTCP -sTCP:LISTEN | grep -c LISTEN`).stdout.trim()
       return { descriptor: modes[0].split(' ')[0], socket: modes[1].split(' ')[0], kind: modes[1].split(' ')[1], addressIsSocket: descriptor.address === `${dataRoot}/cli.sock`, otherTcpListeners: Number(loopback) }
     }

@@ -4930,6 +4930,7 @@
           <Value>v2.0.0-beta.4</Value>
         </Attribute>
       </LegacyAttributes>
+      <!-- Retired 2026-12-17 (C-REMOVE-LOCAL-SERVER): the extension host and the local live server described by this phase were removed; module M-045 and its verification entry no longer exist. The steps stay as the historical roadmap. -->
       <rationale>
         Mark needs a generic extension host so TokMo (meeting intelligence) can
         stream live documents into the editor. The extension contract is
@@ -4942,16 +4943,8 @@
       <step-1>
         <LegacyAttributes>
           <Attribute>
-            <Name>module</Name>
-            <Value>M-045</Value>
-          </Attribute>
-          <Attribute>
             <Name>status</Name>
             <Value>pending</Value>
-          </Attribute>
-          <Attribute>
-            <Name>verification</Name>
-            <Value>V-M-045</Value>
           </Attribute>
         </LegacyAttributes>
         <description>
@@ -4972,16 +4965,8 @@
       <step-2>
         <LegacyAttributes>
           <Attribute>
-            <Name>module</Name>
-            <Value>M-045</Value>
-          </Attribute>
-          <Attribute>
             <Name>status</Name>
             <Value>pending</Value>
-          </Attribute>
-          <Attribute>
-            <Name>verification</Name>
-            <Value>V-M-045</Value>
           </Attribute>
         </LegacyAttributes>
         <description>
@@ -5000,16 +4985,8 @@
       <step-3>
         <LegacyAttributes>
           <Attribute>
-            <Name>module</Name>
-            <Value>M-045</Value>
-          </Attribute>
-          <Attribute>
             <Name>status</Name>
             <Value>pending</Value>
-          </Attribute>
-          <Attribute>
-            <Name>verification</Name>
-            <Value>V-M-045</Value>
           </Attribute>
         </LegacyAttributes>
         <description>
@@ -5036,16 +5013,8 @@
       <step-4>
         <LegacyAttributes>
           <Attribute>
-            <Name>module</Name>
-            <Value>M-045</Value>
-          </Attribute>
-          <Attribute>
             <Name>status</Name>
             <Value>pending</Value>
-          </Attribute>
-          <Attribute>
-            <Name>verification</Name>
-            <Value>V-M-045</Value>
           </Attribute>
         </LegacyAttributes>
         <description>
@@ -5065,16 +5034,8 @@
       <step-5>
         <LegacyAttributes>
           <Attribute>
-            <Name>module</Name>
-            <Value>M-045</Value>
-          </Attribute>
-          <Attribute>
             <Name>status</Name>
             <Value>pending</Value>
-          </Attribute>
-          <Attribute>
-            <Name>verification</Name>
-            <Value>V-M-045</Value>
           </Attribute>
         </LegacyAttributes>
         <description>

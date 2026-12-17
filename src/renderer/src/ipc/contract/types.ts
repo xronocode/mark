@@ -23,7 +23,6 @@
 //   DocumentWriteRequest - required text/format/revision write snapshot.
 //   DocumentWriteReply - matching write identity and format acknowledgement.
 //   CommandMap - command argument and result pairs.
-//   ExtensionInfo - extension metadata shape.
 //   CommandArgs - arguments selected by command name.
 //   CommandResult - result selected by command name.
 // END_MODULE_MAP
@@ -147,13 +146,6 @@ export type CommandName =
   | 'mt::fs::write_binary'
   | 'mt::fs::copy'
   | 'mt::fs::move'
-  | 'mt::ext::discover'
-  | 'mt::ext::enable'
-  | 'mt::ext::disable'
-  | 'mt::ext::invoke'
-  | 'mt::ext::list'
-  | 'mt::ext::text_insert'
-  | 'mt::ext::text_transform'
   | 'mt::rollback::prepare'
   | 'mt::rollback::status'
   | 'mt::rollback::restore'
@@ -433,34 +425,6 @@ export interface CommandMap {
     args: { src: string; dest: string }
     result: void
   }
-  'mt::ext::discover': {
-    args: Record<string, never>
-    result: ExtensionInfo[]
-  }
-  'mt::ext::enable': {
-    args: { id: string }
-    result: void
-  }
-  'mt::ext::disable': {
-    args: { id: string }
-    result: void
-  }
-  'mt::ext::invoke': {
-    args: { id: string; capability: string; payload: unknown }
-    result: unknown
-  }
-  'mt::ext::list': {
-    args: Record<string, never>
-    result: ExtensionInfo[]
-  }
-  'mt::ext::text_insert': {
-    args: { extension_id: string; text: string; position?: { line: number; ch: number } }
-    result: void
-  }
-  'mt::ext::text_transform': {
-    args: { extension_id: string; text: string }
-    result: void
-  }
   'mt::rollback::prepare': {
     args: Record<string, never>
     result: void
@@ -481,21 +445,6 @@ export interface CommandMap {
     args: Record<string, never>
     result: { prefs: string; error: string; at: number } | null
   }
-}
-
-/**
- * Extension info returned from the M-045 registry. Matches the Rust
- * ExtensionInfo struct in m045_ext/registry.rs.
- */
-export interface ExtensionInfo {
-  id: string
-  name: string
-  version: string
-  description: string | null
-  install_url: string | null
-  enabled: boolean
-  healthy: boolean
-  capabilities: string[]
 }
 
 export type CommandArgs<C extends CommandName> = CommandMap[C]['args']

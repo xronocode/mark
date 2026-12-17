@@ -1,5 +1,7 @@
-<GraceChangeSpec graceVersion="4.0" status="approved">
+<GraceChangeSpec graceVersion="4.0" status="superseded">
   <C-EXT-CONTEXT-FIXTURE-RENDEZVOUS>
+    <ReplacementChange>C-REMOVE-LOCAL-SERVER</ReplacementChange>
+    <SupersessionReason>The only target, the context cancellation test of the extension host, is deleted together with the host by C-REMOVE-LOCAL-SERVER; the change was never implemented.</SupersessionReason>
     <Name>Synchronize the pending context cancellation fixture</Name>
     <Created>2026-12-08</Created>
     <Summary>Wait for the fixture responder to receive the request before attempting cancellation.</Summary>

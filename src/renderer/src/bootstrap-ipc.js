@@ -70,7 +70,6 @@ import { loadFilePosition } from './util/filePositionStore'
 import { ipcFs } from './ipc/runtime'
 import { ipcInvoke } from './ipc/contract'
 import { listenEditorEvent } from './ipc/contract/listener'
-import { initTextOpsListener } from './components/extensionGallery/textOps'
 import { createCliHandlers, installCliBridge } from './util/cliBridge'
 
 let installed = false
@@ -486,8 +485,6 @@ const setupIpcListenersImpl = async () => {
     // install-menu-bridge.js) or have no Rust emitter. See
     // docs/path-b-clean-audit.md.
 
-    // M-045 extension text operations (text.insert / text.transform).
-    initTextOpsListener(),
   ]
   await Promise.all(registrations)
   installed = true
@@ -496,9 +493,9 @@ const setupIpcListenersImpl = async () => {
   console.log('[boot][ipc][BLOCK_ALL_LISTENERS_REGISTERED]')
 
   // V-M-025 invariant (1): LISTENERS_READY immediately precedes
-  // DRAIN_INVOKED. Count includes the two extension text-operation listeners.
+  // DRAIN_INVOKED.
   console.log(
-    `[boot][pending_opens][BLOCK_LISTENERS_READY elapsed_ms=${_elapsedMs()} count=${registrations.length + 1}]`
+    `[boot][pending_opens][BLOCK_LISTENERS_READY elapsed_ms=${_elapsedMs()} count=${registrations.length}]`
   )
 
   if (!isEditor) return

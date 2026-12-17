@@ -1,5 +1,7 @@
-<GraceChangePlan graceVersion="4.0" status="approved">
+<GraceChangePlan graceVersion="4.0" status="superseded">
   <C-EXT-CONTEXT-FIXTURE-RENDEZVOUS>
+    <ReplacementChange>C-REMOVE-LOCAL-SERVER</ReplacementChange>
+    <SupersessionReason>The only target, the context cancellation test of the extension host, is deleted together with the host by C-REMOVE-LOCAL-SERVER; the change was never implemented.</SupersessionReason>
     <IntentSummary>Observe the existing responder counter and release its gate on scope exit.</IntentSummary>
     <BaselineAssertions><MustExist><Value>M-045</Value></MustExist></BaselineAssertions>
     <TargetAssertions>

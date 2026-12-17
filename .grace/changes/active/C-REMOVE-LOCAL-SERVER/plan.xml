@@ -23,7 +23,7 @@
       <MustPassCommand><Command budgetSeconds="120">npm run typecheck:ipc</Command></MustPassCommand>
       <MustPassCommand><Command budgetSeconds="900">node node_modules/vitest/vitest.mjs run tests/renderer tests/tools/no-local-server.test.mjs</Command></MustPassCommand>
       <MustPassCommand><Command budgetSeconds="180">npm run build</Command></MustPassCommand>
-      <MustPassCommand><Command budgetSeconds="60">! git grep -nE "m045_ext|live_server|start_live_server|mt_ext_|mt::ext::" -- src src-tauri/src test tests ':!src-tauri/src/m0*_migrate*'</Command></MustPassCommand>
+      <MustPassCommand><Command budgetSeconds="60">! git grep -nE "m045_ext|live_server|start_live_server|mt_ext_|mt::ext::" -- src src-tauri/src test tests ':!src-tauri/src/m0*_migrate*' ':!tests/tools/no-local-server.test.mjs'</Command></MustPassCommand>
     </TargetAssertions>
     <DurableScope>
       <GraphAnchors><M-001/><M-011/></GraphAnchors>

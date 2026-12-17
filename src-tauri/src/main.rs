@@ -52,17 +52,10 @@
 //   - C-EDITOR-MULTIWINDOW: deliver bookmark warnings to a live editor and authorize the drain by readiness.
 //   - C-EDITOR-MULTIWINDOW T-005: register the AppKit Quit guard during macOS setup.
 //   - C-EDITOR-MULTIWINDOW T-003: bind the cold launch drain to readiness and retain each request’s own open options.
-//   - 2026-11-23 C-EXT-DELIVERY-HONESTY T-003: the in-source M-045 B5a setup
-//     block publishes the discovery endpoint through the bounded
-//     m045_ext::publish_endpoint_with_retry with the real m045_ext::write_endpoint
-//     as the injected writer (transient write failures retried within
-//     ENDPOINT_PUBLISH_ATTEMPTS with per-attempt and exhaustion states
-//     distinct from BLOCK_START_FAILED); the start-failure arm and the
-//     LiveServerState literal stay textually unchanged.
+//   - 2026-12-17 C-REMOVE-LOCAL-SERVER: the local live server, its discovery file and the extension host are removed (no network listener); the setup block starts a one-time legacy cleanup instead and the seven extension commands leave the registry.
 //   - 2026-11-21 C-DEV-ENV-ISOLATION: debug builds bind the dev namespace default through mt_paths::resolve_boot_identifier at the unchanged C-STABILIZE-PROFILE-ISOLATION boot point; MARK_PROFILE_IDENTIFIER is the debug-only, migration-testing escape hatch (fail-closed on invalid values); release binding stays byte-identical.
 //   - 2026-11-15 C-BOOKMARK-PERSISTENCE-DURABILITY: consume grant failures;
 //     install content-free main-window warning wakeups and readiness recovery.
-//   - 2026-11-11 C-SEC-STREAM-AUTH: manage shared live-session state and its event epoch so disable can close the owned stream before native credential I/O.
 //   - 2026-11-09 C-STABILIZE-PROFILE-ISOLATION: bind the generated application namespace before pre-boot state access and reuse the same Context for Tauri build.
 //   - 2026-10-30 M-069: setup applies m069_dev_badge::apply_dev_badge after
 //     the Mica hook; the tauri devtools feature became an opt-in cargo
@@ -140,6 +133,7 @@ mod safe_log;
 mod dialog;
 mod m001_editor_windows;
 mod m001_editor_sessions;
+mod m001_legacy_server_cleanup;
 mod m001_lifecycle;
 mod m001_panic;
 mod m001_pdf;
@@ -168,7 +162,6 @@ mod m068_rollback;
 mod m031_diff;
 mod m032_share;
 mod m013b;
-mod m045_ext;
 mod m047_bookmarks;
 mod m048_build_mode;
 mod m052_print;
@@ -658,13 +651,6 @@ fn native_ipc_registry() -> (
         contract m019_datacenter::mt_secret_set,
         contract m019_datacenter::mt_secret_get,
         contract m019_datacenter::mt_secret_delete,
-        contract m045_ext::mt_ext_discover,
-        contract m045_ext::mt_ext_enable,
-        contract m045_ext::mt_ext_disable,
-        contract m045_ext::mt_ext_invoke,
-        contract m045_ext::mt_ext_list,
-        contract m045_ext::text_ops::mt_ext_text_insert,
-        contract m045_ext::text_ops::mt_ext_text_transform,
         native_only m_v1_compat::mt_request_keybindings,
         native_only m_v1_compat::mt_cmd_open_folder,
         contract m_v1_compat::mt_cmd_new_editor_window,
@@ -1142,60 +1128,11 @@ fn main() {
                 });
             }
 
-            // M-045 B5a: start the live-viewer HTTP server for extension
-            // document streaming (D1 HTTP POST IPC). Spawns axum on a
-            // random port and writes the discovery file so TokMo can
-            // locate Mark's endpoint at runtime.
-            {
-                let live_state = std::sync::Arc::new(
-                    m045_ext::LiveServerState {
-                        session: tokio::sync::Mutex::new(None),
-                        next_epoch: std::sync::atomic::AtomicU64::new(1),
-                        app_handle: app.handle().clone(),
-                        pending_context: std::sync::Mutex::new(std::collections::HashMap::new()),
-                    },
-                );
-                app.manage(live_state.clone());
-                // ASC review (2026-09-30): the App Store build carries no
-                // com.apple.security.network.server entitlement — the live
-                // viewer stays a desktop-build feature (MAS: no listener).
-                #[cfg(not(feature = "app-store"))]
-                tauri::async_runtime::spawn(async move {
-                    match m045_ext::start_live_server(live_state).await {
-                        Ok(port) => {
-                            let endpoint = m045_ext::make_endpoint(port);
-                            // C-EXT-DELIVERY-HONESTY: bounded, surfaced
-                            // publication — transient write failures are
-                            // retried within ENDPOINT_PUBLISH_ATTEMPTS with
-                            // per-attempt BLOCK_ENDPOINT_WRITE_FAILED and
-                            // pause/retry logs inside the helper; exhaustion
-                            // is the distinct "running but unpublished" state,
-                            // never BLOCK_START_FAILED ("no server").
-                            match m045_ext::publish_endpoint_with_retry(
-                                &endpoint,
-                                m045_ext::write_endpoint,
-                            ) {
-                                m045_ext::EndpointPublication::Published => {}
-                                m045_ext::EndpointPublication::PublishedAfterRetry { attempt } => {
-                                    safe_eprintln!(
-                                        "[ExtHost][live_server][BLOCK_ENDPOINT_PUBLISH_RECOVERED attempt={attempt}]"
-                                    );
-                                }
-                                m045_ext::EndpointPublication::Unpublished { attempts } => {
-                                    safe_eprintln!(
-                                        "[ExtHost][live_server][BLOCK_ENDPOINT_WRITE_FAILED attempts={attempts} reason=discovery file still unwritten]"
-                                    );
-                                }
-                            }
-                        }
-                        Err(e) => {
-                            safe_eprintln!(
-                                "[ExtHost][live_server][BLOCK_START_FAILED reason={e}]"
-                            );
-                        }
-                    }
-                });
-            }
+            // C-REMOVE-LOCAL-SERVER: Mark opens no network listener. One-time
+            // best-effort removal of the stale discovery file and the stored
+            // extension pairing records the removed server left behind; runs
+            // on its own thread and never blocks startup.
+            m001_legacy_server_cleanup::spawn_startup_cleanup();
 
             app.state::<PendingOpens>().setup_complete.store(true, std::sync::atomic::Ordering::Release);
             Ok(())
@@ -1222,7 +1159,6 @@ fn main() {
         .manage(m001_cli_channel::CliBridge::default())
         .manage(m001_editor_sessions::EditorSessions::default())
         .manage(m001_save_close::AppQuit::default())
-        .manage(m045_ext::ExtRegistry::new())
         // C-38 T-007: Mica outcome state for mt_window_effects_state /
         // mt_window_set_mica_theme (false everywhere Mica is not live).
         .manage(m058_window_effects::WindowEffectsState::default())

@@ -11,7 +11,7 @@
 //            seven rollback/notification feedback keys present and
 //            non-empty in all ten locales.
 //   SCOPE: Locale tables/inventory and a gallery failure fixture with mocked IPC.
-//   DEPENDS: vitest, node:fs, Vue Test Utils, ExtensionGallery.
+//   DEPENDS: vitest, node:fs, Vue Test Utils.
 //   LINKS: .grace/changes/archive/C-TITLEBAR-MODE-CHIPS/spec.xml R-4;
 //          .grace/changes/archive/C-RENDER-REVIEW-FIXES plan T-002.
 //   ROLE: TEST
@@ -79,8 +79,6 @@ const FEEDBACK_KEYS = [
   'rollback.prefsSkippedTitle', 'rollback.prefsSkippedBody',
   'notifications.actionFailedTitle', 'notifications.actionFailedBody',
   'notifications.source.rollback',
-  'extensions.disableFailed',
-  'extensions.revokePending',
   'workspace.fileOwnedByAnotherEditor'
 ]
 const UPDATER_KEYS = [
@@ -146,39 +144,6 @@ describe('rollback and extension feedback locale keys', () => {
       for (const key of FEEDBACK_KEYS) {
         expect(readKey(table, key).trim().length, `${locale}.${key}`).toBeGreaterThan(0)
       }
-    }
-  })
-
-  it('keeps revocation failure visible after refreshing the disabled extension', async () => {
-    const fixture = {
-      id: 'dummy.gallery-extension', name: 'Dummy extension', version: '1.0.0',
-      enabled: true, healthy: true, capabilities: ['text.insert']
-    }
-    const invoke = vi.fn(async (command) => {
-      if (command === 'mt_ext_list') return [{ ...fixture }]
-      if (command === 'mt_ext_disable') {
-        fixture.enabled = false
-        throw 'ext_disable_revoke_failed'
-      }
-      throw new Error(`Unexpected fixture command: ${command}`)
-    })
-    vi.doMock('@tauri-apps/api/core', () => ({ invoke }))
-    vi.doMock('vue-i18n', () => ({
-      useI18n: () => ({ t: (key, fallback) => key === 'extensions.disableFailed' ? 'Localized revocation failure' : fallback })
-    }))
-    const { mount, flushPromises } = await import('@vue/test-utils')
-    const { default: Gallery } = await import('../../../src/renderer/src/components/extensionGallery/index.vue')
-    const wrapper = mount(Gallery)
-    try {
-      await flushPromises()
-      await wrapper.get('input[type="checkbox"]').setValue(false)
-      await flushPromises()
-      expect(wrapper.get('.gallery-error').text()).toBe('Localized revocation failure')
-      expect(wrapper.get('input[type="checkbox"]').element.checked).toBe(false)
-    } finally {
-      wrapper.unmount()
-      vi.doUnmock('@tauri-apps/api/core')
-      vi.doUnmock('vue-i18n')
     }
   })
 })

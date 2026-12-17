@@ -4,7 +4,7 @@
  * `setupIpcListeners()` is the boot-time wiring of all Tauri-event →
  * Pinia-action handlers (Path B-clean wave W1). The function:
  *   - is idempotent (warn + return on second call)
- *   - registers 10 listeners (post M-045 textOps)
+ *   - registers 10 listeners
  *   - dynamically imports preferences/project/editor stores AFTER the
  *     pinia instance is active.
  *
@@ -150,11 +150,11 @@ describe('bootstrap-ipc / setupIpcListeners', () => {
     // and matches the Wave-1 idiom.
   })
 
-  it('registers all 19 listeners and logs the BLOCK_ALL_LISTENERS marker', async () => {
+  it('registers all 17 listeners and logs the BLOCK_ALL_LISTENERS marker', async () => {
     const { setupIpcListeners, handlers } = await freshBootstrap()
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
     await setupIpcListeners()
-    expect(handlers.size).toBe(19)
+    expect(handlers.size).toBe(17)
     const channels = Array.from(handlers.keys()).sort()
     expect(channels).toEqual(
       [
@@ -174,8 +174,6 @@ describe('bootstrap-ipc / setupIpcListeners', () => {
         'mt::open-file-failed',
         'mt::activate-owned-document',
         'mt::force-close-tabs-by-id',
-        'mt::text::op',
-        'mt::ext::context_request',
         'mt::cli-request'
       ].sort()
     )

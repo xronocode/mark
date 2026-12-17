@@ -517,8 +517,6 @@
       },
       "customise": {
         "title": "Personalizar",
-        "extensions": "Extensões",
-        "browse": "Procurar…",
         "keyboardShortcuts": "Atalhos de teclado",
         "edit": "Editar…",
         "customCss": "CSS personalizado",
@@ -1942,11 +1940,6 @@
       "rememberSizes": "Lembrar tamanhos das colunas",
       "rememberSizesHelp": "os tamanhos das colunas são guardados por arquivo e reaplicados proporcionalmente quando a largura muda"
     }
-  },
-  "extensions": {
-    "disableFailed": "A extensão está desativada, mas não foi possível verificar a revogação do acesso. Tente novamente.",
-    "revokePending": "Desative a extensão novamente para repetir a revogação do acesso; pareie novamente assim que a revogação for concluída.",
-    "scanFailed": "Alguns manifestos de extensão não puderam ser lidos ou analisados durante a descoberta; eles foram ignorados."
   },
   "documentOperations": {
     "title": "Alterações não guardadas",

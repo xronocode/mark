@@ -524,8 +524,6 @@
       },
       "customise": {
         "title": "Anpassen",
-        "extensions": "Erweiterungen",
-        "browse": "Durchsuchen…",
         "keyboardShortcuts": "Tastenkürzel",
         "edit": "Bearbeiten…",
         "customCss": "Benutzerdefiniertes CSS",
@@ -1951,11 +1949,6 @@
       "rememberSizes": "Spaltengrößen merken",
       "rememberSizesHelp": "Spaltengrößen werden pro Datei gespeichert und bei Breitenänderungen proportional neu angewendet"
     }
-  },
-  "extensions": {
-    "disableFailed": "Die Erweiterung ist deaktiviert, aber der Entzug des Zugriffs konnte nicht bestätigt werden. Versuchen Sie es erneut.",
-    "revokePending": "Deaktivieren Sie die Erweiterung erneut, um den Entzug des Zugriffs zu wiederholen; koppeln Sie sie nach erfolgreichem Entzug neu.",
-    "scanFailed": "Einige Erweiterungs-Manifeste konnten bei der Erkennung nicht gelesen oder geparst werden; sie wurden übersprungen."
   },
   "documentOperations": {
     "title": "Ungespeicherte Änderungen",

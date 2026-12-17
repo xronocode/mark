@@ -50,7 +50,6 @@ const globalStubs = {
   'text-box': { ...rowStub },
   'button-row': buttonRowStub,
   'shortcuts-sheet': { props: ['open'], template: '<div class="sheet-stub" :data-open="open"></div>' },
-  'extensions-sheet': { props: ['open'], template: '<div class="sheet-stub" :data-open="open"></div>' },
   'custom-css-sheet': { props: ['open'], template: '<div class="sheet-stub" :data-open="open"></div>' }
 }
 
@@ -85,7 +84,6 @@ describe('tabs/advanced — C-38 T-004 content', () => {
       'preferences.advanced.images.saveNextToDocument',
       'preferences.advanced.images.folderName',
       'preferences.advanced.customise.keyboardShortcuts',
-      'preferences.advanced.customise.extensions',
       'preferences.advanced.customise.customCss',
       'preferences.advanced.reset.restore'
     ])
@@ -121,19 +119,16 @@ describe('tabs/advanced — C-38 T-004 content', () => {
     const sheets = wrapper.findAll('.sheet-stub')
     expect(sheets[0].attributes('data-open')).toBe('true')
     expect(sheets[1].attributes('data-open')).toBe('false')
-    expect(sheets[2].attributes('data-open')).toBe('false')
     // the sheet emits close → the tab flips its ref
     wrapper.vm.shortcutsOpen = false
     await flushPromises()
     expect(sheets[0].attributes('data-open')).toBe('false')
   })
 
-  it('Browse… opens the extensions sheet; Edit… opens the custom CSS sheet', async () => {
+  it('Edit… opens the custom CSS sheet', async () => {
     wrapper = mountTab()
-    await wrapper.vm.openExtensionsSheet()
-    expect(wrapper.findAll('.sheet-stub')[1].attributes('data-open')).toBe('true')
     await wrapper.vm.openCustomCssSheet()
-    expect(wrapper.findAll('.sheet-stub')[2].attributes('data-open')).toBe('true')
+    expect(wrapper.findAll('.sheet-stub')[1].attributes('data-open')).toBe('true')
   })
 
   // ── image folder chooser ────────────────────────────────────────────

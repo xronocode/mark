@@ -5,9 +5,9 @@
     "file": "src/renderer/src/ipc/contract/types.ts",
     "generated_from": "CommandMap interface"
   },
-  "generated_at": "2026-12-17T05:44:36.603Z",
+  "generated_at": "2026-12-17T06:05:52.585Z",
   "counts": {
-    "commands": 68,
+    "commands": 61,
     "error_codes": 5
   },
   "error_codes": [
@@ -84,62 +84,6 @@
     },
     {
       "name": "mt::editor_restore_offer",
-      "direction": "renderer->main",
-      "transport": "invoke",
-      "layer": "M-013-A",
-      "has_args": true,
-      "has_result": true
-    },
-    {
-      "name": "mt::ext::disable",
-      "direction": "renderer->main",
-      "transport": "invoke",
-      "layer": "M-013-A",
-      "has_args": true,
-      "has_result": true
-    },
-    {
-      "name": "mt::ext::discover",
-      "direction": "renderer->main",
-      "transport": "invoke",
-      "layer": "M-013-A",
-      "has_args": true,
-      "has_result": true
-    },
-    {
-      "name": "mt::ext::enable",
-      "direction": "renderer->main",
-      "transport": "invoke",
-      "layer": "M-013-A",
-      "has_args": true,
-      "has_result": true
-    },
-    {
-      "name": "mt::ext::invoke",
-      "direction": "renderer->main",
-      "transport": "invoke",
-      "layer": "M-013-A",
-      "has_args": true,
-      "has_result": true
-    },
-    {
-      "name": "mt::ext::list",
-      "direction": "renderer->main",
-      "transport": "invoke",
-      "layer": "M-013-A",
-      "has_args": true,
-      "has_result": true
-    },
-    {
-      "name": "mt::ext::text_insert",
-      "direction": "renderer->main",
-      "transport": "invoke",
-      "layer": "M-013-A",
-      "has_args": true,
-      "has_result": true
-    },
-    {
-      "name": "mt::ext::text_transform",
       "direction": "renderer->main",
       "transport": "invoke",
       "layer": "M-013-A",
