@@ -1,0 +1,68 @@
+# FILE: .github/workflows/ci-infra-rerun.yml
+# VERSION: 1.0.0
+# START_MODULE_CONTRACT
+#   PURPOSE: Rerun a finished CI attempt whose only problem is jobs cancelled before any hosted runner was assigned.
+#   SCOPE: test and tauri-release-dryrun completions; job metadata through the API only; no checkout of pull-request code; never touches release workflows.
+#   DEPENDS: tools/ci-infra-classify.mjs, GitHub Actions API.
+#   LINKS: .grace/graph/features.xml M-046; .grace/verification/features.xml V-M-046; .grace/changes/active/C-CI-MACOS-RUNNER-RESILIENCE; docs/ci-runner-resilience.md.
+#   ROLE: CONFIG
+#   MAP_MODE: NONE
+# END_MODULE_CONTRACT
+# START_MODULE_MAP
+# END_MODULE_MAP
+# START_CHANGE_SUMMARY
+#   - 2026-12-16 v1.0.0 C-CI-MACOS-RUNNER-RESILIENCE: bounded automatic rerun (at most two) of unassigned-runner cancellations.
+# END_CHANGE_SUMMARY
+
+name: ci/infra-rerun
+
+on:
+  workflow_run:
+    workflows: [test, tauri-release-dryrun]
+    types: [completed]
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  rerun:
+    name: rerun unassigned-runner cancellations
+    if: github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # The default-branch tree only: the classifier is trusted code and the
+      # triggering pull-request head is never checked out or executed.
+      - name: checkout default branch
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: classify and rerun
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          EVENT: ${{ github.event.workflow_run.event }}
+          CREATED_AT: ${{ github.event.workflow_run.created_at }}
+        run: |
+          set -euo pipefail
+          jobs=$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs" --paginate --jq '.jobs[]' | jq -s '.')
+          newer=$(gh api -X GET "repos/$REPO/actions/runs" -f branch="$BRANCH" -f event="$EVENT" -f per_page=50 \
+            --jq "[.workflow_runs[] | select(.workflow_id == $WORKFLOW_ID and .created_at > \"$CREATED_AT\")] | length")
+          superseded=false
+          if [ "$newer" != "0" ]; then superseded=true; fi
+          decision=$(jq -n --argjson jobs "$jobs" --arg attempt "$ATTEMPT" --argjson superseded "$superseded" \
+            '{jobs: $jobs, attempt: $attempt, superseded: $superseded}' | node tools/ci-infra-classify.mjs)
+          echo "$decision"
+          {
+            echo "### Infrastructure rerun decision"
+            echo "Run $RUN_ID attempt $ATTEMPT: \`$decision\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$(echo "$decision" | jq -r .rerun)" = "true" ]; then
+            gh run rerun "$RUN_ID" --failed -R "$REPO"
+          fi
