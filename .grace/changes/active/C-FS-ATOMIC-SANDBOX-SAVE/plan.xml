@@ -1,0 +1,30 @@
+<GraceChangePlan graceVersion="4.0" status="approved">
+  <C-FS-ATOMIC-SANDBOX-SAVE>
+    <IntentSummary>Add a sandbox-only replacement-directory save route behind the existing writer.</IntentSummary>
+    <BaselineAssertions><MustExist><Value>M-002</Value></MustExist></BaselineAssertions>
+    <TargetAssertions>
+      <MustVerify><Module>M-002</Module></MustVerify>
+      <MustPassCommand><Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark atomic_document_write</Command></MustPassCommand>
+    </TargetAssertions>
+    <DurableScope>
+      <GraphAnchors><M-002 /></GraphAnchors>
+      <VerificationAnchors><V-M-002 /></VerificationAnchors>
+    </DurableScope>
+    <ObservedWriteScope>
+      <File>.grace/graph/runtime.xml</File>
+      <File>.grace/verification/runtime.xml</File>
+      <File>src-tauri/src/m013b/fs/atomic_write.rs</File>
+    </ObservedWriteScope>
+    <ImplementationPlan>
+      <T-001>
+        <Title>Replacement-directory fallback for file-only grants</Title>
+        <DependsOn></DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>On access denied while opening the parent or creating the stage, and only in an App Sandbox process, stage in the item-replacement directory for the destination, sync, and replace the item atomically; an absent destination is created exclusively in place.</Criterion>
+          <Criterion>Failure paths keep the original and remove temporary entries; a forced test route covers success, exclusive conflict and failure cleanup.</Criterion>
+        </AcceptanceCriteria>
+        <Verification><Command budgetSeconds="480">cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark atomic_document_write</Command></Verification>
+      </T-001>
+    </ImplementationPlan>
+  </C-FS-ATOMIC-SANDBOX-SAVE>
+</GraceChangePlan>

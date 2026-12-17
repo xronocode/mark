@@ -13,6 +13,7 @@
 //   refuse_next_exclusive_rename - test-only, one-shot unsupported exclusive rename on Unix.
 //   fail_next_reservation_check - test-only, one-shot failure of the reservation fstat (1) or name lookup (2).
 //   missing_parents - track the directory entries created by an ordinary save.
+//   force_next_sandbox_route - test-only, one-shot use of the sandbox replacement route on macOS.
 //   write - stage and publish a complete document through its pinned parent.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
@@ -23,6 +24,8 @@
 //     Windows volumes without 128-bit file IDs.
 //   - C-FS-ATOMIC-DOCUMENT-WRITE 2.9.2 review: the exclusive-reservation fallback removes its reservation
 //     when the reservation cannot be examined (fstat or name lookup fails).
+//   - C-FS-ATOMIC-SANDBOX-SAVE T-001: under an App Sandbox single-file grant (parent not openable or stage not
+//     creatable, access denied) save through the item-replacement directory and an atomic item replacement.
 // END_CHANGE_SUMMARY
 
 use std::io;
@@ -42,6 +45,17 @@ enum WritePhase {
     StageSync,
     Publish,
     DirectorySync,
+}
+
+// Test-only: send the next write through the sandbox replacement route.
+#[cfg(all(test, target_os = "macos"))]
+thread_local! {
+    static FORCE_SANDBOX_ROUTE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(all(test, target_os = "macos"))]
+pub(crate) fn force_next_sandbox_route() {
+    FORCE_SANDBOX_ROUTE.set(true);
 }
 
 #[cfg(test)]
@@ -415,18 +429,36 @@ mod unix {
         let name = path
             .file_name()
             .ok_or_else(|| fs_caller_error(command, "Document has no file name"))?;
-        let parent = directory(parent_path).map_err(|error| {
-            let searchable = native::access(
-                parent_path,
-                native::Access::WRITE_OK | native::Access::EXEC_OK,
-            )
-            .is_ok();
-            if error.raw_os_error() == Some(rustix::io::Errno::ACCESS.raw_os_error()) && searchable {
-                fs_incompatible_error(command, "Atomic saving needs read access to the document folder")
-            } else {
-                io_error(error)
+        #[cfg(all(test, target_os = "macos"))]
+        if super::super::atomic_write::FORCE_SANDBOX_ROUTE.replace(false) {
+            return sandboxed::write(path, bytes, command, exclusive, &revalidate);
+        }
+        let parent = match directory(parent_path) {
+            Ok(parent) => parent,
+            Err(error) => {
+                #[cfg(target_os = "macos")]
+                if sandboxed::applies(&error) {
+                    return sandboxed::write(path, bytes, command, exclusive, &revalidate);
+                }
+                let searchable = native::access(
+                    parent_path,
+                    native::Access::WRITE_OK | native::Access::EXEC_OK,
+                )
+                .is_ok();
+                return Err(
+                    if error.raw_os_error() == Some(rustix::io::Errno::ACCESS.raw_os_error())
+                        && searchable
+                    {
+                        fs_incompatible_error(
+                            command,
+                            "Atomic saving needs read access to the document folder",
+                        )
+                    } else {
+                        io_error(error)
+                    },
+                );
             }
-        })?;
+        };
         let ancestors = created_parents
             .iter()
             .filter(|item| item.as_path() != parent_path)
@@ -491,7 +523,17 @@ mod unix {
             Mode::from_bits_truncate(0o666)
         };
         checkpoint(super::WritePhase::StageCreate, None).map_err(io_error)?;
-        let mut staged = Staging::new(&parent, mode).map_err(io_error)?;
+        let mut staged = match Staging::new(&parent, mode) {
+            Ok(staged) => staged,
+            Err(error) => {
+                #[cfg(target_os = "macos")]
+                if sandboxed::applies(&error) {
+                    drop(previous);
+                    return sandboxed::write(path, bytes, command, exclusive, &revalidate);
+                }
+                return Err(io_error(error));
+            }
+        };
         checkpoint(super::WritePhase::StageWrite, Some(&mut staged.file)).map_err(io_error)?;
         staged.file.write_all(bytes).map_err(io_error)?;
         if let Some((target, original)) = &previous {
@@ -540,6 +582,228 @@ mod unix {
         Ok(())
     }
 
+    // START_BLOCK_SANDBOX_REPLACEMENT_ROUTE
+    // A single-file App Sandbox grant covers neither the parent directory nor a
+    // sibling temporary file. The route stages in the system item-replacement
+    // directory for the destination, which the sandbox allows, and swaps the
+    // item with NSFileManager the way document-based apps do.
+    #[cfg(target_os = "macos")]
+    mod sandboxed {
+        use super::*;
+        use cocoa::base::{id, nil, BOOL, NO, YES};
+        use objc::{class, msg_send, sel, sel_impl};
+        use std::ffi::{CStr, OsString};
+        use std::os::unix::ffi::OsStringExt;
+        use std::os::unix::fs::OpenOptionsExt;
+
+        const NS_ITEM_REPLACEMENT_DIRECTORY: u64 = 99;
+        const NS_USER_DOMAIN_MASK: u64 = 1;
+
+        /// Sandboxed processes carry their container id in the environment.
+        fn sandboxed() -> bool {
+            std::env::var_os("APP_SANDBOX_CONTAINER_ID").is_some()
+        }
+
+        pub(super) fn applies(error: &io::Error) -> bool {
+            matches!(
+                error.raw_os_error(),
+                Some(code) if code == libc::EPERM || code == libc::EACCES
+            ) && sandboxed()
+        }
+
+        unsafe fn text(value: id) -> String {
+            if value == nil {
+                return String::new();
+            }
+            let bytes: *const std::os::raw::c_char = msg_send![value, UTF8String];
+            if bytes.is_null() {
+                String::new()
+            } else {
+                CStr::from_ptr(bytes).to_string_lossy().into_owned()
+            }
+        }
+
+        unsafe fn describe(error: id) -> io::Error {
+            if error == nil {
+                return io::Error::other("The system could not replace the document");
+            }
+            let description: id = msg_send![error, localizedDescription];
+            io::Error::other(text(description))
+        }
+
+        unsafe fn file_url(path: &Path) -> id {
+            let bytes = path.as_os_str().to_owned().into_vec();
+            let string: id = msg_send![class!(NSString), alloc];
+            let string: id = msg_send![string, initWithBytes: bytes.as_ptr()
+                                               length: bytes.len()
+                                               encoding: 4u64];
+            let url: id = msg_send![class!(NSURL), fileURLWithPath: string];
+            let _: () = msg_send![string, release];
+            url
+        }
+
+        /// Removes the private replacement directory on every exit.
+        struct Scratch {
+            file: PathBuf,
+            directory: PathBuf,
+        }
+
+        impl Drop for Scratch {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_file(&self.file);
+                if let Err(error) = std::fs::remove_dir(&self.directory) {
+                    if error.kind() != io::ErrorKind::NotFound {
+                        safe_eprintln!("[FsCmd][write][BLOCK_STAGING_CLEANUP_FAILED reason={error}]");
+                    }
+                }
+            }
+        }
+
+        fn replacement_directory(path: &Path) -> io::Result<PathBuf> {
+            // SAFETY: Foundation calls on valid objects inside an autorelease pool.
+            unsafe {
+                let manager: id = msg_send![class!(NSFileManager), defaultManager];
+                let url = file_url(path);
+                let mut error: id = nil;
+                let directory: id = msg_send![manager,
+                    URLForDirectory: NS_ITEM_REPLACEMENT_DIRECTORY
+                    inDomain: NS_USER_DOMAIN_MASK
+                    appropriateForURL: url
+                    create: YES
+                    error: &mut error];
+                if directory == nil {
+                    return Err(describe(error));
+                }
+                let path: id = msg_send![directory, path];
+                Ok(PathBuf::from(OsString::from_vec(text(path).into_bytes())))
+            }
+        }
+
+        fn replace_item(path: &Path, staged: &Path) -> io::Result<()> {
+            // SAFETY: as above; both URLs outlive the call.
+            unsafe {
+                let manager: id = msg_send![class!(NSFileManager), defaultManager];
+                let (target, source) = (file_url(path), file_url(staged));
+                let mut error: id = nil;
+                let done: BOOL = msg_send![manager,
+                    replaceItemAtURL: target
+                    withItemAtURL: source
+                    backupItemName: nil
+                    options: 0u64
+                    resultingItemURL: nil
+                    error: &mut error];
+                if done == NO {
+                    Err(describe(error))
+                } else {
+                    Ok(())
+                }
+            }
+        }
+
+        pub(super) fn write(
+            path: &Path,
+            bytes: &[u8],
+            command: &str,
+            exclusive: bool,
+            revalidate: &impl Fn() -> Result<(), IpcError>,
+        ) -> Result<(), IpcError> {
+            let io_error = |error| IpcError::from_io(command, error);
+            let name_occupied = || {
+                let mut error = io_error(io::Error::from(io::ErrorKind::AlreadyExists));
+                error.code = MT_FS_DESTINATION_EXISTS.into();
+                error
+            };
+            revalidate()?;
+            let original = match std::fs::symlink_metadata(path) {
+                Ok(metadata) => Some(metadata),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+                Err(error) => return Err(io_error(error)),
+            };
+            let Some(original) = original else {
+                return create_new(path, bytes, command, &name_occupied, exclusive);
+            };
+            if exclusive {
+                return Err(name_occupied());
+            }
+            if !original.file_type().is_file() {
+                return Err(IpcError::not_regular_file(command, path));
+            }
+            if original.nlink() > 1 {
+                return Err(fs_incompatible_error(
+                    command,
+                    "Atomic saving cannot preserve the existing hard links",
+                ));
+            }
+            let file_name = path
+                .file_name()
+                .ok_or_else(|| fs_caller_error(command, "Document has no file name"))?;
+            objc::rc::autoreleasepool(|| {
+                let directory = replacement_directory(path).map_err(io_error)?;
+                let staged = directory.join(file_name);
+                let scratch = Scratch { file: staged.clone(), directory };
+                let mut stage = std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+                    .mode(0o600)
+                    .open(&staged)
+                    .map_err(io_error)?;
+                stage.write_all(bytes).map_err(io_error)?;
+                let target = File::open(path).map_err(io_error)?;
+                let opened = native::fstat(&target).map_err(|e| io_error(e.into()))?;
+                if opened.st_dev as u64 != original.dev() || opened.st_ino as u64 != original.ino() {
+                    return Err(fs_caller_error(command, "The document changed during save"));
+                }
+                copy_permissions(&target, &stage, &opened).map_err(io_error)?;
+                stage.sync_all().map_err(io_error)?;
+                drop(stage);
+                revalidate()?;
+                replace_item(path, &staged).map_err(io_error)?;
+                drop(scratch);
+                File::open(path)
+                    .and_then(|file| file.sync_all())
+                    .map_err(|source| IpcError::uncertain_write_durability(command, source))
+            })
+        }
+
+        // A destination that does not exist yet is created by the sandbox grant
+        // that named it (Save As); no sibling is needed.
+        fn create_new(
+            path: &Path,
+            bytes: &[u8],
+            command: &str,
+            name_occupied: &impl Fn() -> IpcError,
+            exclusive: bool,
+        ) -> Result<(), IpcError> {
+            let io_error = |error| IpcError::from_io(command, error);
+            let mut file = match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+                .mode(0o666)
+                .open(path)
+            {
+                Ok(file) => file,
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                    return Err(if exclusive {
+                        name_occupied()
+                    } else {
+                        fs_caller_error(command, "The document changed during save")
+                    })
+                }
+                Err(error) => return Err(io_error(error)),
+            };
+            let written = file.write_all(bytes).and_then(|()| file.sync_all());
+            drop(file);
+            if let Err(error) = written {
+                let _ = std::fs::remove_file(path);
+                return Err(io_error(error));
+            }
+            Ok(())
+        }
+    }
+    // END_BLOCK_SANDBOX_REPLACEMENT_ROUTE
+
     #[cfg(test)]
     mod tests {
         use super::super::write;
@@ -573,6 +837,70 @@ mod unix {
             assert_eq!(fs::read(document).unwrap(), b"unrelated");
             assert_eq!(fs::read_dir(&held_directory).unwrap().count(), 1);
             assert_eq!(fs::read_dir(&parent).unwrap().count(), 1);
+        }
+
+        #[cfg(target_os = "macos")]
+        #[test]
+        fn atomic_document_write_sandbox_route_replaces_an_existing_file() {
+            use std::os::unix::fs::PermissionsExt;
+            let sandbox = tempfile::tempdir().unwrap();
+            let document = sandbox.path().join("document.md");
+            fs::write(&document, b"previous").unwrap();
+            fs::set_permissions(&document, fs::Permissions::from_mode(0o640)).unwrap();
+            super::super::super::atomic_write::force_next_sandbox_route();
+            write(&document, b"replacement", "write", false, &[], || Ok(())).unwrap();
+            assert_eq!(fs::read(&document).unwrap(), b"replacement");
+            assert_eq!(fs::metadata(&document).unwrap().permissions().mode() & 0o777, 0o640);
+            assert_eq!(fs::read_dir(sandbox.path()).unwrap().count(), 1);
+        }
+
+        // Manual native check: run the test binary inside an App Sandbox process that holds a
+        // single-file grant, with MARK_TEST_SANDBOX_FILE naming the granted document.
+        #[cfg(target_os = "macos")]
+        #[test]
+        #[ignore]
+        fn atomic_document_write_saves_under_a_single_file_sandbox_grant() {
+            let document = std::path::PathBuf::from(std::env::var("MARK_TEST_SANDBOX_FILE").unwrap());
+            write(&document, b"saved under a single-file grant", "write", false, &[], || Ok(())).unwrap();
+            assert_eq!(fs::read(&document).unwrap(), b"saved under a single-file grant");
+            let siblings = fs::read_dir(document.parent().unwrap()).map(|dir| dir.count());
+            assert!(siblings.is_err() || siblings.unwrap() >= 1);
+        }
+
+        #[cfg(target_os = "macos")]
+        #[test]
+        fn atomic_document_write_sandbox_route_creates_and_honors_exclusive_create() {
+            let sandbox = tempfile::tempdir().unwrap();
+            let document = sandbox.path().join("new.md");
+            super::super::super::atomic_write::force_next_sandbox_route();
+            write(&document, b"fresh", "write", true, &[], || Ok(())).unwrap();
+            assert_eq!(fs::read(&document).unwrap(), b"fresh");
+            super::super::super::atomic_write::force_next_sandbox_route();
+            let error = write(&document, b"other", "write", true, &[], || Ok(())).unwrap_err();
+            assert_eq!(error.code, super::super::super::MT_FS_DESTINATION_EXISTS);
+            assert_eq!(fs::read(&document).unwrap(), b"fresh");
+            assert_eq!(fs::read_dir(sandbox.path()).unwrap().count(), 1);
+        }
+
+        #[cfg(target_os = "macos")]
+        #[test]
+        fn atomic_document_write_sandbox_route_keeps_the_original_when_publication_is_refused() {
+            let sandbox = tempfile::tempdir().unwrap();
+            let document = sandbox.path().join("document.md");
+            fs::write(&document, b"previous").unwrap();
+            let checks = Cell::new(0);
+            super::super::super::atomic_write::force_next_sandbox_route();
+            let error = write(&document, b"replacement", "write", false, &[], || {
+                checks.set(checks.get() + 1);
+                if checks.get() == 2 {
+                    return Err(fs_caller_error("write", "The resolved document path changed during save"));
+                }
+                Ok(())
+            })
+            .unwrap_err();
+            assert_eq!(error.code, crate::m013b::error::MT_FS_PATH_DENIED);
+            assert_eq!(fs::read(&document).unwrap(), b"previous");
+            assert_eq!(fs::read_dir(sandbox.path()).unwrap().count(), 1);
         }
 
         #[test]
