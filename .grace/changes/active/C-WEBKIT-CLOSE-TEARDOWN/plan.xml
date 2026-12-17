@@ -1,0 +1,31 @@
+<GraceChangePlan graceVersion="4.0" status="approved">
+  <C-WEBKIT-CLOSE-TEARDOWN>
+    <IntentSummary>Run a public-API WebView teardown ahead of the native destroy on macOS.</IntentSummary>
+    <ApprovalBasis>Owner decision 2026-12-16, time-boxed experiment.</ApprovalBasis>
+    <BaselineAssertions>
+      <MustExist><Value>M-001</Value><Value>src-tauri/src/m001_editor_windows.rs</Value></MustExist>
+    </BaselineAssertions>
+    <TargetAssertions>
+      <MustVerify><Module>M-001</Module></MustVerify>
+      <MustContain><File>src-tauri/src/m001_editor_windows.rs</File><Text>teardown_then_destroy</Text></MustContain>
+      <MustPassCommand><Command budgetSeconds="900">cargo test --manifest-path src-tauri/Cargo.toml --bin mark -- teardown_then_destroy</Command></MustPassCommand>
+    </TargetAssertions>
+    <DurableScope><GraphAnchors><M-001/></GraphAnchors><VerificationAnchors><V-M-001/></VerificationAnchors></DurableScope>
+    <ObservedWriteScope>
+      <File>src-tauri/src/m001_editor_windows.rs</File>
+      <File>.grace/graph/runtime.xml</File>
+      <File>.grace/verification/runtime.xml</File>
+      <Glob>.grace/changes/active/C-WEBKIT-CLOSE-TEARDOWN/**</Glob>
+    </ObservedWriteScope>
+    <ImplementationPlan>
+      <T-001>
+        <Title>Add the macOS WebView teardown and ordering helper</Title>
+        <DependsOn/>
+        <AcceptanceCriteria><Criterion>AC-01 passes; AC-02 recorded from the VM loops.</Criterion></AcceptanceCriteria>
+        <Verification>
+          <Command budgetSeconds="900">cargo test --manifest-path src-tauri/Cargo.toml --bin mark -- teardown_then_destroy</Command>
+        </Verification>
+      </T-001>
+    </ImplementationPlan>
+  </C-WEBKIT-CLOSE-TEARDOWN>
+</GraceChangePlan>
