@@ -15,6 +15,8 @@ Dê isto ao Claude Code, Codex, Cursor ou qualquer agente, uma única vez. Cole 
 3. **Você dá o formato** — edite a página pronta: corrija passos, acrescente notas, corte o que estiver errado.
 4. **Ele lê você de volta** — o agente relê o arquivo; as suas edições são a próxima instrução dele.
 
+Prefere o terminal? `mark cli status`, `mark cli docs` e `mark cli open ARQUIVO --heading TEXTO` perguntam ao Mark em execução o que está aberto e o movem, por um socket local que só a sua própria conta de usuário alcança. Adicione `--json` para scripts.
+
 ## O que o Mark renderiza
 
 Tudo o que o seu agente pode pôr num documento, renderizado ao vivo. Primeiro os diagramas:

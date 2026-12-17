@@ -4,6 +4,9 @@
       <Priority>critical</Priority>
       <Commands>
         <Command>cargo test --manifest-path src-tauri/Cargo.toml --locked --bin mark link_refusal</Command>
+        <Command>cargo test --manifest-path src-tauri/Cargo.toml m001_cli_channel</Command>
+        <Command>cargo test --manifest-path src-tauri/Cargo.toml --bin mark legacy_server_cleanup</Command>
+        <Command>node node_modules/vitest/vitest.mjs run tests/tools/no-local-server.test.mjs</Command>
         <Command>cd src-tauri &amp;&amp; node ../tools/run-rust-tests.mjs --locked --bin mark m001_validate</Command>
         <Command>cargo test --manifest-path src-tauri/Cargo.toml --locked --offline --bin mark m_v1_compat::tests</Command>
         <Command>cargo test --manifest-path src-tauri/Cargo.toml --bin mark m001_save_close::tests</Command>
@@ -24,6 +27,11 @@
         <Scenario>C-FS-SAVE-FAILURE-GUIDANCE: write_failure_tokens tests map each classified native code to its MT_DOCUMENT_* renderer token and keep the generic token for every other code.</Scenario>
         <Scenario>C-SETTINGS-ONLY-NEW-WINDOW: with no editor registered the registry admits a fresh editor (m001_editor_windows settings_only_state_admits_a_new_editor_window, closing_the_last_editor_leaves_a_registry_that_admits_a_new_one) and New Window stays an application action (m009_menu new_window_is_an_application_action_without_an_editor). Installed macOS: Settings open, editor closed, File &gt; New Window shows a rendered editor.</Scenario>
         <Scenario>C-WEBKIT-CLOSE-TEARDOWN: teardown_then_destroy queues the destroy only after the teardown reports the empty document settled (m001_editor_windows teardown_then_destroy_queues_destruction_only_after_the_teardown_settles). Installed-style macOS VM loops record baseline and patched close counts and crash counts outside the repository.</Scenario>
+        <Scenario>C-REMOVE-LOCAL-SERVER V-SRC-GATE: tests/tools/no-local-server.test.mjs pins no axum in Cargo.toml and Cargo.lock, no TCP listener bind outside test-only Rust modules, no network.server entitlement, no source naming the removed server or extension host, no extension channel in the IPC fixture, contract types and startup registry, and PRIVACY.md and the App Review notes without a loopback or live viewer claim while stating that Mark opens no network listener.</Scenario>
+        <Scenario>C-REMOVE-LOCAL-SERVER V-MIGRATE: m001_legacy_server_cleanup tests inject a credential backend. Seeded records for two manifests and a stale live-endpoint.json are removed on the first pass and the second pass is a no-op that never touches the backend; a backend failure is tolerated, leaves no marker and is retried; a missing data root skips; a QA profile never cleans the release profile's records or scans the release-only directory; unusable manifests are skipped and ids deduplicated; the report summary carries counts only; extension files are never deleted.</Scenario>
+        <Scenario>C-REMOVE-LOCAL-SERVER V-IPC-PARITY: the startup validation registry, the embedded IPC fixture and typecheck:ipc agree with the seven mt_ext_* commands gone (no fixture-only or handler-only channel).</Scenario>
+        <Scenario>C-REMOVE-LOCAL-SERVER V-RUNTIME: on a built download-edition app in the isolated QA VM a fresh profile and an upgraded profile with a planted stale live-endpoint.json show no listening TCP socket owned by the process (lsof -nP -a -p PID -iTCP -sTCP:LISTEN), the planted file is removed by the first launch, and connections to the stale port are refused. Recorded as release-train evidence, not an automated gate.</Scenario>
+        <Scenario>C-AGENT-CLI T-020/T-030: hello negotiation (overlap, no overlap), unknown command exit 6 with a hint, unknown window exit 8 without fallback, default window is the most recently focused ready editor and is echoed, silent renderer exit 9, booting app waits then exit 9, open of a missing file exit 5 before any window is touched, open routed through the existing open route reports created and reuses an existing owner, goto not found passes through, docs survives a silent window, reply correlation drops unknown, expired and foreign request ids, oversize and malformed frames are refused, a real owner-only socket with the descriptor and removal on shutdown.</Scenario>
         <Scenario>C-EDITOR-CLOSE-OPEN-HANDOFF: exercise pending attachment and expiry, close rollback, native retirement, stale tokens and Quit isolation in the close_open_handoff native suite. Repeat the physical Close on installed Windows with the actual pending editor recipient and a single successful peer retry.</Scenario>
         <Scenario>Compare browser and native session fixtures for per-editor writes, duplicate revision refusal and the primary-only legacy projection.</Scenario>
         <Scenario>C-EDITOR-MULTIWINDOW T-005: queue Close before editor readiness, preserve its priority over Quit at the handshake and continue through the original prompt. Prove readiness timeout, one native notice, retry, and stale-lifetime isolation. In the installed application check the native Close and Quit notice while a renderer is stalled.</Scenario>
@@ -58,6 +66,10 @@
       <scenario-security-stabilization-001>C-SEC-AUDIT-FIXES: The registered compatibility link command is fenced before opener access; link_click_refuses_bare_command, link_click_refuses_prefixed_command, link_click_opens_document_sibling, link_click_refuses_escape_from_document_dir and link_click_http_unchanged exercise the real validation seam in m_v1_compat.rs.</scenario-security-stabilization-001>
       </Scenarios>
       <Markers>
+        <Marker>[CliChannel][start][BLOCK_CLI_CHANNEL_PUBLISHED]</Marker>
+        <Marker>[CliChannel][reply][BLOCK_CLI_REPLY_DROPPED id=ID]</Marker>
+        <Marker>[CliChannel][ask][BLOCK_CLI_RENDERER_SILENT op=OP window=LABEL]</Marker>
+        <Marker>[CliChannel][accept][BLOCK_CLI_PEER_REFUSED]</Marker>
         <Marker>[m001][lifecycle][BLOCK_EDITOR_READY_WAIT]</Marker>
         <Marker>[m001][lifecycle][BLOCK_OS_QUIT_INTERCEPTED]</Marker>
         <Marker>[m001][lifecycle][BLOCK_OS_QUIT_REPLIED approved]</Marker>
@@ -3413,6 +3425,7 @@
       <Priority>critical</Priority>
       <Commands>
         <Command>node node_modules/vitest/vitest.mjs run tests/renderer/util/link-refusal-notice.test.js tests/renderer/store/editor.test.ts tests/renderer/i18n/locale-keys.test.js</Command>
+        <Command>node node_modules/vitest/vitest.mjs run tests/renderer/util/cliBridge.test.js tests/renderer/util/cliCursor.test.js</Command>
         <Command>node node_modules/vitest/vitest.mjs run tests/renderer/store/preferences-write-truth.test.js tests/renderer/components/titleBar-popover.test.js tests/renderer/contextMenu/pin-menus.test.js</Command>
         <Command>node node_modules/@playwright/test/cli.js test tests/e2e/compact-windows-fit.spec.ts tests/e2e/recently-closed.spec.ts --project=chromium --project=webkit-tab-strip</Command>
         <Command>node node_modules/vitest/vitest.mjs run tests/renderer/util/editor-tab-visibility.test.js tests/renderer/util/editor-tab-order.test.js --coverage.enabled --coverage.include=src/renderer/src/util/editorTabVisibility.js --coverage.include=src/renderer/src/util/editorTabOrder.js --coverage.thresholds.perFile --coverage.thresholds.statements=100 --coverage.thresholds.lines=100 --coverage.thresholds.functions=100 --coverage.thresholds.branches=100</Command>
@@ -3635,6 +3648,7 @@
       </Commands>
       <Scenarios>
         <Scenario>C-FS-SAVE-FAILURE-GUIDANCE: the document operation coordinator maps each classified save token to a dedicated reason that keeps the tab dirty, and locale-keys.test.js requires a distinct message with the document names in all ten locales.</Scenario>
+        <Scenario>C-AGENT-CLI T-040/T-050: workspaces, docs, active (cursor, selection, scroll, buffer hash against disk hash with CRLF and BOM ignored, text only on request, capped, truncated flag), heading parsing outside fences and front matter, slug-first then exact-text lookup with the remaining matches listed, not-found for a missing heading or an out-of-range line changes nothing, goto activates another tab, navigation never calls save or content-change, the line-to-block mapping leaves block text untouched, and the mt::cli-request listener replies through mt::cli_reply. The editor-window listener count is 19.</Scenario>
         <Scenario>FIX-292-WEBKIT-FLOOR: tests/renderer/webkit-floor.test.js forbids Object.hasOwn, findLast and findLastIndex in renderer sources (macOS 12.0 WebKit floor).</Scenario>
         <Scenario>C-FS-ATOMIC-DOCUMENT-WRITE review round 3: tests/renderer/util/document-operations.test.js case 'an incompatible destination refusal keeps the document dirty and explains the refusal' covers the MT_FS_INCOMPATIBLE_DESTINATION refusal and its localized notice; tests/renderer/i18n/locale-keys.test.js covers the new keys.</Scenario>
         <Scenario>C-QUICK-OPEN-DEBOUNCE-FIXTURE: unloading cancels and rejects the pending debounce. The test awaits rejection and verifies no later file walk starts.</Scenario>
@@ -6175,7 +6189,7 @@
         </Command>
         <Command>npx playwright test tests/e2e/smart-paste.spec.ts</Command>
         <Command>npx playwright test tests/e2e/auto-pair-quotes.spec.ts --project=chromium</Command>
-        <Command>npx vitest run tests/renderer/muya/pele-pipeline.test.js</Command>
+        <Command>npx vitest run tests/renderer/muya/pele-pipeline.test.js tests/renderer/muya/pele-svg-sanitize.test.js</Command>
         <Command>
           npx vitest run tests/renderer/muya/diagram-theme.test.js
           tests/renderer/muya/pele-node-contrast.test.js
@@ -9930,339 +9944,6 @@
       </LegacyBase>
       <LegacySource>docs/verification-plan.xml: V-M-014</LegacySource>
     </V-M-014>
-    <V-M-015>
-      <Priority>medium</Priority>
-      <Commands>
-        <Command>cargo test --manifest-path src-tauri/Cargo.toml pandoc</Command>
-      </Commands>
-      <Scenarios>
-        <Scenario>scenario-1: pandoc on PATH → convert sample.docx → markdown.</Scenario>
-        <Scenario>scenario-2: MARKTEXT_PANDOC env override takes precedence.</Scenario>
-        <Scenario>
-          scenario-3: macOS: `/Library/TeX/texbin` prepended to PATH for pandoc
-          subprocess.
-        </Scenario>
-        <Scenario>
-          scenario-4: pandoc missing → MT_PANDOC_NOT_FOUND; renderer
-          notification fires with install link.
-        </Scenario>
-        <Scenario>scenario-5: Malformed input file → MT_PANDOC_FAILED with exit code.</Scenario>
-      </Scenarios>
-      <Markers>
-        <Marker>[Pandoc][pandoc_available][BLOCK_PROBE_BIN]</Marker>
-        <Marker>[Pandoc][pandoc_import][BLOCK_SPAWN]</Marker>
-        <Marker>
-          [Pandoc] BLOCK_PROBE_BIN path=&lt;resolved&gt;
-          source=&lt;env|user|PATH|fallback&gt; version=&lt;semver&gt;
-        </Marker>
-        <Marker>[Pandoc] BLOCK_SPAWN pid=&lt;n&gt; input_bytes=&lt;n&gt; timeout_s=&lt;n&gt;</Marker>
-        <Marker>[Pandoc] BLOCK_KILL pid=&lt;n&gt; reason=&lt;timeout|cancel&gt;</Marker>
-        <Marker>[Pandoc] BLOCK_TMPDIR_CLEANUP path=&lt;p&gt; removed=&lt;bool&gt;</Marker>
-      </Markers>
-      <TraceAssertions>
-        <TraceAssertion>
-          Negative assertion: No pandoc subprocess outlives parent app (SIGTERM
-          propagation verified).
-        </TraceAssertion>
-        <TraceAssertion>
-          Negative assertion: No absolute host paths leaked into output markdown
-          (only relative media refs).
-        </TraceAssertion>
-        <TraceAssertion>
-          Negative assertion: No env-var containing `TOKEN`, `KEY`, `SECRET`
-          passed to child.
-        </TraceAssertion>
-        <TraceAssertion>
-          Negative assertion: No shell invocation: spawn uses `Command` with
-          argv array, never `sh -c`.
-        </TraceAssertion>
-      </TraceAssertions>
-      <LegacyMatrixEvidence>
-        <Module>M-015</Module>
-        <VM>V-M-015</VM>
-        <Priority>medium</Priority>
-        <Scenarios>5</Scenarios>
-        <Ec>11</Ec>
-        <Alm>4</Alm>
-        <Na>4</Na>
-        <Rta>1</Rta>
-        <Phf>1</Phf>
-        <Waf>1</Waf>
-        <Gate>Gate-Phase-B3</Gate>
-      </LegacyMatrixEvidence>
-      <LegacyBase>
-        <Source>docs/verification-plan.xml</Source>
-        <test-files>
-          <file>src-tauri/src/m015_pandoc.rs (#[cfg(test)])</file>
-        </test-files>
-        <module-checks>
-          <check-1>cargo test --manifest-path src-tauri/Cargo.toml pandoc</check-1>
-        </module-checks>
-        <scenarios>
-          <scenario-1>
-            <LegacyAttributes>
-              <Attribute>
-                <Name>kind</Name>
-                <Value>success</Value>
-              </Attribute>
-            </LegacyAttributes>
-            pandoc on PATH → convert sample.docx → markdown.
-          </scenario-1>
-          <scenario-2>
-            <LegacyAttributes>
-              <Attribute>
-                <Name>kind</Name>
-                <Value>success</Value>
-              </Attribute>
-            </LegacyAttributes>
-            MARKTEXT_PANDOC env override takes precedence.
-          </scenario-2>
-          <scenario-3>
-            <LegacyAttributes>
-              <Attribute>
-                <Name>kind</Name>
-                <Value>success</Value>
-              </Attribute>
-            </LegacyAttributes>
-            macOS: `/Library/TeX/texbin` prepended to PATH for pandoc
-            subprocess.
-          </scenario-3>
-          <scenario-4>
-            <LegacyAttributes>
-              <Attribute>
-                <Name>kind</Name>
-                <Value>failure</Value>
-              </Attribute>
-            </LegacyAttributes>
-            pandoc missing → MT_PANDOC_NOT_FOUND; renderer notification fires
-            with install link.
-          </scenario-4>
-          <scenario-5>
-            <LegacyAttributes>
-              <Attribute>
-                <Name>kind</Name>
-                <Value>failure</Value>
-              </Attribute>
-            </LegacyAttributes>
-            Malformed input file → MT_PANDOC_FAILED with exit code.
-          </scenario-5>
-        </scenarios>
-        <required-log-markers>
-          <marker-1>[Pandoc][pandoc_available][BLOCK_PROBE_BIN]</marker-1>
-          <marker-2>[Pandoc][pandoc_import][BLOCK_SPAWN]</marker-2>
-        </required-log-markers>
-        <required-trace-assertions>
-          <assertion-1>
-            pandoc probe failure: BLOCK_PROBE_BIN notfound must prevent
-            BLOCK_SPAWN from executing.
-          </assertion-1>
-        </required-trace-assertions>
-        <wave-follow-up>E2e import flow via File → Import menu.</wave-follow-up>
-        <phase-follow-up>
-          Full import/export roundtrip smoke with real pandoc installations on
-          macOS/Linux/Windows; cross-platform PATH probe log audit.
-        </phase-follow-up>
-        <edge-cases>
-          <LegacyAttributes>
-            <Attribute>
-              <Name>generation</Name>
-              <Value>swarm-2026-04-25</Value>
-            </Attribute>
-          </LegacyAttributes>
-          <ec>
-            <LegacyAttributes>
-              <Attribute>
-                <Name>kind</Name>
-                <Value>failure</Value>
-              </Attribute>
-              <Attribute>
-                <Name>severity</Name>
-                <Value>medium</Value>
-              </Attribute>
-            </LegacyAttributes>
-            Binary version mismatch: installed pandoc 1.19 vs required ≥2.0 —
-            `pandoc_available` returns `false` with `reason=version_too_old`;
-            user-facing toast names minimum.
-          </ec>
-          <ec>
-            <LegacyAttributes>
-              <Attribute>
-                <Name>kind</Name>
-                <Value>perf</Value>
-              </Attribute>
-              <Attribute>
-                <Name>severity</Name>
-                <Value>medium</Value>
-              </Attribute>
-            </LegacyAttributes>
-            Large input (&gt;50 MB .docx): peak RSS of child capped (resource
-            limits where OS permits), streaming stdout consumed without
-            buffering whole output; timeout 60s configurable.
-          </ec>
-          <ec>
-            <LegacyAttributes>
-              <Attribute>
-                <Name>kind</Name>
-                <Value>failure</Value>
-              </Attribute>
-              <Attribute>
-                <Name>severity</Name>
-                <Value>high</Value>
-              </Attribute>
-            </LegacyAttributes>
-            Hang on corrupt input: pandoc stuck reading malformed zip — kill
-            after `MT_PANDOC_TIMEOUT`, reap zombie, delete tmp dir; no orphaned
-            `/tmp/mt-pandoc-*`.
-          </ec>
-          <ec>
-            <LegacyAttributes>
-              <Attribute>
-                <Name>kind</Name>
-                <Value>concurrency</Value>
-              </Attribute>
-              <Attribute>
-                <Name>severity</Name>
-                <Value>medium</Value>
-              </Attribute>
-            </LegacyAttributes>
-            Concurrent imports: two `pandoc_import` calls — serialize via mutex
-            OR bounded parallelism (2); no tmp-path collision, independent
-            stderr routing.
-          </ec>
-          <ec>
-            <LegacyAttributes>
-              <Attribute>
-                <Name>kind</Name>
-                <Value>contract</Value>
-              </Attribute>
-              <Attribute>
-                <Name>severity</Name>
-                <Value>medium</Value>
-              </Attribute>
-            </LegacyAttributes>
-            stdout/stderr mux: pandoc warnings go to stderr; on success stderr
-            captured but non-fatal; on failure surfaced as
-            `MT_PANDOC_FAILED.details`.
-          </ec>
-          <ec>
-            <LegacyAttributes>
-              <Attribute>
-                <Name>kind</Name>
-                <Value>contract</Value>
-              </Attribute>
-              <Attribute>
-                <Name>severity</Name>
-                <Value>medium</Value>
-              </Attribute>
-            </LegacyAttributes>
-            PATH precedence: resolution order = `MARKTEXT_PANDOC` env →
-            user-configured absolute → PATH search → `/Library/TeX/texbin` +
-            `/usr/local/bin` fallback (macOS). Log marker states which branch
-            matched.
-          </ec>
-          <ec>
-            <LegacyAttributes>
-              <Attribute>
-                <Name>kind</Name>
-                <Value>failure</Value>
-              </Attribute>
-              <Attribute>
-                <Name>severity</Name>
-                <Value>medium</Value>
-              </Attribute>
-            </LegacyAttributes>
-            Output/tmp collision: target `.md` path already exists — return
-            `MT_PANDOC_WOULD_OVERWRITE`, do not clobber.
-          </ec>
-          <ec>
-            <LegacyAttributes>
-              <Attribute>
-                <Name>kind</Name>
-                <Value>contract</Value>
-              </Attribute>
-              <Attribute>
-                <Name>severity</Name>
-                <Value>medium</Value>
-              </Attribute>
-            </LegacyAttributes>
-            Embedded media extraction: `.docx` with images — extract to `media/`
-            adjacent to output; paths in resulting markdown resolve relative to
-            output dir.
-          </ec>
-          <ec>
-            <LegacyAttributes>
-              <Attribute>
-                <Name>kind</Name>
-                <Value>security</Value>
-              </Attribute>
-              <Attribute>
-                <Name>severity</Name>
-                <Value>high</Value>
-              </Attribute>
-            </LegacyAttributes>
-            Sandbox: pandoc spawned with minimal env, no inherited
-            `AWS_*`/`GIT_*` secrets; cwd = tmp dir; filesystem access observed
-            via audit on macOS (optional).
-          </ec>
-          <ec>
-            <LegacyAttributes>
-              <Attribute>
-                <Name>kind</Name>
-                <Value>linux</Value>
-              </Attribute>
-              <Attribute>
-                <Name>severity</Name>
-                <Value>medium</Value>
-              </Attribute>
-            </LegacyAttributes>
-            AppArmor/SELinux denial: spawn denied — return `MT_PANDOC_NOT_FOUND`
-            with `reason=permission_denied`, point to troubleshooting doc.
-          </ec>
-          <ec>
-            <LegacyAttributes>
-              <Attribute>
-                <Name>kind</Name>
-                <Value>contract</Value>
-              </Attribute>
-              <Attribute>
-                <Name>severity</Name>
-                <Value>low</Value>
-              </Attribute>
-            </LegacyAttributes>
-            Symlinked pandoc: `which pandoc` returns symlink to homebrew cellar;
-            canonicalize and version-probe once, cache for session.
-          </ec>
-        </edge-cases>
-        <additional-log-markers>
-          <LegacyAttributes>
-            <Attribute>
-              <Name>generation</Name>
-              <Value>swarm-2026-04-25</Value>
-            </Attribute>
-          </LegacyAttributes>
-          <marker>
-            [Pandoc] BLOCK_PROBE_BIN path=&lt;resolved&gt;
-            source=&lt;env|user|PATH|fallback&gt; version=&lt;semver&gt;
-          </marker>
-          <marker>[Pandoc] BLOCK_SPAWN pid=&lt;n&gt; input_bytes=&lt;n&gt; timeout_s=&lt;n&gt;</marker>
-          <marker>[Pandoc] BLOCK_KILL pid=&lt;n&gt; reason=&lt;timeout|cancel&gt;</marker>
-          <marker>[Pandoc] BLOCK_TMPDIR_CLEANUP path=&lt;p&gt; removed=&lt;bool&gt;</marker>
-        </additional-log-markers>
-        <negative-assertions>
-          <LegacyAttributes>
-            <Attribute>
-              <Name>generation</Name>
-              <Value>swarm-2026-04-25</Value>
-            </Attribute>
-          </LegacyAttributes>
-          <no>No pandoc subprocess outlives parent app (SIGTERM propagation verified).</no>
-          <no>No absolute host paths leaked into output markdown (only relative media refs).</no>
-          <no>No env-var containing `TOKEN`, `KEY`, `SECRET` passed to child.</no>
-          <no>No shell invocation: spawn uses `Command` with argv array, never `sh -c`.</no>
-        </negative-assertions>
-      </LegacyBase>
-      <LegacySource>docs/verification-plan.xml: V-M-015</LegacySource>
-    </V-M-015>
     <V-M-016>
       <Priority>medium</Priority>
       <Commands>
@@ -11752,9 +11433,11 @@
     <V-M-020>
       <Priority>medium</Priority>
       <Commands>
+        <Command>cargo test --manifest-path src-tauri/Cargo.toml m020_cli</Command>
         <Command>cargo test --manifest-path src-tauri/Cargo.toml cli</Command>
       </Commands>
       <Scenarios>
+        <Scenario>C-AGENT-CLI T-010: the mark cli grammar (every verb, global options before and after the verb, usage errors exit 2, help exit 0, a file named cli is addressed as ./cli), the response envelope and the exit-code table 0-9, human mode derived from the result, stdout carrying only the result and stderr one prefixed line per diagnostic, and the client against a fake channel: hello negotiation, launch-on-demand once, --no-launch exit 3, launch failure exit 3, stale descriptor exit 3, timeout exit 4, no protocol overlap exit 6 with both ranges, store edition exit 7 without connecting. The legacy flag tests are unchanged and still pass.</Scenario>
         <Scenario>C-EDITOR-MULTIWINDOW T-006: forwarded argv consumes the executable as argv zero, preserves the file order and rejects combining an explicit new window with a folder destination.</Scenario>
         <Scenario>
           scenario-1: All 6 flags parsed: --safe, --user-data-dir, --debug,
@@ -13148,6 +12831,7 @@
     <V-M-048>
       <Priority>high</Priority>
       <Commands>
+        <Command>cargo test --manifest-path src-tauri/Cargo.toml --features app-store m048_build_mode</Command>
         <Command>
           cd src-tauri &amp;&amp; cargo test --bin mark --manifest-path
           src-tauri/Cargo.toml m048
@@ -13156,6 +12840,7 @@
         <Command>npx vitest run tests/renderer/editions-doc.test.js</Command>
       </Commands>
       <Scenarios>
+        <Scenario>C-AGENT-CLI T-020: desktop builds advertise agentCli; the store build advertises false, answers mark cli with exit 7 and the listener functions do not exist in that build, so no socket can be opened.</Scenario>
         <Scenario>
           scenario-1: desktop build reports mode=desktop with every flag
           true; app-store build reports mode=app-store with every

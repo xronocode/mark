@@ -517,8 +517,6 @@
       },
       "customise": {
         "title": "Personnalisation",
-        "extensions": "Extensions",
-        "browse": "Parcourir…",
         "keyboardShortcuts": "Raccourcis clavier",
         "edit": "Modifier…",
         "customCss": "CSS personnalisé",
@@ -1942,11 +1940,6 @@
       "rememberSizes": "Mémoriser les tailles des colonnes",
       "rememberSizesHelp": "les tailles des colonnes sont enregistrées par fichier et réappliquées proportionnellement quand la largeur change"
     }
-  },
-  "extensions": {
-    "disableFailed": "L’extension est désactivée, mais la révocation de l’accès n’a pas pu être vérifiée. Réessayez.",
-    "revokePending": "Désactivez à nouveau l'extension pour réessayer de révoquer son accès ; réassociez-la une fois la révocation réussie.",
-    "scanFailed": "Certains manifestes d'extensions n'ont pas pu être lus ou analysés lors de la découverte ; ils ont été ignorés."
   },
   "documentOperations": {
     "title": "Modifications non enregistrées",

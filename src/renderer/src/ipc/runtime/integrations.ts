@@ -2,7 +2,7 @@
 //   PURPOSE: M-006/M-007/M-009/M-015/M-016/M-018/M-019 frontend
 //            facades batched. Thin Promise wrappers over typed
 //            ipcInvoke for each module's commands.
-//   SCOPE:   shortcuts / spell / menu / pandoc / updater / screenshot /
+//   SCOPE:   shortcuts / spell / menu / updater / screenshot /
 //            secrets. fs/watch/search/prefs/workspace/fonts/recent live
 //            in their own files.
 //   DEPENDS: M-013-A contract.
@@ -52,15 +52,6 @@ export const ipcMenu = {
   }
 }
 
-export const ipcPandoc = {
-  status(): Promise<{ available: boolean; version: string | null; path: string | null }> {
-    return ipcInvoke('mt::pandoc::status', {})
-  },
-  export(input: string, format: string): Promise<Uint8Array> {
-    return ipcInvoke('mt::pandoc::export', { input, format })
-  }
-}
-
 export const ipcUpdater = {
   check(): Promise<{
     currentVersion: string
@@ -96,7 +87,6 @@ export const ipcSecret = {
 export type IpcShortcut = typeof ipcShortcut
 export type IpcSpell = typeof ipcSpell
 export type IpcMenu = typeof ipcMenu
-export type IpcPandoc = typeof ipcPandoc
 export type IpcUpdater = typeof ipcUpdater
 export type IpcScreenshot = typeof ipcScreenshot
 export type IpcSecret = typeof ipcSecret

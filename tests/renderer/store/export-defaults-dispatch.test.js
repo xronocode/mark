@@ -35,7 +35,7 @@ vi.mock('@/ipc/runtime', () => ({
   ipcWatch: {}, ipcSearch: {}, ipcWorkspace: {}, ipcFonts: {},
   ipcPrefs: { get: vi.fn(async () => null), set: vi.fn(), getAll: vi.fn(async () => ({})) },
   ipcRecent: { add: vi.fn(), list: vi.fn(async () => []), clear: vi.fn() },
-  ipcShortcut: {}, ipcSpell: {}, ipcMenu: {}, ipcPandoc: {}, ipcUpdater: {}, ipcScreenshot: {}, ipcSecret: {},
+  ipcShortcut: {}, ipcSpell: {}, ipcMenu: {}, ipcUpdater: {}, ipcScreenshot: {}, ipcSecret: {},
   ipc: { fs: { read: vi.fn() } }
 }))
 vi.mock('@/services/notification', () => ({ default: { notify } }))

@@ -1915,7 +1915,7 @@
         WKWebView.createPDF via objc2 / Linux+Win tauri-plugin-printer or
         wkhtmltopdf shell-out. M-001 exposes `fn-print_to_pdf(html) -&gt;
         Vec&lt;u8&gt;` or explicit unsupported fallback. **Closed 2026-04-28.**
-        Decision: **explicit-unsupported stub; PDF export delegated to M-015
+        Decision: **explicit-unsupported stub; PDF export was delegated to M-015 (since deleted)
         mt-pandoc-bridge (Phase-B3 step-9).** Rationale: pandoc+LaTeX path
         already on Phase-B3 roadmap covers HTML/PDF/DOCX equivalently to v1.2.3;
         macOS-native objc2 FFI + Linux/Win wkhtmltopdf shell-out cost
@@ -2713,29 +2713,9 @@
         deferred (macOS NSDocumentController + Windows JumpList).
       </step-8>
       <step-9>
-        <LegacyAttributes>
-          <Attribute>
-            <Name>module</Name>
-            <Value>M-015</Value>
-          </Attribute>
-          <Attribute>
-            <Name>status</Name>
-            <Value>done</Value>
-          </Attribute>
-          <Attribute>
-            <Name>verification</Name>
-            <Value>V-M-015</Value>
-          </Attribute>
-        </LegacyAttributes>
-        Implement mt-pandoc-bridge with macOS `/Library/TeX/texbin` PATH
-        patching. **Closed 2026-04-29.** src-tauri/src/m015_pandoc.rs (~150 LOC,
-        1 test). Real impl. mt_pandoc_status (detect via `pandoc --version` +
-        `which pandoc`); mt_pandoc_export (shell-out with stdin/stdout pipes).
-        PATH augmentation prepends /usr/local/bin, /opt/homebrew/bin,
-        /Library/TeX/texbin so GUI Tauri (sparse PATH) finds pandoc + LaTeX
-        distributions. Live invocations skipped in unit tests; PATH augmentation
-        is the deterministic check. F-PANDOC-PROGRESS deferred (progress events
-        for long exports).
+        Retired 2026-12-17 (C-SEC-HYGIENE-V293): the mt-pandoc-bridge module
+        (M-015) and its verification entry were deleted because no product
+        path used the bridge. DOCX, RTF and PDF export are native.
       </step-9>
       <step-10>
         <LegacyAttributes>
@@ -4359,7 +4339,7 @@
             <Name>impl-note</Name>
             <Value>
               Wired deferred features: save-all (command + menu + bus listener),
-              PDF export (_EXPORT_PDF via mt_pandoc_status/mt_pandoc_export),
+              PDF export (_EXPORT_PDF; the pandoc bridge was later deleted),
               line ending menu (LF/CRLF CheckMenuItems +
               mt_update_line_ending_menu invoke), listener leak fix (on()/once()
               return unsubscribe fn), panic test race fix (mutex in
@@ -4950,6 +4930,7 @@
           <Value>v2.0.0-beta.4</Value>
         </Attribute>
       </LegacyAttributes>
+      <!-- Retired 2026-12-17 (C-REMOVE-LOCAL-SERVER): the extension host and the local live server described by this phase were removed; module M-045 and its verification entry no longer exist. The steps stay as the historical roadmap. -->
       <rationale>
         Mark needs a generic extension host so TokMo (meeting intelligence) can
         stream live documents into the editor. The extension contract is
@@ -4962,16 +4943,8 @@
       <step-1>
         <LegacyAttributes>
           <Attribute>
-            <Name>module</Name>
-            <Value>M-045</Value>
-          </Attribute>
-          <Attribute>
             <Name>status</Name>
             <Value>pending</Value>
-          </Attribute>
-          <Attribute>
-            <Name>verification</Name>
-            <Value>V-M-045</Value>
           </Attribute>
         </LegacyAttributes>
         <description>
@@ -4992,16 +4965,8 @@
       <step-2>
         <LegacyAttributes>
           <Attribute>
-            <Name>module</Name>
-            <Value>M-045</Value>
-          </Attribute>
-          <Attribute>
             <Name>status</Name>
             <Value>pending</Value>
-          </Attribute>
-          <Attribute>
-            <Name>verification</Name>
-            <Value>V-M-045</Value>
           </Attribute>
         </LegacyAttributes>
         <description>
@@ -5020,16 +4985,8 @@
       <step-3>
         <LegacyAttributes>
           <Attribute>
-            <Name>module</Name>
-            <Value>M-045</Value>
-          </Attribute>
-          <Attribute>
             <Name>status</Name>
             <Value>pending</Value>
-          </Attribute>
-          <Attribute>
-            <Name>verification</Name>
-            <Value>V-M-045</Value>
           </Attribute>
         </LegacyAttributes>
         <description>
@@ -5056,16 +5013,8 @@
       <step-4>
         <LegacyAttributes>
           <Attribute>
-            <Name>module</Name>
-            <Value>M-045</Value>
-          </Attribute>
-          <Attribute>
             <Name>status</Name>
             <Value>pending</Value>
-          </Attribute>
-          <Attribute>
-            <Name>verification</Name>
-            <Value>V-M-045</Value>
           </Attribute>
         </LegacyAttributes>
         <description>
@@ -5085,16 +5034,8 @@
       <step-5>
         <LegacyAttributes>
           <Attribute>
-            <Name>module</Name>
-            <Value>M-045</Value>
-          </Attribute>
-          <Attribute>
             <Name>status</Name>
             <Value>pending</Value>
-          </Attribute>
-          <Attribute>
-            <Name>verification</Name>
-            <Value>V-M-045</Value>
           </Attribute>
         </LegacyAttributes>
         <description>

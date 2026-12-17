@@ -15,6 +15,8 @@ Give this to Claude Code, Codex, Cursor or any agent once. Paste it into its ins
 3. **You shape it** — edit the finished page: fix steps, add notes, cut what's wrong.
 4. **It reads you back** — the agent re-reads the file; your edits are its next instruction.
 
+Prefer a terminal? `mark cli status`, `mark cli docs` and `mark cli open FILE --heading TEXT` ask the running Mark what is open and move it, through a local socket that only your own user account can reach. Add `--json` for scripts.
+
 ## What Mark renders
 
 Everything your agent can put in a document, rendered live. Diagrams first:

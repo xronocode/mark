@@ -1,0 +1,34 @@
+{
+  "date": "2026-12-17",
+  "status": "applied on fix/293-security (stacked on the Agent CLI branch); archived with the implementation, owner acceptance pending, not queued into a release train",
+  "scope": "The 127.0.0.1 live server, its discovery file, the whole extension host (m045_ext), the renderer live viewer, extension gallery, Preferences Extensions row and sheet, editor text-operation relays and live-document store actions, the seven mt_ext_* commands and their IPC entries, the extension locale keys in all ten locales, the axum dependency and the network server entitlement are removed. PRIVACY.md and the App Review notes state the actual behavior.",
+  "tasks": {
+    "T-001": "Inventory re-run against the landed Agent CLI branch; the CLI sources import nothing from m045_ext (git grep clean); OQ-1 answered by the owner (gallery and host removed). Graph owners named: M-001 (backend, registry, fixtures, new cleanup module), M-011 (renderer), V-M-001 and V-M-011 untouched except additions.",
+    "T-002": "m045_ext (10450 lines in 11 files) deleted with the setup block, the module declaration, the seven command registrations and the managed ExtRegistry; the registry, the embedded fixture and the contract types shrank together (70 to 61 commands, 7 here and 2 for pandoc); axum, its transitive crates and the now unused direct url dependency left Cargo.toml and Cargo.lock; network.server left the entitlements. Updater and rollback loopback fixtures untouched.",
+    "T-003": "m001_legacy_server_cleanup: detached-thread, marker-gated pass through an injectable credential backend; 8 tests (seed and remove, second run is a no-op that never touches the backend, backend failure tolerated and retried, nothing to clean, missing data root, profile isolation, release directory scan, unusable manifests and dedup, counts-only summary).",
+    "T-004": "liveViewer, extensionGallery, the Extensions sheet and row, textOps bootstrap, the editor.vue ext relays, the source-pane ack and transform command, the liveDocument binding with OPEN/PATCH/CLOSE_LIVE_DOCUMENT, the mt::ext contract entries and the locale keys removed; dead tests deleted with the code, affected expectations (listener counts 19 to 17 and 10 to 8, sheet indexes, locale feedback keys) adjusted; the coverage gate holds without lowering any threshold.",
+    "T-005": "PRIVACY.md and tools/release/asc-metadata.md rewritten; tests/tools/no-local-server.test.mjs (10 tests) pins no axum, no TCP listener outside test-only modules, no network.server, no source naming the removed host, no extension channel in the registries and the policy text.",
+    "T-006": "M-045 and V-M-045 removed from graph, verification and deployment context with summary deltas on M-001 and M-011; the unimplemented bundle C-EXT-CONTEXT-FIXTURE-RENDEZVOUS archived as superseded; verification entries V-SRC-GATE, V-MIGRATE, V-IPC-PARITY and V-RUNTIME added to V-M-001.",
+    "T-007": "Runtime witness in the isolated QA VM on a built debug download-edition app, see verification.runtime."
+  },
+  "verification": {
+    "final-assertions": "grace lint --change C-REMOVE-LOCAL-SERVER --assertions final --run-commands: 6 of 6 commands pass (cargo test --bin mark 796 passed, --features app-store 693 passed, typecheck:ipc, vitest tests/renderer plus the gate 440 files 6690 tests, npm run build, repository grep).",
+    "renderer": "full vitest run with the coverage gate: 467 files, 7337 tests passed; coverage statements 93.58, branches 87.99, functions 91.33, lines 94.87 against the unchanged thresholds 91.8, 85.0, 84.1, 92.74.",
+    "runtime": "tart VM mark-qa, built app, isolated profile identifiers. Fresh profile: lsof -iTCP -sTCP:LISTEN on the app process lists nothing; the only sockets are two outbound HTTPS connections (the update check). Upgraded profile with a planted live-endpoint.json and an extension manifest: after the first launch the stale file is gone, the manifest file is kept, the marker exists, and POST /ext/pair, POST /stream/open and GET /debug/auth on the stale port get connection refused (curl exit 7) both before and after the launch. No Mark listener appears anywhere in the guest (lsof -iTCP -sTCP:LISTEN).",
+    "agent-cli": "node tools/cli-e2e.mjs --vm mark-qa on top of this change: 26 steps passed, otherTcpListeners 0 (it was 1 before the removal).",
+    "cli-unit": "m020_cli, the app-store build-mode tests and typecheck:ipc pass as part of the cargo and typecheck commands above."
+  },
+  "deviations": [
+    "The plan's repository grep excludes tests/tools/no-local-server.test.mjs: the gate test names the removed identifiers in its own patterns.",
+    "The release-note draft bullet about extension sessions sits in the v2.9.0 section, a released version, so it is left unchanged.",
+    "The cleanup runs in both editions: the store build never started the server, but the gallery could mint pairing records there.",
+    "The ext-targeting and verdict tests of editor.vue, the source-pane ack tests, the characterization case that drove a rewrite through the removed ext handler and the structural pin of the ext zone were deleted with the code they covered."
+  ],
+  "residuals": [
+    "Credential-store removal is covered by tests with an injected backend; it could not be witnessed in the VM because the guest login keychain refuses writes over ssh (User interaction is not allowed), so no record could be planted there.",
+    "Pairing records of extensions whose manifest is gone cannot be enumerated and stay as inert leftovers, as accepted by the owner.",
+    "NOTICES-rust.md still lists the crates removed with axum (axum, axum-core, httpdate, matchit, ryu, serde_path_to_error, serde_urlencoded); it is generated from cargo-bundle-licenses at release time and was not regenerated here.",
+    "The C-AGENT-CLI AffectedAreas entry for M-045 becomes obsolete when both changes are on main and is amended then.",
+    "network.client stays; the entitlement audit before the store submission is separate."
+  ]
+}

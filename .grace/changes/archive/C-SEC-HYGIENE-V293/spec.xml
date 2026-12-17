@@ -1,0 +1,44 @@
+<GraceChangeSpec graceVersion="4.0" status="applied">
+  <C-SEC-HYGIENE-V293>
+    <Name>Security hygiene: sanitize diagram SVG, harden the package gateway lookup, delete the unused pandoc bridge</Name>
+    <Created>2026-12-16</Created>
+    <!-- Provenance. Items come from the security hardening backlog (packages P5 and P8) that remain after the local server is removed by C-REMOVE-LOCAL-SERVER. The owner decisions of 2026-12-16 do not name these items; each is a small, low-risk repair, and the deletion in R-3 follows the backlog's own stated alternative, which needs an owner decision (OQ-1). Status stays draft until OQ-1 and OQ-2 are answered. -->
+    <Relationship>Independent of C-REMOVE-LOCAL-SERVER and C-AGENT-CLI; no shared files except the graph and verification indexes.</Relationship>
+    <ApprovalBasis>Owner decisions 2026-12-16.</ApprovalBasis>
+    <Summary>Three small repairs: (1) diagram SVG produced by pele passes through the DOMPurify SVG profile before it enters the document; (2) the package gateway accepts only platform keys that are own properties of its table, before building a redirect or counting an event; (3) the pandoc bridge, which no product path uses, is deleted with its renderer wrapper and detection shim.</Summary>
+    <Problem>
+      (1) pelePipeline.js:238 assigns the renderer output to innerHTML without sanitization (sec F-004, informational): the SVG comes from a bundled library and is not attacker-controlled today, but a malicious diagram source plus any library defect would become script in the editor webview.
+      (2) tools/stats-gateway/worker.mjs:132 reads PLATFORM_TABLE[platform] on a plain object, so inherited names such as constructor, toString or __proto__ are accepted as platforms (api F-007): the request is counted and answered with a redirect to a meaningless asset URL.
+      (3) mt_pandoc_export (src-tauri/src/m015_pandoc.rs:41, registered main.rs:643) passes an unvalidated format string to a spawned process, which can name a Lua custom writer (sec F-001, medium). The only caller is a renderer wrapper (integrations.ts:60) that nothing uses; DOCX and RTF export are native.
+    </Problem>
+    <Goals>
+      <R-1>Diagram SVG sanitization (sec F-004). Every pele SVG string is sanitized before it reaches insertSvg's innerHTML assignment, using the project's existing DOMPurify wrapper (src/muya/lib/utils/dompurify.js) with the SVG profile (svg and svgFilters), with no script, event-handler attributes, javascript: or data: script URLs, external resource references or foreignObject HTML escape surviving. The cached SVG is the sanitized one. Diagram appearance, natural-width, zoom, theme and export behavior are unchanged for every supported diagram type; if a supported type needs foreignObject for its labels, that tag alone is added and its children go through the same sanitizer (decided by task T-001 from real output, not assumed).</R-1>
+      <R-2>Gateway platform lookup (api F-007). derivePkgUrl accepts a platform only when Object.hasOwn(PLATFORM_TABLE, platform) holds; the check runs before the URL is built, before count() and before the dashboard push, so an unsupported platform returns 404 with no datapoint. The same discipline is applied to any other plain-object table lookup keyed by request input in the gateway (none other found: OS_TABLE is a Set).</R-2>
+      <R-3>Pandoc bridge deletion (sec F-001, backlog P5, alternative B). Delete src-tauri/src/m015_pandoc.rs, the module declaration and both registrations (main.rs:156, 636, 643), the mt::pandoc::status and mt::pandoc::export contract entries (types.ts:140-141, 394-398), ipcPandoc (integrations.ts:55-62) and its runtime index export (index.ts:83), the window.commandExists pandoc shim (install-window-globals.js:562-577, whose only consumer is none: no source file calls commandExists), the embedded IPC fixture entries and their tests, and the M-015 graph and verification entries. Detection is not kept: nothing consumes it. The informational exportPandoc capability flag (m048_build_mode.rs, preferences.js:249) is left untouched and recorded as a follow-up, because removing a capability field changes the capability payload shape outside this change.</R-3>
+    </Goals>
+    <Constraints>
+      <Constraint>No change to export formats, the native DOCX and RTF export, print, or any user-visible diagram result.</Constraint>
+      <Constraint>The sanitizer must not weaken the existing HTML sanitization used elsewhere; reuse the shared wrapper rather than a new configuration of the global DOMPurify instance.</Constraint>
+      <Constraint>The gateway change must not alter /feed, /stats or /pkg responses for supported platforms; deployment of the Worker is a separate owner-controlled action and is not performed by this change.</Constraint>
+    </Constraints>
+    <NonGoals>
+      <NonGoal>Site CSP (separate infrastructure task), keyring and token work, sandbox fallback, rollback confirmation, local server removal.</NonGoal>
+      <NonGoal>Removing the exportPandoc capability field or the Pandoc preference.</NonGoal>
+    </NonGoals>
+    <ResolvedQuestions>All open questions were answered by the owner on 2026-12-16 (owner decisions 2026-12-16): extension gallery and whole host removed with the server; network.client kept and audited before store submission; orphaned keyring records accepted; pandoc bridge and detection deleted; exportPandoc flag kept; Worker deploy is a separate owner action.</ResolvedQuestions>
+    <AcceptanceCriteria>
+      <AC-01>Negative SVG tests through the real insert path: output containing script, an onload or onclick attribute, an a with a javascript: href, an image with an external href, a foreignObject carrying an iframe or form, and a style with an external url() leaves the DOM with none of them active; the diagram text and shapes of a representative render for every supported pele type remain.</AC-01>
+      <AC-02>Every existing pele pipeline, theme, export and appearance test passes without changed expectations except the insertion call shape; the e2e pele render and theme specs pass in Chromium and WebKit.</AC-02>
+      <AC-03>Gateway tests: /pkg/constructor/2.9.0, /pkg/__proto__/2.9.0, /pkg/toString/2.9.0, /pkg/hasOwnProperty/2.9.0 and /pkg/valueOf/2.9.0 answer 404, write no data point and push no dashboard event; the supported keys keep their redirect and counting unchanged.</AC-03>
+      <AC-04>No file under src, src-tauri and tests mentions m015_pandoc, mt_pandoc, mt::pandoc or ipcPandoc; startup IPC validation and typecheck:ipc pass; cargo tests pass for the download and app-store features; the M-015 graph and verification entries are gone.</AC-04>
+      <AC-05>grace lint passes on current state before and after, and on the plan's target and final assertions.</AC-05>
+    </AcceptanceCriteria>
+    <AffectedAreas>
+      <M-012/><V-M-012/>
+      <M-071/><V-M-071/>
+      <M-015/><V-M-015/>
+      <M-001/><V-M-001/>
+    </AffectedAreas>
+    <VerificationIntent><Check>Targeted renderer tests with hostile SVG fixtures, gateway unit tests for inherited keys, repository greps proving the pandoc bridge is gone, IPC registry parity, and the pele browser specs.</Check></VerificationIntent>
+  </C-SEC-HYGIENE-V293>
+</GraceChangeSpec>

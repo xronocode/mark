@@ -58,10 +58,12 @@
 //   open_external_batch_entry - Await a CLI batch entry without changing selection.
 //   select_restored_document - Select an acknowledged document in its actual owning editor.
 //   focus_opened_editor - Raise the addressed live editor.
+//   emit_cli_open - Open a path for mark cli without selecting the tab or raising the window.
 //   mt_cmd_new_editor_window - Create an independent Welcome editor window.
 // END_MODULE_MAP
 //
 // CHANGE_SUMMARY:
+//   - 2026-12-16 C-AGENT-CLI T-050: emit_cli_open opens a path through the existing route without selecting the tab or raising the window.
 //   - C-SIDEBAR-FILES-RECENTS: view-layout channel persists only allowlisted layout keys (protects pinnedFiles).
 //   - C-EDITOR-TAB-STRIP-DEFAULT: bootstrap uses the same stored visibility choice as the native View menu.
 //   - C-COLD-OPEN-POSITION-SNAPSHOT: attach one authorized position during primary startup.
@@ -684,6 +686,22 @@ pub(crate) fn emit_external_open(
         diff: request.diff,
         external: Some((editor, request)),
         include_startup_position,
+        ..Default::default()
+    }).map(drop)
+}
+
+/// `mark cli open`: the same document route as a launch, but the new tab is not
+/// selected and the window is not raised; the CLI selects the tab through the
+/// renderer and focuses the window only when asked.
+pub(crate) fn emit_cli_open(
+    app: &tauri::AppHandle,
+    editor: &crate::m001_editor_windows::EditorTarget,
+    request: &crate::LaunchOpen,
+) -> Result<(), String> {
+    emit_open_new_tab_with_options(app, editor.label(), &request.path, OpenOptions {
+        preview: request.preview,
+        external: Some((editor, request)),
+        defer_selection: true,
         ..Default::default()
     }).map(drop)
 }

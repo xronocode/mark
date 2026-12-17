@@ -17,7 +17,6 @@
       ></title-bar>
 
       <div v-if="!init" class="editor-placeholder"></div>
-      <live-viewer v-if="init"></live-viewer>
       <div v-if="init" class="editor-stage">
         <recent v-if="!hasCurrentFile && init"></recent>
         <editor-with-tabs
@@ -178,7 +177,6 @@ import ProblemsPanel from '@/components/problems'
 import Rename from '@/components/rename'
 import Tweet from '@/components/tweet'
 import ImportModal from '@/components/import'
-import LiveViewer from '@/components/liveViewer'
 import ZoomIndicator from '@/components/zoomIndicator'
 import UpdateNotice from '@/components/updateNotice'
 import RollbackConfirm from '@/components/rollbackConfirm'

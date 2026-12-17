@@ -15,6 +15,8 @@ Donnez ceci à Claude Code, Codex, Cursor ou n'importe quel agent, une seule foi
 3. **Vous le façonnez** — modifiez la page finie : corrigez les étapes, ajoutez des notes, coupez ce qui cloche.
 4. **Il vous relit** — l'agent relit le fichier ; vos modifications sont sa prochaine instruction.
 
+Vous préférez le terminal ? `mark cli status`, `mark cli docs` et `mark cli open FICHIER --heading TEXTE` demandent à Mark en cours d’exécution ce qui est ouvert et le déplacent, via un socket local que seul votre propre compte utilisateur peut atteindre. Ajoutez `--json` pour les scripts.
+
 ## Ce que Mark rend
 
 Tout ce que votre agent peut mettre dans un document, rendu en direct. D'abord les diagrammes :

@@ -33,6 +33,8 @@
 //     (NSSharingServicePicker is sandbox-safe); the live server stays off.
 //   - 2026-10-15 C-48: `review` flag — SKStoreReviewController (m053)
 //     exists only in the App Store build on macOS; desktop stays false.
+//   - 2026-12-16 C-AGENT-CLI T-020: `agentCli` flag; store builds advertise
+//     false and answer `mark cli` with exit 7.
 //   - 2026-10-18 C-57: `support` flag — the Help › Support Mark… Ko-fi
 //     link ships only in desktop builds (ASC review risk in store
 //     builds); the renderer capability gate prunes help.support when
@@ -65,6 +67,10 @@ pub struct BuildMode {
     /// ships only in desktop builds — no donation surface in store
     /// builds. The renderer gates help.support on this flag.
     pub support: bool,
+    /// C-AGENT-CLI: the `mark cli` control channel exists only in desktop
+    /// builds. The store edition compiles the listener out, opens no socket
+    /// and answers `mark cli` with exit 7.
+    pub agent_cli: bool,
 }
 
 #[tauri::command]
@@ -86,6 +92,8 @@ pub async fn mt_build_mode() -> Result<BuildMode, String> {
             review: cfg!(target_os = "macos"),
             // C-57: no donation link in store builds (ASC review risk).
             support: false,
+            // C-AGENT-CLI: no control channel in the store edition.
+            agent_cli: false,
         })
     }
     #[cfg(not(feature = "app-store"))]
@@ -105,6 +113,7 @@ pub async fn mt_build_mode() -> Result<BuildMode, String> {
             review: false,
             // C-57: the Ko-fi link ships in every desktop build.
             support: true,
+            agent_cli: true,
         })
     }
 }
@@ -127,6 +136,7 @@ mod tests {
             share: cfg!(target_os = "macos"),
             review: cfg!(target_os = "macos"),
             support: false,
+            agent_cli: false,
         };
         #[cfg(not(feature = "app-store"))]
         let m = BuildMode {
@@ -139,6 +149,7 @@ mod tests {
             share: cfg!(target_os = "macos"),
             review: false,
             support: true,
+            agent_cli: true,
         };
         assert!(matches!(m.mode, "app-store" | "desktop"));
         // app-store must never advertise a sandbox-hostile capability.
@@ -202,4 +213,33 @@ mod tests {
         assert!(!m.support, "store builds have no donation surface");
     }
     // END_BLOCK_SUPPORT_FLAG_TEST
+
+    // START_BLOCK_AGENT_CLI_FLAG_TEST
+    // C-AGENT-CLI: the control channel is desktop-only. The store build
+    // compiles the listener out (no `start`/`listen` symbol exists there),
+    // advertises no capability and the client refuses with exit 7.
+    #[cfg(not(feature = "app-store"))]
+    #[tokio::test]
+    async fn desktop_builds_advertise_the_agent_cli_capability() {
+        use crate::m020_cli_client::Deps;
+        let m = mt_build_mode().await.expect("build mode");
+        assert!(m.agent_cli);
+        assert!(crate::m020_cli_client::RealDeps::new(std::path::PathBuf::from("/nonexistent")).supported());
+    }
+
+    #[cfg(feature = "app-store")]
+    #[tokio::test]
+    async fn app_store_builds_have_no_agent_cli_channel() {
+        use crate::m020_cli_client::Deps;
+        let m = mt_build_mode().await.expect("build mode");
+        assert!(!m.agent_cli);
+        let deps = crate::m020_cli_client::RealDeps::new(std::path::PathBuf::from("/nonexistent"));
+        assert!(!deps.supported());
+        let invocation = crate::m020_cli::parse_cli(["mark", "cli", "hello", "--json"]).unwrap();
+        let outcome = crate::m020_cli_client::execute(&invocation, &deps, std::path::Path::new("/"));
+        assert_eq!(outcome.exit, 7);
+        assert!(outcome.stdout.contains("not_supported"));
+        assert!(!std::path::Path::new("/nonexistent").exists(), "nothing is created or opened");
+    }
+    // END_BLOCK_AGENT_CLI_FLAG_TEST
 }

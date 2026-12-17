@@ -56,10 +56,10 @@ Open source (MIT): https://github.com/xronocode/mark
 ## App Review notes (Reviewer Notes field)
 
 ```
-Mark is a local Markdown editor. All features work offline. The optional
-"live viewer" (Settings) listens on 127.0.0.1 only and is off by default.
-There is no account system and no server. Documents open via the standard
-open panel; sandbox entitlements: user-selected read-write only.
+Mark is a local Markdown editor. All features work offline. Mark opens no
+network listener or port. There is no account system and no server.
+Documents open via the standard open panel; sandbox entitlements:
+user-selected read-write and outbound network only.
 ```
 
 ## Remaining human steps

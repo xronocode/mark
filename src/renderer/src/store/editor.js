@@ -249,7 +249,6 @@ const sessionAutosaveStores = new WeakSet()
 export const useEditorStore = defineStore('editor', {
   state: () => ({
     currentFile: {},
-    liveDocument: null,
     findVisible: false,
     documentWindowClosing: false,
     tabs: [],
@@ -748,10 +747,6 @@ export const useEditorStore = defineStore('editor', {
       const savedLocks=this.tabs.map(tab=>({tab,locked:tab.locked}))
       // Only the already-approved destruction handoff locks input; disk I/O is complete.
       savedLocks.forEach(({tab})=>{tab.locked=true})
-      // C-SURFACE-OWNERSHIP: the committed window close deactivates the
-      // live binding through the one path — harmless when no active
-      // binding exists.
-      this._deactivateLiveDocument(this.liveDocument)
       let responseTimer
       let cancelRetryTimer
       try {
@@ -1607,12 +1602,6 @@ export const useEditorStore = defineStore('editor', {
           })
         }
         this.updateTabIdToIndex()
-        // C-SURFACE-OWNERSHIP: closing a streamed tab kills its active
-        // binding synchronously with the splice — no dangling binding
-        // survives pointing at the dead tabId until the lazy PATCH heal.
-        if (this.liveDocument?.active && this.liveDocument.tabId === file.id) {
-          this._deactivateLiveDocument(this.liveDocument)
-        }
       }
 
       if (file.id && autoSaveTimers.has(file.id)) {
@@ -1894,83 +1883,6 @@ export const useEditorStore = defineStore('editor', {
         this.updateTabIdToIndex()
       }
     },
-
-    // C-SURFACE-OWNERSHIP: the one live-document closure path. Every
-    // closure entry that ends an active binding deactivates it here —
-    // FORCE_CLOSE_TAB (synchronously with the tab splice) and
-    // _commitDocumentWindow (on the committed window close) eagerly;
-    // CLOSE_LIVE_DOCUMENT on the stream end. Count-only marker carrying
-    // tab and session identifiers only — never document content or user
-    // paths (console-privacy).
-    _deactivateLiveDocument(binding) {
-      if (!binding?.active) return
-      binding.active = false
-      // eslint-disable-next-line no-console
-      console.debug(`[editor][live][BLOCK_LIVE_BINDING_DEACTIVATED tab=${binding.tabId} session=${binding.sessionId}]`)
-    },
-
-    // START_BLOCK_LIVE_DOCUMENT_OWNERSHIP
-    OPEN_LIVE_DOCUMENT({ sessionId, sessionEpoch, markdown, title }) {
-      if (this.documentWindowClosing || typeof sessionId !== 'string' || !sessionId ||
-        !Number.isSafeInteger(sessionEpoch) || sessionEpoch <= 0 || typeof markdown !== 'string') return null
-      const previous = this.liveDocument
-      if (previous && sessionEpoch <= previous.sessionEpoch) return null
-      let tab = previous?.active && previous.sessionId === sessionId
-        ? this.tabs.find(tab => tab.id === previous.tabId) : null
-      if (!tab) {
-        const { defaultEncoding, endOfLine } = usePreferencesStore()
-        try { tab = getBlankFileState(this.tabs, defaultEncoding, endOfLine, '') }
-        catch (error) { this._notifyFormatError(error.message); return null }
-        tab.requiresExplicitSave = true
-        this.tabs.push(tab)
-        this.updateTabIdToIndex()
-        // Keep the Pinia-owned reference, not the unproxied factory object.
-        tab = this.tabs.find(candidate => candidate.id === tab.id)
-      }
-      this.liveDocument = { sessionId, sessionEpoch, tabId: tab.id, revision: 0, active: true }
-      tab.liveTitle = typeof title === 'string' ? title : ''
-      this.PATCH_LIVE_DOCUMENT({ sessionId, sessionEpoch, revision: 1, markdown })
-      // A resync updates its tab without stealing focus from another document.
-      if (!previous?.active || previous.tabId !== tab.id) {
-        this.UPDATE_CURRENT_FILE(tab)
-      }
-      return tab.id
-    },
-
-    PATCH_LIVE_DOCUMENT({ sessionId, sessionEpoch, revision, markdown }) {
-      const binding = this.liveDocument
-      if (!binding?.active || binding.sessionId !== sessionId || binding.sessionEpoch !== sessionEpoch ||
-        !Number.isSafeInteger(revision) || revision <= binding.revision || typeof markdown !== 'string') return false
-      const tab = this.tabs.find(tab => tab.id === binding.tabId)
-      if (!tab) { binding.active = false; return false }
-      binding.revision = revision
-      if (markdown !== tab.markdown) tab.contentRevision = (tab.contentRevision || 0) + 1
-      tab.markdown = markdown
-      tab.blocks = undefined
-      tab.cursor = null
-      tab.muyaIndexCursor = null
-      tab.history = { stack: [], index: -1 }
-      delete tab.splitSession
-      tab.contentReloaded = true
-      recomputeDocumentSaved(tab)
-      // No content-change/autosave path: streamed bytes belong only to this tab.
-      if (this.currentFile.id === tab.id) {
-        bus.emit('file-changed', { id: tab.id, markdown, history: tab.history,
-          cursor: null, muyaIndexCursor: null, contentReloaded: true, renderCursor: false })
-        tab.contentReloaded = false
-      }
-      return true
-    },
-
-    CLOSE_LIVE_DOCUMENT({ sessionId, sessionEpoch }) {
-      const binding = this.liveDocument
-      if (!binding?.active || binding.sessionId !== sessionId || binding.sessionEpoch !== sessionEpoch) return false
-      // C-SURFACE-OWNERSHIP: binding-only stream-end volume through the one
-      // path — the streamed tab remains as a requiresExplicitSave document.
-      this._deactivateLiveDocument(binding)
-      return true
-    },
-    // END_BLOCK_LIVE_DOCUMENT_OWNERSHIP
 
     /**
      * C-40 G-3: open (or focus) the Mark Guide as a temporary untitled
@@ -3121,7 +3033,7 @@ export const useEditorStore = defineStore('editor', {
 // ----------------------------------------------------------------------------
 // START_MODULE_CONTRACT
 //   PURPOSE: Pinia state and actions for open documents, persistence, autosave, and filesystem reloads.
-//   SCOPE: Session-incarnation-owned live tabs with one closure volume (C-SURFACE-OWNERSHIP): FORCE_CLOSE_TAB and _commitDocumentWindow deactivate a matching active binding eagerly through the one _deactivateLiveDocument path, CLOSE_LIVE_DOCUMENT deactivates the binding only and the streamed tab remains as a requiresExplicitSave document, and the lazy PATCH heal stays as defense-in-depth; complete text/format checkpoints, composition-first format actions, immutable correlated saves and explicit-retry autosave guard; current export appearance/page snapshots and pre-Save Word options with independent native print geometry; transient Find visibility and selection-prefill ownership; tab lifecycle, content revisions, save outcomes, watcher coordination with dirty-buffer protection across async reloads, per-tab diff baselines (recording only — resolution lives in diffView.vue), the FIX-009 cold-start session offer, and the FORCE_CLOSE_TAB record hook into the recently-closed history.
+//   SCOPE: Complete text/format checkpoints, composition-first format actions, immutable correlated saves and explicit-retry autosave guard; current export appearance/page snapshots and pre-Save Word options with independent native print geometry; transient Find visibility and selection-prefill ownership; tab lifecycle, content revisions, save outcomes, watcher coordination with dirty-buffer protection across async reloads, per-tab diff baselines (recording only — resolution lives in diffView.vue), the FIX-009 cold-start session offer, and the FORCE_CLOSE_TAB record hook into the recently-closed history.
 //   DEPENDS: ipc runtime, Pinia, editor/project/preferences/recentlyClosed/pinned stores, renderer bus, store/diffSnapshots, util/externalReload, documentFormat/documentSnapshot/documentOperations, util/exportPageDefaults, util/exportSettingsNavigation, util/editorTabVisibility, util/editorTabOrder.
 //   LINKS: .grace/graph/features.xml M-032; .grace/verification/features.xml V-M-032; .grace/graph/runtime.xml M-011 and M-052; .grace/changes/archive/C-EXTERNAL-RELOAD-OPERATION (one reload admission owner); .grace/changes/archive/C-FIX-016-AUTOSAVE-DISABLE-RACE; .grace/changes/archive/C-68 (opened baseline), .grace/changes/archive/C-43 (pre-reload ring); .grace/changes/archive/C-61 (PDF export + print); components/editorWithTabs/unsavedCloseDialog.js (FIX-011 CLOSE_UNSAVED_TAB confirm); .grace/changes/archive/C-FIX-009-SESSION-COLD-START and C-FIX-009-RECENTLY-CLOSED; util/pageWidthStore.js (C-PAGE-WIDTH-TABLES — RENAME/RENAME_IF_NEEDED also move the file's pageWidths entry); .grace/changes/archive/C-RENDER-REVIEW-FIXES (honest async notification actions).
 //   ROLE: RUNTIME
@@ -3152,21 +3064,7 @@ export const useEditorStore = defineStore('editor', {
 //     only a deferred request and clear passive removal notices. Conflict
 //     actions have separate tokens and read against a settled event
 //     generation before replacing the buffer.
-//   2026-11-24 C-SURFACE-OWNERSHIP: one live-document closure volume —
-//   the store-internal _deactivateLiveDocument path flips the binding
-//   inactive and logs the count-only [editor][live][BLOCK_LIVE_BINDING_DEACTIVATED]
-//   marker carrying tab and session identifiers only; FORCE_CLOSE_TAB
-//   deactivates a matching active binding synchronously with the tab
-//   splice (closing the dangling-binding window that survived until the
-//   lazy PATCH heal) and _commitDocumentWindow deactivates through the
-//   same path on the committed window close; CLOSE_LIVE_DOCUMENT keeps
-//   its documented binding-only stream-end shape (the streamed tab
-//   remains as a requiresExplicitSave document) routed through the same
-//   path; the lazy PATCH heal stays as defense-in-depth and the six
-//   documentWindowClosing guard sites are untouched. The one behavior
-//   delta is silent, store-private, marker-only. The surface-ownership
-//   predicate collapse of this change lives in editor.vue's own
-//   CHANGE_SUMMARY entry.
+//   2026-12-17 C-REMOVE-LOCAL-SERVER: the streamed live-document ownership (liveDocument binding, OPEN/PATCH/CLOSE_LIVE_DOCUMENT and the closure path) is removed with the local server; tab close, window close and every other store action are unchanged.
 //   EXPORT: 2026-11-23 C-EXPORT-DOCUMENT-PIN: additive optional exportPin through EXPORT/_EXPORT_DOCX/_EXPORT_PDF — assertExportPinCurrent refuses before any dialog when the pinned document no longer owns the active surface (owner token + currentFile.id + contentRevision + pathname equality, closing the rename window for free) and re-verifies after each save dialog resolves and before any write or mt_export_pdf invocation; the disk predicate is HASH-OVER-BYTES (SHA-256 over the ipcFs.readBinary bytes via crypto.subtle.digest with a stat short-circuit that may refuse early and NEVER waives the digest compare — a same-size same-mtime rewrite cannot pass); refusals raise exactly one localized editor.export.pinMismatch / pinDiskChanged notice (four new keys in all ten locales) plus the count-only [export][pin][BLOCK_EXPORT_PIN_MISMATCH class=identity|disk] marker; pin-absent callers keep today's path and live default-name reads byte-identical, pinned runs derive names from the pinned pieces (including the pdf default name); cancel in the save dialog returns before verification and stays silent (corner-2).
 //   - 2026-11-23 C-SESSION-DURABILITY: the restore read hygiene — the
 //     live RESTORE_SESSION and the BOOT_SESSION cold-start capture read

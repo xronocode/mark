@@ -220,7 +220,6 @@ export async function installTauriShim(page: Page, label = 'main'): Promise<void
       }),
       mt_request_keybindings_response: () => ({}),
       mt_set_user_preference: () => null,
-      mt_pandoc_status: () => ({ available: false }),
       // C-38 T-007: Windows 11 Mica surface — default inactive so every
       // other spec sees today's opaque chrome; window-mica.spec.ts
       // overrides both handlers per test.
@@ -323,7 +322,7 @@ export async function installTauriShim(page: Page, label = 'main'): Promise<void
     // @tauri-apps/api/event.js#_unlisten reads this object before the
     // already-mocked plugin:event|unlisten invoke. Real Tauri 2.6+ injects
     // it on the host; the harness must too, or any listener teardown
-    // (liveViewer unmount, titleBar onResized cleanup) throws a pageerror.
+    // (titleBar onResized cleanup) throws a pageerror.
     // Probed 2026-10-27 against node_modules/@tauri-apps/api/event.js:43.
     ;(window as any).__TAURI_EVENT_PLUGIN_INTERNALS__ = {
       unregisterListener: (_event: string, _eventId: number) => null

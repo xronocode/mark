@@ -1,0 +1,37 @@
+{
+  "date": "2026-12-16",
+  "status": "applied on feat/agent-cli (draft PR #442); archived with the implementation, owner acceptance pending, not queued into a release train",
+  "scope": "Stages 1-2: contract, owner-only channel, renderer bridge, read verbs (workspaces, docs, active) and navigate verbs (open, goto). No edit, save, close, render, search or MCP surface.",
+  "tasks": {
+    "T-010": "Grammar, JSON envelope (schema 1) and exit codes 0-9 as one Rust type; pre-boot dispatch before the legacy parser, the builder, migration and reconciliation. Legacy flag tests unchanged.",
+    "T-020": "Unix socket (0600, peer-uid check) and Windows named pipe (current-user DACL), cli-endpoint.json descriptor with stale-PID detection, length-prefixed frames, hello negotiation, launch on demand, store edition compiles the listener out and answers exit 7.",
+    "T-030": "Private mt::cli-request event and the one registered mt::cli_reply command correlated by request id; window targeting by editor label; exits 8 and 9.",
+    "T-040": "workspaces, docs, active (cursor, selection, scroll, buffer hash against disk hash, text only on request with a cap and truncated flag).",
+    "T-050": "open and goto by line or heading through the existing open route (deferred selection, no window raise) and a marker-export line-to-block mapping; no edit, save or dirty change.",
+    "T-060": "Windows parent-console attach, verified with the GUI-subsystem release build in a console parent.",
+    "T-070": "tools/cli-e2e.mjs and tools/cli-e2e-guest.py: real app in the tart VM mark-qa, isolated profile, guest-side input.",
+    "T-080": "PRIVACY.md, Guide in all ten languages and the README editions row; graph and verification entries; Windows run recorded below."
+  },
+  "verification": {
+    "rust": "cargo test --bin mark: 933 passed (desktop), 828 passed (--features app-store); plan commands m020_cli (58) and --features app-store m048_build_mode (4) pass.",
+    "renderer": "vitest run with the coverage gate: 473 files, 7481 tests passed; npm run typecheck:ipc and npm run build green.",
+    "e2e": "node tools/cli-e2e.mjs --vm mark-qa against the built app (commit 0338b1c6): 26 steps, 3 of 3 consecutive runs passed after the tooling hardening below; a run before it (same product binary) failed once at the last step ('file on disk is untouched') and the cause was not proven - a transient guest read returning nothing is the likely reason, the step now retries the read and prints the content it sees; the run before that failed once because the guest was still booting under heavy load. Steps: closed-app exit 3, cold start launches Mark, owner-only socket and descriptor, workspace folder added through the native Open panel, open by heading and line, docs, active, active --text, goto, failures change nothing, outside-workspace open, missing file exit 5, unknown window exit 8, unsupported protocol exit 6, dirty buffer from real key transitions in the guest (dirty true, diskDiffers true), stop then exit 3.",
+    "windows": "Windows QA laptop reached over ssh: cargo test --bin mark (m020_cli, m001_cli, m048_build_mode, m_v1_compat) 114 passed on MSVC; the CLI scenario ran through the named pipe in the interactive session, 18/18 (cold start through a pipe, ready window, open by heading and line, docs, active, active --text, goto, not-found exits, window and protocol exits, stop). Console output: the GUI-subsystem release build prints to a console parent through the parent-console attach and to a redirected pipeline. Not run on Windows: the GUI-driven steps (Open Folder panel, typed dirty buffer, outside-workspace open); no console shim binary was needed.",
+    "ci": "PR #442 checks recorded in the PR description."
+  },
+  "findings": [
+    "Windows run: a test expected a POSIX separator in a joined path; the launched app inherited the caller's redirected standard handles and stayed in the caller's job object, so pipelines and Start-Process -Wait waited for the app to exit; canonical Windows paths leaked the verbatim prefix. All fixed (disinherit the standard handles, break away from the job when allowed, strip the prefix) and covered by tests.",
+    "macOS e2e: the first design seeded the workspace through the profile preferences; native folder grants make that impossible, so the run adds the folder through the real Open panel with guest-side input.",
+    "The built app still shows one 127.0.0.1 listener (the opt-in live viewer). It is not the cli channel, whose socket the run proves is a Unix socket; its removal is the separate server-removal change."
+  ],
+  "deviations": [
+    "mt::cli_reply is a contract command (typed in the CommandMap, the embedded fixture and the registry together). Regenerating the fixture also recorded the MT_IPC_BACKEND error code that types.ts already carried.",
+    "The store edition answers exit 7 as the approved spec states; the owner-decision note mentions code 15 for the same case.",
+    "The final-assertion lint with --run-commands stops at an unrelated active change whose merge-base command fails (C-EDITOR-MULTIWINDOW-REBASED, fixed in PR #435, not yet on main); this change's commands were run directly and are listed above."
+  ],
+  "residuals": [
+    "Windows GUI-driven steps were not run (see verification.windows).",
+    "The published mark skill package lives outside this repository; its reference needs the new commands separately.",
+    "Mac App Store feasibility finding, not built: a Unix socket inside the app group container is possible in principle, needs an entitlement and App Review checking, and a terminal-launched sandboxed binary only sees user-selected paths. No MAS listener exists; the store build opens no socket."
+  ]
+}

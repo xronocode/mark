@@ -20,7 +20,9 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
-//   LAST_CHANGE: v1.1.0 - C-57: pin the `support` flag (Help › Support
+//   LAST_CHANGE: v1.2.0 - C-AGENT-CLI: pin the `agent_cli` flag (mark cli control channel,
+//                 desktop-only) to a doc row.
+//                 v1.1.0 - C-57: pin the `support` flag (Help › Support
 //                 Mark… Ko-fi link, desktop-only) to a doc row in both
 //                 editions tables.
 // END_CHANGE_SUMMARY
@@ -40,7 +42,8 @@ const DOC_ROW = {
   screenshot: /insert screenshot/i,
   set_default_handler: /default markdown app/i,
   updater: /in-app updater/i,
-  support: /ko-fi/i
+  support: /ko-fi/i,
+  agent_cli: /mark cli/i
 }
 
 const parseVariant = (src, mode) => {
