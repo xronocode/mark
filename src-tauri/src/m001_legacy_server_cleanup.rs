@@ -4,7 +4,7 @@
 //   PURPOSE: One-time best-effort cleanup of the state the removed local server and extension host left behind: the stale live-endpoint.json discovery file and the extension pairing records in the OS credential store.
 //   SCOPE: Delete live-endpoint.json from the durable data root; for every extension manifest found in the former discovery directories delete the three records ext:{id}:shared_secret, ext:{id}:approved_grant and ext:{id}:revoke_pending through an injectable credential backend; remember completion in a marker file so later launches cost one stat. Never deletes extension files or directories, never blocks startup, never reads or logs a secret value, logs content-free counts only. Records of extensions whose manifest is gone cannot be listed and stay as inert leftovers.
 //   DEPENDS: mt_paths (identifier, data root), keyring 4, serde_json.
-//   LINKS: .grace/graph/runtime.xml M-001; .grace/verification/runtime.xml V-M-001; .grace/changes/active/C-REMOVE-LOCAL-SERVER R-7.
+//   LINKS: .grace/graph/runtime.xml M-001; .grace/verification/runtime.xml V-M-001; .grace/changes/archive/C-REMOVE-LOCAL-SERVER R-7.
 //   ROLE: RUNTIME
 //   MAP_MODE: EXPORTS
 // END_MODULE_CONTRACT

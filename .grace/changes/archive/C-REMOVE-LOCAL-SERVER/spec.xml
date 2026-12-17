@@ -1,4 +1,4 @@
-<GraceChangeSpec graceVersion="4.0" status="approved">
+<GraceChangeSpec graceVersion="4.0" status="applied">
   <C-REMOVE-LOCAL-SERVER>
     <Name>Remove the local 127.0.0.1 server and its extension host; rewrite the privacy statement</Name>
     <Created>2026-12-16</Created>

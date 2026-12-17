@@ -4,7 +4,7 @@
 //   PURPOSE: Deterministic source and policy gate for C-REMOVE-LOCAL-SERVER: Mark opens no network listener, the axum dependency and the server entitlement are gone, no source names the removed server or extension host, the IPC registries carry no extension channel, and the policy text makes no listener claim.
 //   SCOPE: Static facts about Cargo.toml, Cargo.lock, Entitlements.plist, non-test Rust sources, tracked sources and tests, PRIVACY.md and tools/release/asc-metadata.md. No runtime probing (the built-app listener probe is a release-train witness).
 //   DEPENDS: Vitest, node:fs, git ls-files.
-//   LINKS: .grace/changes/active/C-REMOVE-LOCAL-SERVER AC-03, AC-05, AC-07; .grace/verification/runtime.xml V-M-001.
+//   LINKS: .grace/changes/archive/C-REMOVE-LOCAL-SERVER AC-03, AC-05, AC-07; .grace/verification/runtime.xml V-M-001.
 //   ROLE: TEST
 //   MAP_MODE: LOCALS
 // END_MODULE_CONTRACT

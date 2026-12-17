@@ -1,4 +1,4 @@
-<GraceChangePlan graceVersion="4.0" status="approved">
+<GraceChangePlan graceVersion="4.0" status="applied">
   <C-REMOVE-LOCAL-SERVER>
     <IntentSummary>Delete the local server and the extension host in ordered, individually verifiable steps; keep registries consistent at every step; clean up stale state once; rewrite the privacy text; retire the superseded bundle.</IntentSummary>
     <ApprovalBasis>Owner decisions 2026-12-16. Implementation starts after the Agent CLI change lands.</ApprovalBasis>
