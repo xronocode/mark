@@ -1,4 +1,4 @@
-<GraceChangePlan graceVersion="4.0" status="approved">
+<GraceChangePlan graceVersion="4.0" status="applied">
   <C-READING-POSITION-CAS>
     <IntentSummary>Use the existing rollback-capable preference transaction as a compare-and-set for the reading position key. Rebase each renderer mutation on the committed value after a conflict.</IntentSummary>
     <BaselineAssertions>

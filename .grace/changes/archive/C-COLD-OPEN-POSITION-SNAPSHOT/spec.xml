@@ -1,4 +1,4 @@
-<GraceChangeSpec graceVersion="4.0" status="approved">
+<GraceChangeSpec graceVersion="4.0" status="applied">
   <C-COLD-OPEN-POSITION-SNAPSHOT>
     <Name>Cold open reading position snapshot</Name>
     <Created>2026-12-08</Created>

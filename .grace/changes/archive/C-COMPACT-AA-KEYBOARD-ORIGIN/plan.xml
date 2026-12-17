@@ -1,4 +1,4 @@
-<GraceChangePlan graceVersion="4.0" status="approved">
+<GraceChangePlan graceVersion="4.0" status="applied">
   <C-COMPACT-AA-KEYBOARD-ORIGIN>
     <IntentSummary>Repair the compact Quick settings test's keyboard starting point and prove Space activation through the same navigation path.</IntentSummary>
     <ApprovalBasis>Owner-delegated stabilization. The test retains actual Tab navigation, visibility, screenshots, geometry, outline, write and activation checks.</ApprovalBasis>

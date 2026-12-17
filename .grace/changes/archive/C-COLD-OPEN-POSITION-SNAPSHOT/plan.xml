@@ -1,4 +1,4 @@
-<GraceChangePlan graceVersion="4.0" status="approved">
+<GraceChangePlan graceVersion="4.0" status="applied">
   <C-COLD-OPEN-POSITION-SNAPSHOT>
     <IntentSummary>Prepare a single authoritatively committed reading-position entry during the primary launch drain. Build the tab from it before the renderer commits the normal adoption ticket. Run existing store cleanup after commit.</IntentSummary>
     <BaselineAssertions>
