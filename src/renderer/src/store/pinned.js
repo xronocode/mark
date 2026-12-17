@@ -4,7 +4,7 @@
 //   PURPOSE: Maintain the editor window's view of committed, manually ordered pinned file paths.
 //   SCOPE: Coalesced hydration, path-keyed pin/unpin/reorder intents, localized persistence failure and guarded retry, known missing path cache.
 //   DEPENDS: pinia, ipc/runtime (ipcPrefs), i18n, services/notification.
-//   LINKS: components/sideBar/fileSections.vue; contextMenu/tabs; .grace/changes/active/C-SIDEBAR-FILES-RECENTS T-020/T-050; .grace/graph/runtime.xml M-011; .grace/verification/runtime.xml V-M-011.
+//   LINKS: components/sideBar/fileSections.vue; contextMenu/tabs; .grace/changes/archive/C-SIDEBAR-FILES-RECENTS T-020/T-050; .grace/graph/runtime.xml M-011; .grace/verification/runtime.xml V-M-011.
 //   ROLE: RUNTIME
 //   MAP_MODE: EXPORTS
 // END_MODULE_CONTRACT

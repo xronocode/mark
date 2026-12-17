@@ -4,7 +4,7 @@
 //   PURPOSE: Verify the renderer's committed pin view and path-keyed intents.
 //   SCOPE: Hydration, legacy entry points, concurrent invalidation, and persistence failure with retry.
 //   DEPENDS: src/renderer/src/store/pinned.js, Pinia, Vitest, mocked renderer IPC.
-//   LINKS: .grace/changes/active/C-SIDEBAR-FILES-RECENTS T-020; .grace/verification/runtime.xml V-M-011.
+//   LINKS: .grace/changes/archive/C-SIDEBAR-FILES-RECENTS T-020; .grace/verification/runtime.xml V-M-011.
 //   ROLE: TEST
 //   MAP_MODE: LOCALS
 // END_MODULE_CONTRACT

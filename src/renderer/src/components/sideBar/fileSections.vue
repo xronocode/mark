@@ -226,7 +226,7 @@
 //   PURPOSE: Present window-local Recent and Pinned panes over the authoritative dated history and persisted pin order.
 //   SCOPE: Local-calendar history groups, guarded Recent snapshots and path actions, Pinned action menu and drag reorder, focus recovery and shared bounded file availability checks.
 //   DEPENDS: vue, pinia, store/editor, store/pinned, IPC runtime and listener contract, chromeIcons.js, vue-i18n.
-//   LINKS: .grace/changes/active/C-SIDEBAR-FILES-RECENTS T-030; .grace/graph/runtime.xml M-011; .grace/verification/runtime.xml V-M-011.
+//   LINKS: .grace/changes/archive/C-SIDEBAR-FILES-RECENTS T-030; .grace/graph/runtime.xml M-011; .grace/verification/runtime.xml V-M-011.
 //   ROLE: RUNTIME
 //   MAP_MODE: LOCALS
 // END_MODULE_CONTRACT

@@ -4,7 +4,7 @@
 //   PURPOSE: Give an in-window Dragula editor-tab gesture one exclusive pin or reorder outcome.
 //   SCOPE: Capture the originating tab, preview local drop targets, revalidate before release, cancel the Dragula move before committing a pin, and release temporary listeners.
 //   DEPENDS: vue, i18n, contextMenu/tabs/actions.js, Dragula ownership supplied by the tab strip.
-//   LINKS: components/editorWithTabs/tabs.vue; components/sideBar/index.vue; .grace/changes/active/C-SIDEBAR-FILES-RECENTS R-PIN-DROP/R-DRAG-ROUTING.
+//   LINKS: components/editorWithTabs/tabs.vue; components/sideBar/index.vue; .grace/changes/archive/C-SIDEBAR-FILES-RECENTS R-PIN-DROP/R-DRAG-ROUTING.
 //   ROLE: RUNTIME
 //   MAP_MODE: EXPORTS
 // END_MODULE_CONTRACT

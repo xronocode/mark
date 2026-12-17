@@ -1,4 +1,4 @@
-<GraceChangePlan graceVersion="4.0" status="approved">
+<GraceChangePlan graceVersion="4.0" status="applied">
   <C-QUICK-OPEN-DEBOUNCE-FIXTURE>
     <IntentSummary>Bound the test lifetime by mirroring the rejection of the production cancel function and waiting for it explicitly.</IntentSummary>
     <BaselineAssertions><MustExist><Value>M-011</Value></MustExist></BaselineAssertions>
