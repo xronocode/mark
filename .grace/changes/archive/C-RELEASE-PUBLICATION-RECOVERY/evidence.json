@@ -1,0 +1,9 @@
+{
+  "date": "2026-12-16",
+  "status": "applied and archived; the publication fix and the recovery workflow landed in PR #397; the owner-approved recovery run published v2.9.0 on 2026-12-02.",
+  "verification": {
+    "final": "Final assertions rerun with commands on 2026-12-16 from a worktree at origin main 7e6154b21 (v2.9.2 record); exit 0, zero errors. Release governance check and the main-ancestry check pass.",
+    "recovery": "Workflow run 46801744055 on main: verify, publish recovered GitHub release and cross-repo cask PR jobs all succeeded. v2.9.0 is published (not draft) with 12 assets. The release, release-cask and release-signing environments admit tag v* only; the temporary main authorization is not present on them."
+  },
+  "residual": "Homebrew tap PR #52 (Bump mark to 2.9.0) is still open although 2.9.1 and 2.9.2 cask bumps were merged after it; it is superseded and can be closed by the owner."
+}

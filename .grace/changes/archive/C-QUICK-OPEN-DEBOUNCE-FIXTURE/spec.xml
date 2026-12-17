@@ -1,4 +1,4 @@
-<GraceChangeSpec graceVersion="4.0" status="approved">
+<GraceChangeSpec graceVersion="4.0" status="applied">
   <C-QUICK-OPEN-DEBOUNCE-FIXTURE>
     <Name>Settle the Quick Open debounce cancellation fixture</Name>
     <Created>2026-12-08</Created>

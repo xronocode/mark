@@ -1,4 +1,4 @@
-<GraceChangeSpec graceVersion="4.0" status="approved">
+<GraceChangeSpec graceVersion="4.0" status="applied">
   <C-EDITOR-TAB-STRIP-DEFAULT>
     <Name>Editor tab strip from the first document</Name>
     <Created>2026-12-03</Created>
