@@ -24,6 +24,7 @@
 //   FAMILIES - the fifteen modeChips keys R-4 inventories.
 //   FEEDBACK_KEYS - rollback and extension-disable feedback dotted key paths.
 //   UPDATER_KEYS - updater failure/in-progress dotted key paths.
+//   SAVE_FAILURE_REASONS - classified save failure notice keys.
 //   readTable - parse one locale file.
 //   readKey - resolve one dotted key path inside a locale table.
 // END_MODULE_MAP
@@ -281,6 +282,22 @@ it.each(LOCALES)('explains an incompatible save destination separately from gene
   expect(notice.trim()).not.toBe('')
   expect(notice).toContain('{names}')
   expect(notice).not.toBe(readKey(table, 'documentOperations.failed'))
+})
+
+const SAVE_FAILURE_REASONS = ['permission-denied', 'read-only', 'disk-full', 'is-folder', 'locked', 'sandbox-denied', 'hard-linked']
+
+it.each(LOCALES)('explains each classified save failure with its own message in %s', (locale) => {
+  const table = readTable(locale)
+  const generic = readKey(table, 'documentOperations.failed')
+  const seen = new Set([generic, readKey(table, 'documentOperations.incompatible'), readKey(table, 'documentOperations.durability-uncertain')])
+  for (const reason of SAVE_FAILURE_REASONS) {
+    const notice = readKey(table, `documentOperations.${reason}`)
+    expect(notice, `${locale}.${reason}`).toBeTypeOf('string')
+    expect(notice.trim(), `${locale}.${reason}`).not.toBe('')
+    expect(notice, `${locale}.${reason}`).toContain('{names}')
+    expect(seen.has(notice), `${locale}.${reason} repeats another notice`).toBe(false)
+    seen.add(notice)
+  }
 })
 
 it.each(LOCALES)('names the same Pin action when the tab Pin item is unavailable in %s', (locale) => {

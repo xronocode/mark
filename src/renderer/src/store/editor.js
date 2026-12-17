@@ -13,7 +13,7 @@ import {
 } from './help'
 import notice from '../services/notification'
 import { documentOwner, captureDocumentSnapshot, inspectDocumentComposition } from '../util/documentSnapshot'
-import { createDocumentOperations } from '../util/documentOperations'
+import { createDocumentOperations, WRITE_FAILURE_TOKENS } from '../util/documentOperations'
 import { resolveTabBarPreference } from '../util/editorTabVisibility'
 import { findCloseSuccessor, moveTabWithinGroup, projectEditorTabs } from '../util/editorTabOrder'
 import { recomputeDocumentSaved, applyDocumentFormat, captureFormatChoice, captureRestoredFormat, captureSessionFormats, captureDocumentFormat, serializedSavedText, captureSavedCheckpoint } from '../util/documentFormat'
@@ -602,7 +602,7 @@ export const useEditorStore = defineStore('editor', {
       const owners = request?.owners || outcome.affectedOwners
       const names = owners.map(owner => this.tabs.find(t => t.id===owner.id && t.documentToken===owner.documentToken))
         .filter(Boolean).map(tab => displayPath(tab.pathname) || tab.filename).join(', ')
-      const reason = ['composing','busy','collision','changed','new-dirty','stale','unavailable','durability-uncertain','incompatible'].includes(outcome.reason) ? outcome.reason : 'failed'
+      const reason = ['composing','busy','collision','changed','new-dirty','stale','unavailable','durability-uncertain','incompatible',...WRITE_FAILURE_TOKENS.map(([, reason]) => reason)].includes(outcome.reason) ? outcome.reason : 'failed'
       const t = (key, values) => i18n.global.t(`documentOperations.${key}`, values)
       const retry = async () => {
         if (!owners.every(owner => this.tabs.some(tab => tab.id===owner.id && tab.documentToken===owner.documentToken))) {

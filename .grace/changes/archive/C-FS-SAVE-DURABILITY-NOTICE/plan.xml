@@ -1,4 +1,4 @@
-<GraceChangePlan graceVersion="4.0" status="approved">
+<GraceChangePlan graceVersion="4.0" status="applied">
   <C-FS-SAVE-DURABILITY-NOTICE>
     <IntentSummary>Carry the native uncertainty signal through the editor's existing failure, notice and retry paths.</IntentSummary>
     <BaselineAssertions><MustExist><Value>M-011</Value></MustExist></BaselineAssertions>

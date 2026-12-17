@@ -164,6 +164,46 @@ it('an incompatible destination refusal keeps the document dirty and explains th
   expect(h.store.tabs[0].pathname).toBe('/tmp/linked.md');expect(h.store.tabs[0].isSaved).toBe(false)
 })
 
+it.each([
+  ['MT_DOCUMENT_WRITE_DENIED', 'permission-denied'],
+  ['MT_DOCUMENT_WRITE_READ_ONLY', 'read-only'],
+  ['MT_DOCUMENT_WRITE_DISK_FULL', 'disk-full'],
+  ['MT_DOCUMENT_WRITE_TARGET_IS_FOLDER', 'is-folder'],
+  ['MT_DOCUMENT_WRITE_LOCKED', 'locked'],
+  ['MT_DOCUMENT_WRITE_SANDBOX_DENIED', 'sandbox-denied'],
+  ['MT_DOCUMENT_DESTINATION_HARD_LINKED', 'hard-linked'],
+  ['MT_DOCUMENT_WRITE_FAILED', 'write-failed']
+])('maps %s to the %s reason and keeps the document dirty', async (token, reason) => {
+  const h = make([{ pathname: '/tmp/classified.md', isSaved: false }])
+  h.deps.writeSnapshot.mockRejectedValueOnce(Error(token))
+  const outcome = await h.ops.save(documentOwner(h.store.tabs[0]))
+  expect(outcome).toMatchObject({ status: 'failed', reason })
+  expect(h.store.tabs[0]).toMatchObject({ pathname: '/tmp/classified.md', isSaved: false, requiresExplicitSave: true })
+})
+
+it.each(['permission-denied', 'read-only', 'disk-full', 'is-folder', 'locked', 'sandbox-denied', 'hard-linked'])(
+  'shows the dedicated %s notice with the retry action', async (reason) => {
+    setupTestPinia()
+    const { useEditorStore } = await import('@/store/editor')
+    const { default: notification } = await import('@/services/notification')
+    const store = useEditorStore()
+    store.tabs = make([{ pathname: '/tmp/retry-save.md' }]).store.tabs
+    const owner = documentOwner(store.tabs[0])
+    const notify = vi.spyOn(notification, 'notify').mockImplementation(() => {})
+    try {
+      store._notifyDocumentOperation(
+        { status: 'failed', reason, affectedOwners: [owner] },
+        { kind: 'save', owners: [owner] }
+      )
+      const message = notify.mock.calls[0][0].message
+      expect(message).toContain('retry-save.md')
+      expect(message).not.toContain('Saving or closing failed')
+      expect(notify.mock.calls[0][0].actions[0].label).toBe('Save again')
+    } finally {
+      notify.mockRestore()
+    }
+  })
+
 it('reports uncertain Save As without changing the title path or save checkpoint', async () => {
   const h = make([{ pathname: '/tmp/origin.md' }])
   const tab = h.store.tabs[0]

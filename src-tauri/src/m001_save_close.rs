@@ -30,6 +30,7 @@
 //   DocumentWriteReply - Acknowledged write identity, format and resulting filename.
 //   mt_document_choose_save_target - Select a native path without capturing document text.
 //   write_document_snapshot_inner - Validate ownership collisions and write exact snapshot text and format.
+//   document_write_token - map a failed document write to a stable renderer token.
 //   mt_document_write_snapshot - Validate native editor access and reserve the target through disk write.
 //   mt_close_window - Destroy the caller window after renderer close approval.
 //   save_and_close_inner - Test-only historical batch behavior; no runtime authority.
@@ -49,6 +50,10 @@
 //   AppQuit::defer_window_launch - Retain an explicit CLI window batch while cancelling Quit; refuse it after the commit.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
+//   - C-FS-SAVE-FAILURE-GUIDANCE T-001: classified write failures reach the renderer as distinct tokens; unclassified
+//     failures keep MT_DOCUMENT_WRITE_FAILED.
+//   - C-FS-SAVE-FAILURE-GUIDANCE T-001: classified write failures reach the renderer as distinct tokens; unclassified
+//     failures keep MT_DOCUMENT_WRITE_FAILED.
 //   - C-EDITOR-MULTIWINDOW-REBASED review round 3 (B5): a CLI window request after the irreversible Quit commit
 //     returns MT_APP_QUITTING instead of a success that opens nothing.
 //   - C-EDITOR-MULTIWINDOW-REBASED review round 3: AppKit termination answers NSTerminateLater and the settled Quit
@@ -479,14 +484,7 @@ fn write_document_snapshot_at(
                 "[m001][save_close][BLOCK_DOCUMENT_WRITE_REFUSED code={} reason={}]",
                 error.code, error.message
             );
-            match error.code.as_str() {
-                crate::m013b::fs::MT_FS_DESTINATION_EXISTS => "MT_DOCUMENT_DESTINATION_OWNED",
-                crate::m013b::fs::MT_FS_INCOMPATIBLE_DESTINATION => "MT_DOCUMENT_DESTINATION_INCOMPATIBLE",
-                crate::m013b::error::MT_FS_WRITE_DURABILITY_UNCERTAIN => {
-                    "MT_DOCUMENT_WRITE_DURABILITY_UNCERTAIN"
-                }
-                _ => "MT_DOCUMENT_WRITE_FAILED",
-            }
+            document_write_token(&error, crate::m013b::error::app_sandboxed())
         })?;
     safe_eprintln!(
         "[m001][save_close][BLOCK_DOCUMENT_SNAPSHOT_WRITTEN revision={}]",
@@ -564,6 +562,30 @@ pub async fn mt_document_write_snapshot(
     write_owned_document_snapshot(&editors, &security, &editor, request)
 }
 // END_BLOCK_CORRELATED_DOCUMENT_SAVE
+
+// START_CONTRACT: document_write_token
+//   PURPOSE: Map a failed document write to the stable token the renderer turns into a notice.
+//   INPUTS: the native write error and whether the process runs in an App Sandbox container.
+//   OUTPUTS: a MT_DOCUMENT_* token; MT_DOCUMENT_WRITE_FAILED for every unclassified failure.
+// END_CONTRACT: document_write_token
+fn document_write_token(error: &crate::m013b::error::IpcError, sandboxed: bool) -> &'static str {
+    use crate::m013b::error as codes;
+    if error.message.contains(codes::HARD_LINK_REFUSAL) {
+        return "MT_DOCUMENT_DESTINATION_HARD_LINKED";
+    }
+    match error.code.as_str() {
+        crate::m013b::fs::MT_FS_DESTINATION_EXISTS => "MT_DOCUMENT_DESTINATION_OWNED",
+        crate::m013b::fs::MT_FS_INCOMPATIBLE_DESTINATION => "MT_DOCUMENT_DESTINATION_INCOMPATIBLE",
+        codes::MT_FS_WRITE_DURABILITY_UNCERTAIN => "MT_DOCUMENT_WRITE_DURABILITY_UNCERTAIN",
+        codes::MT_FS_DISK_FULL => "MT_DOCUMENT_WRITE_DISK_FULL",
+        codes::MT_FS_READ_ONLY => "MT_DOCUMENT_WRITE_READ_ONLY",
+        codes::MT_FS_LOCKED => "MT_DOCUMENT_WRITE_LOCKED",
+        codes::MT_FS_IS_DIRECTORY => "MT_DOCUMENT_WRITE_TARGET_IS_FOLDER",
+        codes::MT_FS_PERM_DENIED if sandboxed => "MT_DOCUMENT_WRITE_SANDBOX_DENIED",
+        codes::MT_FS_PERM_DENIED => "MT_DOCUMENT_WRITE_DENIED",
+        _ => "MT_DOCUMENT_WRITE_FAILED",
+    }
+}
 
 // END_BLOCK save_commands
 
@@ -1213,6 +1235,30 @@ mod tests {
     use super::*;
     use serde_json::json;
     use tempfile::TempDir;
+
+    #[test]
+    fn write_failure_tokens_map_each_class_and_keep_the_generic_token() {
+        use crate::m013b::error::{self as codes, IpcError};
+        let coded = |code: &str, message: &str| IpcError {
+            code: code.into(),
+            message: message.into(),
+            command: "w".into(),
+            planned_phase: String::new(),
+        };
+        let token = |code: &str, sandboxed| document_write_token(&coded(code, "x"), sandboxed);
+        assert_eq!(token(codes::MT_FS_DISK_FULL, false), "MT_DOCUMENT_WRITE_DISK_FULL");
+        assert_eq!(token(codes::MT_FS_READ_ONLY, false), "MT_DOCUMENT_WRITE_READ_ONLY");
+        assert_eq!(token(codes::MT_FS_LOCKED, false), "MT_DOCUMENT_WRITE_LOCKED");
+        assert_eq!(token(codes::MT_FS_IS_DIRECTORY, false), "MT_DOCUMENT_WRITE_TARGET_IS_FOLDER");
+        assert_eq!(token(codes::MT_FS_PERM_DENIED, false), "MT_DOCUMENT_WRITE_DENIED");
+        assert_eq!(token(codes::MT_FS_PERM_DENIED, true), "MT_DOCUMENT_WRITE_SANDBOX_DENIED");
+        assert_eq!(token(crate::m013b::fs::MT_FS_INCOMPATIBLE_DESTINATION, false), "MT_DOCUMENT_DESTINATION_INCOMPATIBLE");
+        assert_eq!(token(codes::MT_FS_WRITE_DURABILITY_UNCERTAIN, false), "MT_DOCUMENT_WRITE_DURABILITY_UNCERTAIN");
+        assert_eq!(token(codes::MT_FS_IO, false), "MT_DOCUMENT_WRITE_FAILED");
+        assert_eq!(token(codes::MT_FS_NOT_FOUND, true), "MT_DOCUMENT_WRITE_FAILED");
+        let linked = coded(crate::m013b::fs::MT_FS_INCOMPATIBLE_DESTINATION, codes::HARD_LINK_REFUSAL);
+        assert_eq!(document_write_token(&linked, false), "MT_DOCUMENT_DESTINATION_HARD_LINKED");
+    }
 
     fn snapshot_request(path: &std::path::Path) -> DocumentWriteRequest {
         DocumentWriteRequest {
