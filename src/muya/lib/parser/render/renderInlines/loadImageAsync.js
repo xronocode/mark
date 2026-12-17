@@ -61,7 +61,10 @@ export default function loadImageAsync(imageInfo, attrs, className, imageClass) 
           domsrc: blobUrl
         })
       }).catch(() => {
-        img.src = src
+        // A refused or failed read has no URL the webview can load: a
+        // file:// fallback is blocked without load or error events and
+        // leaves the block spinning. Show the failed state instead.
+        img.onerror()
       })
     } else {
       domsrc = src

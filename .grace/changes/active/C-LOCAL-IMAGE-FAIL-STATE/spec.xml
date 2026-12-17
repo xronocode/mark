@@ -1,0 +1,28 @@
+<GraceChangeSpec graceVersion="4.0" status="approved">
+  <C-LOCAL-IMAGE-FAIL-STATE>
+    <Name>End a refused local image read in the failed state</Name>
+    <Created>2026-12-15</Created>
+    <ApprovalBasis>Owner approval on 2026-12-15 as the policy-neutral first step of the 2.9.3 local-image access work.</ApprovalBasis>
+    <Summary>When Mark cannot read a local image, show the failed image state instead of an endless loading spinner.</Summary>
+    <Problem>A document opened as a single file shows an endless spinner for an image in its own folder or a subfolder. The window's file grant covers only the document, so the read-binary bridge refuses the image. The renderer then sets the image source to the raw file:// URL. The webview blocks that URL without a load or error event, so the image block never leaves the loading state and the reader gets no sign that the image is unavailable.</Problem>
+    <Goals>
+      <R-FAIL>A refused or failed local image read ends in the existing failed image state.</R-FAIL>
+      <R-SERVED>A local image the bridge serves still renders from its blob URL.</R-SERVED>
+    </Goals>
+    <Constraints>
+      <Constraint>Keep the read-access policy, the read-binary bridge and its retry for incomplete PNG files unchanged.</Constraint>
+      <Constraint>Keep remote image, data URL and image-copy behavior unchanged.</Constraint>
+    </Constraints>
+    <NonGoals>
+      <NonGoal>Widen image read access to the document's folder. That is a separate policy decision.</NonGoal>
+      <NonGoal>Add a folder-access prompt to the failed state.</NonGoal>
+    </NonGoals>
+    <AcceptanceCriteria>
+      <AC-01>With the bridge refusing a local image, the image block loses the loading class, gains the failed class, holds no img element, and no file:// request is made.</AC-01>
+      <AC-02>With the bridge serving a local image, the image source becomes the returned blob URL.</AC-02>
+      <AC-03>In an installed build, a document opened alone with an image in a subfolder shows the failed image state rather than a spinner.</AC-03>
+    </AcceptanceCriteria>
+    <AffectedAreas><M-012/><V-M-012/></AffectedAreas>
+    <VerificationIntent><Check>Unit test that fails before the repair, the muya renderer suite, production build, and the installed-build check for AC-03.</Check></VerificationIntent>
+  </C-LOCAL-IMAGE-FAIL-STATE>
+</GraceChangeSpec>

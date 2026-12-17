@@ -1,0 +1,34 @@
+<GraceChangePlan graceVersion="4.0" status="approved">
+  <C-LOCAL-IMAGE-FAIL-STATE>
+    <IntentSummary>Route a rejected local image read through the existing image error handler.</IntentSummary>
+    <ApprovalBasis>Owner approval of the spec on 2026-12-15.</ApprovalBasis>
+    <BaselineAssertions>
+      <MustExist><Value>M-012</Value><Value>src/muya/lib/parser/render/renderInlines/loadImageAsync.js</Value></MustExist>
+    </BaselineAssertions>
+    <TargetAssertions>
+      <MustVerify><Module>M-012</Module></MustVerify>
+      <MustContain><File>src/muya/lib/parser/render/renderInlines/loadImageAsync.js</File><Text>img.onerror()</Text></MustContain>
+      <MustPassCommand><Command budgetSeconds="90">node node_modules/vitest/vitest.mjs run tests/renderer/muya/load-image-async.test.js</Command></MustPassCommand>
+      <MustPassCommand><Command budgetSeconds="300">node node_modules/vitest/vitest.mjs run tests/renderer/muya</Command></MustPassCommand>
+      <MustPassCommand><Command budgetSeconds="180">npm run build</Command></MustPassCommand>
+    </TargetAssertions>
+    <DurableScope><GraphAnchors><M-012/></GraphAnchors><VerificationAnchors><V-M-012/></VerificationAnchors></DurableScope>
+    <ObservedWriteScope>
+      <File>src/muya/lib/parser/render/renderInlines/loadImageAsync.js</File>
+      <File>tests/renderer/muya/load-image-async.test.js</File>
+      <File>.grace/graph/runtime.xml</File>
+      <File>.grace/verification/runtime.xml</File>
+      <Glob>.grace/changes/active/C-LOCAL-IMAGE-FAIL-STATE/**</Glob>
+    </ObservedWriteScope>
+    <ImplementationPlan>
+      <T-001>
+        <Title>Show the failed state for a refused local image read</Title>
+        <DependsOn/>
+        <AcceptanceCriteria><Criterion>Prove the endless loading state with a refusing bridge, repair it, and keep the served path green. Leave AC-03 pending until run on an installed build.</Criterion></AcceptanceCriteria>
+        <Verification>
+          <Command budgetSeconds="90">node node_modules/vitest/vitest.mjs run tests/renderer/muya/load-image-async.test.js</Command>
+        </Verification>
+      </T-001>
+    </ImplementationPlan>
+  </C-LOCAL-IMAGE-FAIL-STATE>
+</GraceChangePlan>
