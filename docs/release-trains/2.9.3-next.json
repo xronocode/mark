@@ -13,14 +13,280 @@
   "sealSha": null,
   "releaseAuthorization": null,
   "items": {
-    "userFacing": [],
-    "operational": [],
+    "userFacing": [
+      {
+        "id": "C-FS-ATOMIC-SANDBOX-SAVE",
+        "summary": "Saving a document in the Mac App Store version works for a file opened on its own: when the sandbox refuses the folder, the writer stages in the system replacement directory and swaps the file atomically, keeping the original on failure.",
+        "state": "queued",
+        "commits": [
+          "fd74a76b6146634a56e84cd9321c60732797ff8f"
+        ],
+        "pullRequest": {
+          "number": 431,
+          "headSha": "6330e1d6e34afa4a0c31597cc198369701f3312a",
+          "mergeSha": "fd74a76b6146634a56e84cd9321c60732797ff8f",
+          "checksEvidence": "https://github.com/xronocode/mark/pull/431/checks"
+        },
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "GitHub Actions required checks on PR #431",
+              "result": "All four required checks passed on the refreshed head, including macOS renderer e2e and release/governance.",
+              "date": "2026-12-17",
+              "build": "6330e1d6e34afa4a0c31597cc198369701f3312a",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/49994032609"
+            },
+            {
+              "command": "cargo test atomic_document_write and m013b",
+              "result": "14 passed, 0 failed, 3 ignored; 139 passed, 0 failed, 3 ignored.",
+              "date": "2026-12-16",
+              "build": "deae3e8506914b3b7868b93914397b9676776fe9",
+              "evidence": "Local run on the PR head, described in the PR body"
+            },
+            {
+              "command": "grace lint --assertions current",
+              "result": "0 findings in scope.",
+              "date": "2026-12-16",
+              "build": "deae3e8506914b3b7868b93914397b9676776fe9",
+              "evidence": "Local run on the PR head"
+            }
+          ],
+          "manual": [
+            {
+              "scenario": "The real atomic writer inside an App Sandbox process saving a document under a single-file grant, in an isolated macOS virtual machine; a probe showed folder and sibling-file access refused and the system replacement directory swap accepted.",
+              "result": "The document was replaced with the expected content and no temporary file remained.",
+              "date": "2026-12-16",
+              "build": "Sandboxed test binary built from source deae3e8506914b3b7868b93914397b9676776fe9 in a macOS virtual machine",
+              "evidence": "Private run logs retained by the release operator"
+            }
+          ],
+          "intentionallyUnverified": [
+            {
+              "section": "manual",
+              "scenario": "Save through the user interface of a full Mac App Store build",
+              "reason": "The Mac App Store build is produced at dispatch; the check is carried by the consolidated acceptance protocol on that build."
+            },
+            {
+              "section": "manual",
+              "scenario": "Directory durability on this route",
+              "reason": "The folder cannot be synced without access to it; the limitation is documented in the change and the route does not report directory-durability uncertainty."
+            },
+            {
+              "section": "manual",
+              "scenario": "Owner acceptance on the train build",
+              "reason": "Reserved for the consolidated acceptance protocol on the dispatch build."
+            }
+          ]
+        },
+        "acceptance": {
+          "status": "pending"
+        }
+      }
+    ],
+    "operational": [
+      {
+        "id": "OPS-2.9.2-RECORD",
+        "summary": "The 2.9.2 release record landed as 7e6154b2 (#427) before this train opened.",
+        "commits": [
+          "7e6154b21ec6932013c83b996d8e5761d1e9272c"
+        ],
+        "pullRequest": "https://github.com/xronocode/mark/pull/427",
+        "testingProtocol": {
+          "automatic": [],
+          "manual": [],
+          "intentionallyUnverified": [
+            {
+              "section": "automatic",
+              "scenario": "Run of the record commit",
+              "reason": "Bookkeeping commit that precedes this train's collection; it changes release records only and no product file."
+            }
+          ]
+        }
+      },
+      {
+        "id": "OPS-GRACE-ARCHIVE-435",
+        "summary": "Six applied change bundles moved to the GRACE archive, and the multi-window plan baseline now checks the squash commit instead of a commit that exists only on retired branches.",
+        "commits": [
+          "74c9c348cb1b6a9759ee7cec794fefed719c4972"
+        ],
+        "pullRequest": {
+          "number": 435,
+          "headSha": "b0491a0cf66f9d06d089b8e6257c20b61237d2cb",
+          "mergeSha": "74c9c348cb1b6a9759ee7cec794fefed719c4972",
+          "checksEvidence": "https://github.com/xronocode/mark/pull/435/checks"
+        },
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "GitHub Actions required checks on PR #435",
+              "result": "All four required checks passed (status check, release/governance, release/readiness, docs-security); backend, renderer and macOS e2e jobs passed.",
+              "date": "2026-12-16",
+              "build": "b0491a0cf66f9d06d089b8e6257c20b61237d2cb",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/49720226374"
+            },
+            {
+              "command": "grace lint --assertions current before and after; grace lint --change <id> --assertions final --run-commands for each of the six archived changes; grace status --with modules",
+              "result": "Exit 0 and 0 errors in each run.",
+              "date": "2026-12-16",
+              "build": "b0491a0cf66f9d06d089b8e6257c20b61237d2cb",
+              "evidence": "Local run on the PR head, described in the PR body"
+            }
+          ],
+          "manual": [],
+          "intentionallyUnverified": [
+            {
+              "section": "manual",
+              "scenario": "Application behaviour",
+              "reason": "Housekeeping only: the change moves documentation and verification records and alters no runtime path."
+            }
+          ]
+        }
+      },
+      {
+        "id": "OPS-CI-RUNNER-RESILIENCE-433",
+        "summary": "CI reruns only the jobs that a hosted macOS runner shortage cancelled before any step ran, at most twice, and the aggregate status check reports a cancelled job as cancelled.",
+        "commits": [
+          "dfbacf84dab5ac6d27c90f1a4b481648e436b0ba"
+        ],
+        "pullRequest": {
+          "number": 433,
+          "headSha": "6d9ceff307343eb61bd796611f275c6d89c11c7a",
+          "mergeSha": "dfbacf84dab5ac6d27c90f1a4b481648e436b0ba",
+          "checksEvidence": "https://github.com/xronocode/mark/pull/433/checks"
+        },
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "GitHub Actions required checks on PR #433",
+              "result": "All four required checks passed; macOS renderer e2e passed in 34 minutes; Ubuntu and Windows unit jobs passed.",
+              "date": "2026-12-17",
+              "build": "6d9ceff307343eb61bd796611f275c6d89c11c7a",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/49985494239"
+            },
+            {
+              "command": "tests/tools and release governance suites",
+              "result": "678 passed, 0 failed.",
+              "date": "2026-12-16",
+              "build": "1e26c3c61b20e8aa51f1ed971f5f71cca62c6a0b",
+              "evidence": "Local run, described in the PR body"
+            },
+            {
+              "command": "Measurement of the latest 100 CI runs",
+              "result": "39 cancelled jobs, 38 of them with no runner and no executed step, 36 on macOS; queue waits of 11 to 102 minutes.",
+              "date": "2026-12-16",
+              "build": "main before the change",
+              "evidence": "docs/ci-runner-resilience.md"
+            }
+          ],
+          "manual": [],
+          "intentionallyUnverified": [
+            {
+              "section": "automatic",
+              "scenario": "The rerun workflow on a real runner shortage",
+              "reason": "A workflow_run trigger runs only from the default branch, so it starts working after merge; the first shortage on main will exercise it."
+            },
+            {
+              "section": "automatic",
+              "scenario": "Analyze (swift) on the PR head",
+              "reason": "The non-required CodeQL job timed out after 54 minutes on two heads and could not be re-run; it is not a required check."
+            }
+          ]
+        }
+      },
+      {
+        "id": "OPS-GRACE-ARCHIVE-434",
+        "summary": "Four applied 2.9.2 change bundles moved to the GRACE archive, the cross-block deletion bundle gained its verification record, and the Find Escape bundle stays active with a rerun record.",
+        "commits": [
+          "fc9f2615c690022493df6c440b5906918333cb60"
+        ],
+        "pullRequest": {
+          "number": 434,
+          "headSha": "9c085853ba7bf7b1d6bed65dd8d0daf2892d2441",
+          "mergeSha": "fc9f2615c690022493df6c440b5906918333cb60",
+          "checksEvidence": "https://github.com/xronocode/mark/pull/434/checks"
+        },
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "GitHub Actions required checks on PR #434",
+              "result": "All four required checks passed on the refreshed head (status check, release/governance, release/readiness, docs-security).",
+              "date": "2026-12-17",
+              "build": "9c085853ba7bf7b1d6bed65dd8d0daf2892d2441",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/50006886882"
+            },
+            {
+              "command": "Vitest suites for Find, cross-block deletion, reading position and bootstrap; npm run typecheck:ipc; production build; Rust cold_open_position and reading_position_compare; browser specs for compact fit, cross-block deletion and tab strip (Chromium and WebKit) and position memory",
+              "result": "All passed.",
+              "date": "2026-12-16",
+              "build": "PR head before the refresh",
+              "evidence": "Local runs, described in the PR body"
+            },
+            {
+              "command": "grace lint --assertions current",
+              "result": "No errors.",
+              "date": "2026-12-16",
+              "build": "PR head before the refresh",
+              "evidence": "Local run, described in the PR body"
+            }
+          ],
+          "manual": [],
+          "intentionallyUnverified": [
+            {
+              "section": "manual",
+              "scenario": "Find Escape focus return on an installed Windows build (AC-03)",
+              "reason": "Its bundle stays active because the check needs a Windows keyboard run; it goes to the Windows regression pass."
+            },
+            {
+              "section": "manual",
+              "scenario": "Application behaviour",
+              "reason": "Housekeeping only: the change moves documentation and verification records and alters no runtime path."
+            }
+          ]
+        }
+      }
+    ],
     "notPresent": []
   },
   "commitAccounting": {
     "fromExclusive": "ee4c44a6055a0137193637f5ea0c87ce478b66e2",
     "throughInclusive": null,
-    "entries": []
+    "entries": [
+      {
+        "sha": "7e6154b21ec6932013c83b996d8e5761d1e9272c",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-2.9.2-RECORD"
+        ]
+      },
+      {
+        "sha": "74c9c348cb1b6a9759ee7cec794fefed719c4972",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-GRACE-ARCHIVE-435"
+        ]
+      },
+      {
+        "sha": "dfbacf84dab5ac6d27c90f1a4b481648e436b0ba",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-CI-RUNNER-RESILIENCE-433"
+        ]
+      },
+      {
+        "sha": "fd74a76b6146634a56e84cd9321c60732797ff8f",
+        "classification": "user-facing",
+        "itemIds": [
+          "C-FS-ATOMIC-SANDBOX-SAVE"
+        ]
+      },
+      {
+        "sha": "fc9f2615c690022493df6c440b5906918333cb60",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-GRACE-ARCHIVE-434"
+        ]
+      }
+    ]
   },
   "requiredChecks": [
     {
