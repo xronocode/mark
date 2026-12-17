@@ -1,4 +1,4 @@
-<GraceChangeSpec graceVersion="4.0" status="approved">
+<GraceChangeSpec graceVersion="4.0" status="applied">
   <C-FS-ATOMIC-DOCUMENT-WRITE>
     <Name>Atomic document writes</Name>
     <Created>2026-12-07</Created>

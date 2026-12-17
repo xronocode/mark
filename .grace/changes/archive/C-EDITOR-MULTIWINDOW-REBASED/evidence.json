@@ -1,0 +1,8 @@
+{
+  "date": "2026-12-16",
+  "status": "applied and archived; Squash-merged as PR #419 (commit 1a0ca04fc798cb389665ea6e60e94673a17d4258 on main), published in v2.9.2 (release 2026-12-14).",
+  "verification": {
+    "final": "Final assertions rerun with commands on 2026-12-16 from a worktree at origin main 7e6154b21 (v2.9.2 record); exit 0, zero errors. Commands: typecheck:ipc, build, Rust m001_editor_ suite, five renderer store and IPC suites."
+  },
+  "baselineAssertionRepair": "The plan's baseline command checked that replayed ancestor a70a02e9f48effb1512c48590431a0abdba13c4c is an ancestor of HEAD. The change was squash-merged, so that commit is reachable only from the retired candidate branches and the check failed on main (and in any fresh clone). The command now checks the squash commit 1a0ca04fc798cb389665ea6e60e94673a17d4258, which contains the replayed baseline and the implementation. The replayed baseline is still named in the plan and verification notes as the execution baseline."
+}

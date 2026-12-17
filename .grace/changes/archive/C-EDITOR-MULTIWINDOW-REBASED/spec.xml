@@ -1,4 +1,4 @@
-<GraceChangeSpec graceVersion="4.0" status="approved">
+<GraceChangeSpec graceVersion="4.0" status="applied">
   <C-EDITOR-MULTIWINDOW-REBASED>
     <Supersedes>C-EDITOR-MULTIWINDOW</Supersedes>
     <Name>Two native editor windows with independent document ownership</Name>
