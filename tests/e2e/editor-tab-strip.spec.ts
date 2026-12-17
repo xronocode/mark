@@ -6,7 +6,7 @@ import { bootEditor, openFileTab } from './fixtures/helpers'
 //   PURPOSE: Verify the editor tab strip at Welcome and after opening documents.
 //   SCOPE: Initial visibility, the stored hide choice, exactly one new tab per activation, focused pin projection, and focus handoff between overflow and document disclosure.
 //   DEPENDS: Built renderer, Playwright, canonical Tauri shim.
-//   LINKS: .grace/changes/active/C-EDITOR-TAB-STRIP-DEFAULT/plan.xml.
+//   LINKS: .grace/changes/archive/C-EDITOR-TAB-STRIP-DEFAULT/plan.xml.
 //   ROLE: TEST
 //   MAP_MODE: LOCALS
 // END_MODULE_CONTRACT

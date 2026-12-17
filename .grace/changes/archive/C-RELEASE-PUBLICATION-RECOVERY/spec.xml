@@ -1,4 +1,4 @@
-<GraceChangeSpec graceVersion="4.0" status="approved">
+<GraceChangeSpec graceVersion="4.0" status="applied">
   <C-RELEASE-PUBLICATION-RECOVERY>
     <Summary>Recover the first public Mark 2.9.0 release from its original signed Actions artifact and fix the publication handoff.</Summary>
     <Problem>The tagged run 46658099564 created and sealed release-assets.sha256 but excluded it from the uploaded publication archive. The publish job stopped before creating a draft. The missing inventory is reproducible byte for byte against the existing seal.</Problem>

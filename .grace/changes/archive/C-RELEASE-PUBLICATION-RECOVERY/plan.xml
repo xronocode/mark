@@ -1,4 +1,4 @@
-<GraceChangePlan graceVersion="4.0" status="approved">
+<GraceChangePlan graceVersion="4.0" status="applied">
   <C-RELEASE-PUBLICATION-RECOVERY>
     <IntentSummary>Recover v2.9.0 from the existing immutable signed artifact with one approved main-based workflow and fix future tag-triggered handoffs.</IntentSummary>
     <BaselineAssertions>

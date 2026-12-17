@@ -1,4 +1,4 @@
-<GraceChangePlan graceVersion="4.0" status="approved">
+<GraceChangePlan graceVersion="4.0" status="applied">
   <C-FS-ATOMIC-DOCUMENT-WRITE>
     <IntentSummary>Commit complete document bytes through the shared native writer and preserve its authorization, acknowledgement, and ownership contracts.</IntentSummary>
     <BaselineAssertions>
