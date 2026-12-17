@@ -1,0 +1,25 @@
+<GraceChangeSpec graceVersion="4.0" status="approved">
+  <C-LINK-REFUSAL-NOTICE>
+    <Name>Never-silent refusal of a local link target</Name>
+    <Created>2026-12-16</Created>
+    <Summary>When following a link to a local non-Markdown target is refused or the target does not exist, show a localized notice instead of doing nothing. Link-opening policy is unchanged.</Summary>
+    <Problem>validate_link_click_target denies local targets outside the attachment allowlist (for example .html, folders, .csv, .json, links leaving the document folder) and targets that do not exist. The error returns through a fire-and-forget IPC send, so the user sees no reaction at all.</Problem>
+    <Goals>
+      <R-NOTICE>A refused or missing local target produces one localized warning notice that names the link target and states whether it was refused or not found.</R-NOTICE>
+      <R-REVEAL>When the target exists inside the document's own folder, the notice offers a reveal action labeled for the platform (Show in Finder, Show in Explorer, Show in folder).</R-REVEAL>
+    </Goals>
+    <Constraints>
+      <Constraint>The link-opening policy is unchanged (owner decision 2026-12-16): no allowlist widening, no change to parent-folder links, executable guards or document fence. Accepted targets behave exactly as before.</Constraint>
+      <Constraint>No "Open in default app" action is offered. Opening a refused target is exactly what the policy forbids, so the only action is reveal, which launches nothing.</Constraint>
+      <Constraint>Reveal is offered only for an existing target that resolves inside the document's canonical folder. Targets outside that fence get the message without a reveal action, so the notice is not an existence probe for outside paths.</Constraint>
+    </Constraints>
+    <NonGoals><NonGoal>Allowlist or fence changes, hover-tool outcome preview, opening refused targets, other link-follow failures such as opener errors.</NonGoal></NonGoals>
+    <AcceptanceCriteria>
+      <AC-01>The native command classifies a refused link as missing or refused and returns a structured refusal carrying an optional in-fence reveal path. Policy outcomes of validate_link_click_target are unchanged.</AC-01>
+      <AC-02>The renderer shows the matching notice; a refused existing in-fence target carries a reveal action that calls the existing show-item-in-folder shim with the resolved path; other cases carry none.</AC-02>
+      <AC-03>All ten shipped locales carry nonempty notice strings.</AC-03>
+    </AcceptanceCriteria>
+    <AffectedAreas><Area>M-001 link command</Area><Area>M-011 editor store link routing and notice</Area></AffectedAreas>
+    <VerificationIntent><Check>Rust tests for classification and unchanged policy; renderer tests for notice and reveal wiring; locale inventory.</Check></VerificationIntent>
+  </C-LINK-REFUSAL-NOTICE>
+</GraceChangeSpec>

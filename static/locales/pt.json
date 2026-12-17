@@ -1996,5 +1996,11 @@
       "gb2312": "A saída GB2312 estrita não está disponível. GBK é compatível como opção separada.",
       "big5hkscs": "A saída Big5-HKSCS não está disponível. Big5 é compatível como opção separada."
     }
+  },
+  "linkRefusal": {
+    "refusedTitle": "Link não aberto",
+    "refusedBody": "O Mark não abre “{name}” a partir de um link. Você ainda pode mostrá-lo no gerenciador de arquivos.",
+    "missingTitle": "Destino do link não encontrado",
+    "missingBody": "“{name}” não existe no local para o qual o link aponta."
   }
 }

@@ -1,0 +1,55 @@
+<GraceChangePlan graceVersion="4.0" status="approved">
+  <C-LINK-REFUSAL-NOTICE>
+    <IntentSummary>Return a structured refusal from the link command and surface it as a notice with an in-fence reveal action.</IntentSummary>
+    <BaselineAssertions>
+      <MustContain><File>src-tauri/src/m_v1_compat.rs</File><Text>fn validate_link_click_target(</Text></MustContain>
+    </BaselineAssertions>
+    <TargetAssertions>
+      <MustContain><File>src-tauri/src/m_v1_compat.rs</File><Text>fn classify_link_refusal(</Text></MustContain>
+      <MustContain><File>src/renderer/src/util/linkRefusalNotice.js</File><Text>linkRefusal.refusedTitle</Text></MustContain>
+      <MustPassCommand><Command budgetSeconds="120">node node_modules/vitest/vitest.mjs run tests/renderer/util/link-refusal-notice.test.js tests/renderer/store/editor.test.ts tests/renderer/i18n/locale-keys.test.js</Command></MustPassCommand>
+    </TargetAssertions>
+    <DurableScope>
+      <GraphAnchors><M-001 /><M-011 /></GraphAnchors>
+      <VerificationAnchors><V-M-001 /><V-M-011 /></VerificationAnchors>
+    </DurableScope>
+    <ObservedWriteScope>
+      <File>.grace/graph/runtime.xml</File>
+      <File>.grace/verification/runtime.xml</File>
+      <File>src-tauri/src/m_v1_compat.rs</File>
+      <File>src/renderer/src/util/linkRefusalNotice.js</File>
+      <File>src/renderer/src/store/editor.js</File>
+      <File>tests/renderer/util/link-refusal-notice.test.js</File>
+      <File>tests/renderer/i18n/locale-keys.test.js</File>
+      <File>static/locales/de.json</File>
+      <File>static/locales/en.json</File>
+      <File>static/locales/es.json</File>
+      <File>static/locales/fr.json</File>
+      <File>static/locales/ja.json</File>
+      <File>static/locales/ko.json</File>
+      <File>static/locales/pt.json</File>
+      <File>static/locales/ru.json</File>
+      <File>static/locales/zh-CN.json</File>
+      <File>static/locales/zh-TW.json</File>
+    </ObservedWriteScope>
+    <ImplementationPlan>
+      <T-001>
+        <Title>Native classification of a refused link</Title>
+        <DependsOn></DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>classify_link_refusal reports missing for a nonexistent target and refused otherwise; reveal path only for an existing target inside the canonical document folder. mt_format_link_click returns it as a LINK_REFUSAL-prefixed JSON error; validate outcomes and logs are unchanged.</Criterion>
+        </AcceptanceCriteria>
+        <Verification><Command budgetSeconds="600">cargo test --manifest-path src-tauri/Cargo.toml m_v1_compat</Command></Verification>
+      </T-001>
+      <T-002>
+        <Title>Renderer notice and reveal action, ten locales</Title>
+        <DependsOn>T-001</DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>FORMAT_LINK_CLICK invokes the command and passes a LINK_REFUSAL rejection to the notice helper; other failures stay logged only. Missing and refused notices differ; reveal appears only with a reveal path and calls showItemInFolder.</Criterion>
+          <Criterion>linkRefusal.* keys are nonempty in all ten locales.</Criterion>
+        </AcceptanceCriteria>
+        <Verification><Command budgetSeconds="120">node node_modules/vitest/vitest.mjs run tests/renderer/util/link-refusal-notice.test.js tests/renderer/store/editor.test.ts tests/renderer/i18n/locale-keys.test.js</Command></Verification>
+      </T-002>
+    </ImplementationPlan>
+  </C-LINK-REFUSAL-NOTICE>
+</GraceChangePlan>

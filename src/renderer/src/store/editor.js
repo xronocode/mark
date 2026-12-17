@@ -3,7 +3,7 @@ import { invoke as invokeDocumentCommand } from '@tauri-apps/api/core'
 import bus from '../bus'
 import { ipcFs, ipcWatch, ipcRecent, ipcPrefs } from '../ipc/runtime'
 import { isMissingPathError } from '../ipc/runtime/fs'
-import { hasKeys, getUniqueId } from '../util'
+import { hasKeys, getUniqueId, isOsx, isWindows } from '../util'
 import listToTree from '../util/listToTree'
 import {
   createDocumentState,
@@ -12,6 +12,7 @@ import {
   getBlankFileState
 } from './help'
 import notice from '../services/notification'
+import { noticeLinkRefusal } from '../util/linkRefusalNotice'
 import { documentOwner, captureDocumentSnapshot, inspectDocumentComposition } from '../util/documentSnapshot'
 import { createDocumentOperations, WRITE_FAILURE_TOKENS } from '../util/documentOperations'
 import { resolveTabBarPreference } from '../util/editorTabVisibility'
@@ -447,7 +448,20 @@ export const useEditorStore = defineStore('editor', {
         return
       }
 
-      window.electron.ipcRenderer.send('mt::format-link-click', { data, dirname })
+      // C-LINK-REFUSAL-NOTICE: the command reply is awaited so a refused or
+      // missing local target is explained; every other failure stays logged.
+      return Promise.resolve(invokeDocumentCommand('mt_format_link_click', { data, dirname })).catch((error) => {
+        const spoke = noticeLinkRefusal({
+          error,
+          href: data.href,
+          notify: (opts) => notice.notify(opts),
+          t: (key, params) => i18n.global.t(key, params),
+          reveal: (path) => window.electron.shell.showItemInFolder(path),
+          isOsx,
+          isWindows
+        })
+        if (!spoke) console.warn('[editor][FORMAT_LINK_CLICK][LINK_FAILED]', error)
+      })
     },
 
     async ASK_FOR_IMAGE_AUTO_PATH(src) {

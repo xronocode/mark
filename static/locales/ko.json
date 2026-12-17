@@ -1987,5 +1987,11 @@
       "gb2312": "엄격한 GB2312 출력은 지원되지 않습니다. GBK는 별도 선택 항목으로 지원됩니다.",
       "big5hkscs": "Big5-HKSCS 출력은 지원되지 않습니다. Big5는 별도 선택 항목으로 지원됩니다."
     }
+  },
+  "linkRefusal": {
+    "refusedTitle": "링크를 열지 않았습니다",
+    "refusedBody": "Mark는 링크에서 “{name}”을(를) 열지 않습니다. 파일 관리자에서 표시할 수는 있습니다.",
+    "missingTitle": "링크 대상을 찾을 수 없습니다",
+    "missingBody": "링크가 가리키는 위치에 “{name}”이(가) 없습니다."
   }
 }

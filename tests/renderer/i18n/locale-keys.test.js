@@ -30,6 +30,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-LINK-REFUSAL-NOTICE: linkRefusal notice keys nonempty in all ten locales.
 //   - C-FS-SAVE-DURABILITY-NOTICE: distinguish uncertain durability from generic save failure in every shipped locale.
 //   - 2026-11-23 v1.6.0 C-PREFS-WRITE-TRUTH: the write-failure notice
 //     pin — preferences.writeFailure.title and
@@ -308,6 +309,16 @@ it.each(LOCALES)('names the same Pin action when the tab Pin item is unavailable
     expect(label.startsWith(action), `${reason}: ${label}`).toBe(true)
     expect(label.length).toBeGreaterThan(action.length)
   }
+})
+
+it.each(LOCALES)('carries the link refusal notice strings in %s', (locale) => {
+  const table = readTable(locale)
+  for (const key of ['refusedTitle', 'refusedBody', 'missingTitle', 'missingBody']) {
+    const value = readKey(table, 'linkRefusal.' + key)
+    expect(typeof value === 'string' && value.length > 0, key).toBe(true)
+  }
+  expect(readKey(table, 'linkRefusal.refusedBody')).toContain('{name}')
+  expect(readKey(table, 'linkRefusal.missingBody')).toContain('{name}')
 })
 
 describe('locale key parity with en.json (B13)', () => {

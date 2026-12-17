@@ -2011,5 +2011,11 @@
       "gb2312": "Strict GB2312 output is unavailable. GBK is a separate supported choice.",
       "big5hkscs": "Big5-HKSCS output is unavailable. Big5 is a separate supported choice."
     }
+  },
+  "linkRefusal": {
+    "refusedTitle": "Link not opened",
+    "refusedBody": "Mark does not open “{name}” from a link. You can still show it in the file manager.",
+    "missingTitle": "Link target not found",
+    "missingBody": "“{name}” does not exist at the location the link points to."
   }
 }
