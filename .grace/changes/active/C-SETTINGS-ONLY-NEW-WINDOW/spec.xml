@@ -1,0 +1,24 @@
+<GraceChangeSpec graceVersion="4.0" status="approved">
+  <C-SETTINGS-ONLY-NEW-WINDOW>
+    <Name>Prove File &gt; New Window with only the Settings window open</Name>
+    <Created>2026-12-16</Created>
+    <ApprovalBasis>Mark 2.9.3 goal item 2 (Settings window to New Window). The route was listed after 2.9.2 without an installed-build run.</ApprovalBasis>
+    <Summary>Add registry and menu tests for the state with no editor registered, and record an installed macOS run of the route.</Summary>
+    <Problem>With only the Settings window open there is no registered editor. File &gt; New Window is routed natively with no origin editor. No automated test covered that state.</Problem>
+    <Goals>
+      <R-SETTINGS>With only the Settings window open, File &gt; New Window creates a ready editor window.</R-SETTINGS>
+    </Goals>
+    <Constraints>
+      <Constraint>No product behavior changes.</Constraint>
+    </Constraints>
+    <NonGoals><NonGoal>Change window close behavior or the WebKit close crash.</NonGoal></NonGoals>
+    <AcceptanceCriteria>
+      <AC-01>An empty editor registry admits a fresh editor that becomes the attention target once ready, and the Settings label never registers as an editor.</AC-01>
+      <AC-02>After the last editor is removed the registry admits a new one.</AC-02>
+      <AC-03>New Window stays an application action, reachable without a focused editor.</AC-03>
+      <AC-04>On an installed macOS build, closing the editor with Settings open and choosing File &gt; New Window shows a rendered editor window.</AC-04>
+    </AcceptanceCriteria>
+    <AffectedAreas><M-001/><V-M-001/></AffectedAreas>
+    <VerificationIntent><Check>Rust unit tests; installed macOS run recorded outside the repository.</Check></VerificationIntent>
+  </C-SETTINGS-ONLY-NEW-WINDOW>
+</GraceChangeSpec>

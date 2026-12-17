@@ -1964,6 +1964,37 @@ mod registry {
         assert_eq!(windows.target("main"), Some(main));
     }
 
+    // C-SETTINGS-ONLY-NEW-WINDOW: with only the Settings window open
+    // the registry is empty; File > New Window must still admit a fresh editor.
+    #[test]
+    fn settings_only_state_admits_a_new_editor_window() {
+        let windows = EditorWindows::default();
+        assert!(windows.attention_target().is_none());
+        assert!(windows.ready_target("settings").is_none());
+        assert!(windows.register("settings", None).is_none());
+
+        let created = windows.reserve_editor(None).expect("an empty registry admits an editor");
+        assert!(created.label().starts_with("editor-"));
+        assert!(windows.target(created.label()).is_some());
+        assert!(windows.mark_ready(&created));
+        assert_eq!(windows.attention_target(), Some(created.clone()));
+        assert_eq!(windows.ready_target(created.label()), Some(created));
+    }
+
+    // The last editor closing leaves the same empty registry behind.
+    #[test]
+    fn closing_the_last_editor_leaves_a_registry_that_admits_a_new_one() {
+        let windows = EditorWindows::default();
+        let only = windows.register_primary().unwrap();
+        windows.mark_ready(&only);
+        windows.remove(&only);
+        assert!(windows.attention_target().is_none());
+        let next = windows.reserve_editor(None).expect("a new editor after the last close");
+        assert_ne!(next, only);
+        assert!(windows.mark_ready(&next));
+        assert_eq!(windows.attention_target(), Some(next));
+    }
+
     #[test]
     fn readiness_budget_allows_emulated_x64_boot_without_changing_the_default() {
         assert_eq!(editor_ready_timeout(false), Duration::from_secs(8));

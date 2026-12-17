@@ -21,6 +21,7 @@
       </Commands>
       <Scenarios>
         <Scenario>C-FS-SAVE-FAILURE-GUIDANCE: write_failure_tokens tests map each classified native code to its MT_DOCUMENT_* renderer token and keep the generic token for every other code.</Scenario>
+        <Scenario>C-SETTINGS-ONLY-NEW-WINDOW: with no editor registered the registry admits a fresh editor (m001_editor_windows settings_only_state_admits_a_new_editor_window, closing_the_last_editor_leaves_a_registry_that_admits_a_new_one) and New Window stays an application action (m009_menu new_window_is_an_application_action_without_an_editor). Installed macOS: Settings open, editor closed, File &gt; New Window shows a rendered editor.</Scenario>
         <Scenario>C-EDITOR-CLOSE-OPEN-HANDOFF: exercise pending attachment and expiry, close rollback, native retirement, stale tokens and Quit isolation in the close_open_handoff native suite. Repeat the physical Close on installed Windows with the actual pending editor recipient and a single successful peer retry.</Scenario>
         <Scenario>Compare browser and native session fixtures for per-editor writes, duplicate revision refusal and the primary-only legacy projection.</Scenario>
         <Scenario>C-EDITOR-MULTIWINDOW T-005: queue Close before editor readiness, preserve its priority over Quit at the handshake and continue through the original prompt. Prove readiness timeout, one native notice, retry, and stale-lifetime isolation. In the installed application check the native Close and Quit notice while a renderer is stalled.</Scenario>
