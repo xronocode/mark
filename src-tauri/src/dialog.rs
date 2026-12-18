@@ -5,7 +5,7 @@
 //            (security audit, contract validation, panic hook).
 //
 //   SCOPE: Dialog presentation only; single-button error/info shapes.
-//   DEPENDS: rfd 0.17 — wraps the platform-specific dialog APIs above; no
+//   DEPENDS: rfd 0.18 — wraps the platform-specific dialog APIs above; no
 //            webview, no Tauri runtime, no NSApplication initialization
 //            required (rfd lazily ensures the host UI process is set up).
 //   LINKS: M-001 mt-tauri-shell (call sites: m001_security, m001_validate,

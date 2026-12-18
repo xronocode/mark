@@ -64,11 +64,6 @@
           :on-click="openShortcutsSheet"
         ></button-row>
         <button-row
-          :description="t('preferences.advanced.customise.extensions')"
-          :value="t('preferences.advanced.customise.browse')"
-          :on-click="openExtensionsSheet"
-        ></button-row>
-        <button-row
           :description="t('preferences.advanced.customise.customCss')"
           :help="t('preferences.advanced.customise.customCssHelp')"
           :value="t('preferences.advanced.customise.edit')"
@@ -97,7 +92,6 @@
 
     <!-- START_BLOCK_ADVANCED_SHEETS -->
     <shortcuts-sheet :open="shortcutsOpen" @close="shortcutsOpen = false"></shortcuts-sheet>
-    <extensions-sheet :open="extensionsOpen" @close="extensionsOpen = false"></extensions-sheet>
     <custom-css-sheet :open="customCssOpen" @close="customCssOpen = false"></custom-css-sheet>
     <!-- END_BLOCK_ADVANCED_SHEETS -->
 
@@ -124,10 +118,10 @@
 
 <script setup>
 // FILE: src/renderer/src/prefComponents/tabs/advanced/index.vue
-// VERSION: 2.0.1
+// VERSION: 2.1.0
 // START_MODULE_CONTRACT
-//   PURPOSE: Advanced tab of the C-38 Settings window — Images and uploads (insert action, folder chooser, relative-folder rows, no upload (image upload stays retired)), Customise (shortcuts/extensions/custom-CSS sheets) and the destructive Reset with an in-app confirmation, per the N2 IA §3.5 and C-38 decisions 3–4.
-//   SCOPE: Row composition; image folder path field + Choose/Open; the three sheets; reset confirmation driving store RESET_PREFERENCES_TO_DEFAULTS.
+//   PURPOSE: Advanced tab of the C-38 Settings window — Images and uploads (insert action, folder chooser, relative-folder rows, no upload (image upload stays retired)), Customise (shortcuts/custom-CSS sheets) and the destructive Reset with an in-app confirmation, per the N2 IA §3.5 and C-38 decisions 3–4.
+//   SCOPE: Row composition; image folder path field + Choose/Open; the two sheets; reset confirmation driving store RESET_PREFERENCES_TO_DEFAULTS.
 //   DEPENDS: prefComponents/common/{compound,bool,select,textBox,buttonRow}, tabs/advanced/config, tabs/advanced/sheets/*, store/preferences, vue-i18n.
 //   LINKS: .grace/changes/archive/C-38 T-004; docs/design/settings-ia-2026-10-15.md §3.5; .grace/graph/runtime.xml M-011; .grace/verification/runtime.xml V-M-011.
 //   ROLE: RUNTIME
@@ -137,11 +131,12 @@
 // START_MODULE_MAP
 //   onSelectChange - SET_SINGLE_PREFERENCE bridge for the preference rows.
 //   onImageFolderPathInput / chooseImageFolder / openImageFolder - the image folder path: typed paths persist directly, Choose opens the directory dialog (SET_IMAGE_FOLDER_PATH), Open reveals the folder in the system file manager.
-//   shortcutsOpen / extensionsOpen / customCssOpen - the three sheet visibility refs (Advanced › Customise).
+//   shortcutsOpen / customCssOpen - the two sheet visibility refs (Advanced › Customise).
 //   confirmReset / cancelReset / performReset - the custom confirmation dialog; confirm runs RESET_PREFERENCES_TO_DEFAULTS (preferences only — documents and user data untouched) and closes.
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - 2026-12-17 v2.1.0: C-REMOVE-LOCAL-SERVER — the Extensions row and sheet are removed with the extension host; the other rows are unchanged.
 //   - 2026-11-25 v2.0.1: C-EDITOR-A11Y-CSS — the image-folder buttons and
 //     the Reset confirm buttons carry the C-SETTINGS-KEYBOARD-FOCUS canon
 //     outline (2px var(--prefAccent), 1px offset) under :focus-visible;
@@ -160,7 +155,6 @@ import CurSelect from '@/prefComponents/common/select/index.vue'
 import TextBox from '@/prefComponents/common/textBox/index.vue'
 import ButtonRow from '@/prefComponents/common/buttonRow/index.vue'
 import ShortcutsSheet from './sheets/shortcutsSheet.vue'
-import ExtensionsSheet from './sheets/extensionsSheet.vue'
 import CustomCssSheet from './sheets/customCssSheet.vue'
 import { getImageActions } from './config'
 
@@ -201,14 +195,10 @@ const openImageFolder = () => {
 // END_BLOCK_IMAGE_FOLDER
 
 const shortcutsOpen = ref(false)
-const extensionsOpen = ref(false)
 const customCssOpen = ref(false)
 
 const openShortcutsSheet = () => {
   shortcutsOpen.value = true
-}
-const openExtensionsSheet = () => {
-  extensionsOpen.value = true
 }
 const openCustomCssSheet = () => {
   customCssOpen.value = true

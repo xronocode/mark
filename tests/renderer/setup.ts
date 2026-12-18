@@ -15,7 +15,7 @@
  *      ;(invoke as any).mockResolvedValueOnce({ data: 42 })
  *
  * 2. Window-shim globals (window.fileUtils / window.path / window.electron
- *    / window.marktext / window.commandExists / window.i18nUtils)
+ *    / window.marktext / window.i18nUtils)
  *    are installed before EACH test by `installWindowGlobals`,
  *    invoked from the global `beforeEach`. Tests don't have to call
  *    anything to get them. Override per-test by re-assigning fields:
@@ -268,7 +268,6 @@ export function installWindowGlobals() {
     tmpDir: '/tmp'
   }
 
-  w.commandExists = { exists: vi.fn(async (_cmd: string) => false) }
   w.i18nUtils = { loadTranslations: vi.fn(async (_locale: string) => ({})) }
   w.marktext = { env: { type: 'editor', windowId: 1, debug: false, paths: { userDataPath: '/tmp/mt-test' } } }
 }

@@ -20,7 +20,6 @@ vi.mock('@/components/exportSettings', () => ({ default: { name: 'ExportSettingD
 vi.mock('@/components/rename', () => ({ default: { name: 'Rename', template: '<div />' } }))
 vi.mock('@/components/tweet', () => ({ default: { name: 'Tweet', template: '<div />' } }))
 vi.mock('@/components/import', () => ({ default: { name: 'ImportModal', template: '<div />' } }))
-vi.mock('@/components/liveViewer', () => ({ default: { name: 'LiveViewer', template: '<div />' } }))
 vi.mock('@/components/zoomIndicator', () => ({ default: { name: 'ZoomIndicator', template: '<div />' } }))
 vi.mock('@/components/updateNotice', () => ({ default: { name: 'UpdateNotice', template: '<div />' } }))
 vi.mock('@/components/rollbackConfirm', () => ({ default: { name: 'RollbackConfirm', template: '<div />' } }))

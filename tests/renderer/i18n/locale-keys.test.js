@@ -11,7 +11,7 @@
 //            seven rollback/notification feedback keys present and
 //            non-empty in all ten locales.
 //   SCOPE: Locale tables/inventory and a gallery failure fixture with mocked IPC.
-//   DEPENDS: vitest, node:fs, Vue Test Utils, ExtensionGallery.
+//   DEPENDS: vitest, node:fs, Vue Test Utils.
 //   LINKS: .grace/changes/archive/C-TITLEBAR-MODE-CHIPS/spec.xml R-4;
 //          .grace/changes/archive/C-RENDER-REVIEW-FIXES plan T-002.
 //   ROLE: TEST
@@ -24,11 +24,13 @@
 //   FAMILIES - the fifteen modeChips keys R-4 inventories.
 //   FEEDBACK_KEYS - rollback and extension-disable feedback dotted key paths.
 //   UPDATER_KEYS - updater failure/in-progress dotted key paths.
+//   SAVE_FAILURE_REASONS - classified save failure notice keys.
 //   readTable - parse one locale file.
 //   readKey - resolve one dotted key path inside a locale table.
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-LINK-REFUSAL-NOTICE: linkRefusal notice keys nonempty in all ten locales.
 //   - C-FS-SAVE-DURABILITY-NOTICE: distinguish uncertain durability from generic save failure in every shipped locale.
 //   - 2026-11-23 v1.6.0 C-PREFS-WRITE-TRUTH: the write-failure notice
 //     pin — preferences.writeFailure.title and
@@ -79,8 +81,6 @@ const FEEDBACK_KEYS = [
   'rollback.prefsSkippedTitle', 'rollback.prefsSkippedBody',
   'notifications.actionFailedTitle', 'notifications.actionFailedBody',
   'notifications.source.rollback',
-  'extensions.disableFailed',
-  'extensions.revokePending',
   'workspace.fileOwnedByAnotherEditor'
 ]
 const UPDATER_KEYS = [
@@ -146,39 +146,6 @@ describe('rollback and extension feedback locale keys', () => {
       for (const key of FEEDBACK_KEYS) {
         expect(readKey(table, key).trim().length, `${locale}.${key}`).toBeGreaterThan(0)
       }
-    }
-  })
-
-  it('keeps revocation failure visible after refreshing the disabled extension', async () => {
-    const fixture = {
-      id: 'dummy.gallery-extension', name: 'Dummy extension', version: '1.0.0',
-      enabled: true, healthy: true, capabilities: ['text.insert']
-    }
-    const invoke = vi.fn(async (command) => {
-      if (command === 'mt_ext_list') return [{ ...fixture }]
-      if (command === 'mt_ext_disable') {
-        fixture.enabled = false
-        throw 'ext_disable_revoke_failed'
-      }
-      throw new Error(`Unexpected fixture command: ${command}`)
-    })
-    vi.doMock('@tauri-apps/api/core', () => ({ invoke }))
-    vi.doMock('vue-i18n', () => ({
-      useI18n: () => ({ t: (key, fallback) => key === 'extensions.disableFailed' ? 'Localized revocation failure' : fallback })
-    }))
-    const { mount, flushPromises } = await import('@vue/test-utils')
-    const { default: Gallery } = await import('../../../src/renderer/src/components/extensionGallery/index.vue')
-    const wrapper = mount(Gallery)
-    try {
-      await flushPromises()
-      await wrapper.get('input[type="checkbox"]').setValue(false)
-      await flushPromises()
-      expect(wrapper.get('.gallery-error').text()).toBe('Localized revocation failure')
-      expect(wrapper.get('input[type="checkbox"]').element.checked).toBe(false)
-    } finally {
-      wrapper.unmount()
-      vi.doUnmock('@tauri-apps/api/core')
-      vi.doUnmock('vue-i18n')
     }
   })
 })
@@ -283,6 +250,22 @@ it.each(LOCALES)('explains an incompatible save destination separately from gene
   expect(notice).not.toBe(readKey(table, 'documentOperations.failed'))
 })
 
+const SAVE_FAILURE_REASONS = ['permission-denied', 'read-only', 'disk-full', 'is-folder', 'locked', 'sandbox-denied', 'hard-linked']
+
+it.each(LOCALES)('explains each classified save failure with its own message in %s', (locale) => {
+  const table = readTable(locale)
+  const generic = readKey(table, 'documentOperations.failed')
+  const seen = new Set([generic, readKey(table, 'documentOperations.incompatible'), readKey(table, 'documentOperations.durability-uncertain')])
+  for (const reason of SAVE_FAILURE_REASONS) {
+    const notice = readKey(table, `documentOperations.${reason}`)
+    expect(notice, `${locale}.${reason}`).toBeTypeOf('string')
+    expect(notice.trim(), `${locale}.${reason}`).not.toBe('')
+    expect(notice, `${locale}.${reason}`).toContain('{names}')
+    expect(seen.has(notice), `${locale}.${reason} repeats another notice`).toBe(false)
+    seen.add(notice)
+  }
+})
+
 it.each(LOCALES)('names the same Pin action when the tab Pin item is unavailable in %s', (locale) => {
   const table = readTable(locale)
   const action = readKey(table, 'contextMenu.tabs.pin')
@@ -291,6 +274,16 @@ it.each(LOCALES)('names the same Pin action when the tab Pin item is unavailable
     expect(label.startsWith(action), `${reason}: ${label}`).toBe(true)
     expect(label.length).toBeGreaterThan(action.length)
   }
+})
+
+it.each(LOCALES)('carries the link refusal notice strings in %s', (locale) => {
+  const table = readTable(locale)
+  for (const key of ['refusedTitle', 'refusedBody', 'missingTitle', 'missingBody']) {
+    const value = readKey(table, 'linkRefusal.' + key)
+    expect(typeof value === 'string' && value.length > 0, key).toBe(true)
+  }
+  expect(readKey(table, 'linkRefusal.refusedBody')).toContain('{name}')
+  expect(readKey(table, 'linkRefusal.missingBody')).toContain('{name}')
 })
 
 describe('locale key parity with en.json (B13)', () => {

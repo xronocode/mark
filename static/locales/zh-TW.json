@@ -517,8 +517,6 @@
       },
       "customise": {
         "title": "自訂",
-        "extensions": "擴充功能",
-        "browse": "瀏覽…",
         "keyboardShortcuts": "鍵盤快捷鍵",
         "edit": "編輯…",
         "customCss": "自訂 CSS",
@@ -1942,11 +1940,6 @@
       "rememberSizesHelp": "欄尺寸按檔案儲存，寬度變化時按比例重新套用"
     }
   },
-  "extensions": {
-    "disableFailed": "擴充功能已停用，但無法確認存取權限已撤銷。請再試一次。",
-    "revokePending": "請再次停用該擴充功能以重試撤銷其存取權；撤銷成功後請重新配對。",
-    "scanFailed": "部分擴充功能清單在探索過程中無法讀取或解析，已跳過。"
-  },
   "documentOperations": {
     "title": "未儲存的變更",
     "message": "{names}\n\n關閉前儲存變更嗎？",
@@ -1964,7 +1957,14 @@
     "unavailable": "編輯器正在切換文件。完成後請重試：{names}",
     "failed": "儲存或關閉失敗。文件保持開啟：{names}",
     "durability-uncertain": "Mark 已寫入新內容，但無法確認內容已持久儲存至磁碟。文件仍維持開啟。\n{names}",
-    "incompatible": "無法在目前位置安全地取代此檔案（有硬連結、屬於其他使用者或資料夾無法讀取）。檔案未變更，文件仍保持開啟。請使用「另存新檔」選擇其他位置：{names}",
+    "incompatible": "無法在目前位置安全地取代此檔案（屬於其他使用者或資料夾無法讀取）。檔案未變更，文件仍保持開啟。請使用「另存新檔」選擇其他位置：{names}",
+    "permission-denied": "Mark 沒有儲存此檔案的權限。請檢查檔案和資料夾的權限，或使用「另存新檔」選擇其他位置。文件仍保持開啟：{names}",
+    "read-only": "此位置為唯讀，無法儲存檔案。請使用「另存新檔」選擇其他位置。文件仍保持開啟：{names}",
+    "disk-full": "磁碟已滿或已超出配額，檔案未能儲存。請釋出一些空間後再次儲存。文件仍保持開啟：{names}",
+    "is-folder": "存在同名資料夾，無法儲存檔案。請使用「另存新檔」選擇其他名稱。文件仍保持開啟：{names}",
+    "locked": "其他程式正在使用此檔案，無法取代。請在該程式中關閉此檔案後再次儲存。文件仍保持開啟：{names}",
+    "sandbox-denied": "macOS 未允許 Mark 寫入此位置。請使用「另存新檔」並重新選擇該位置以授予存取權限。文件仍保持開啟：{names}",
+    "hard-linked": "此檔案還有其他硬連結，取代會破壞這些連結。檔案未變更。請使用「另存新檔」選擇其他位置。文件仍保持開啟：{names}",
     "retryClose": "重新儲存並關閉",
     "retrySave": "重新儲存"
   },
@@ -1988,5 +1988,11 @@
       "gb2312": "暫不支援嚴格的 GB2312 輸出。GBK 是單獨支援的選項。",
       "big5hkscs": "暫不支援 Big5-HKSCS 輸出。Big5 是單獨支援的選項。"
     }
+  },
+  "linkRefusal": {
+    "refusedTitle": "未開啟連結",
+    "refusedBody": "Mark 不會透過連結開啟「{name}」。你仍可以在檔案管理員中顯示它。",
+    "missingTitle": "找不到連結目標",
+    "missingBody": "連結指向的位置不存在「{name}」。"
   }
 }

@@ -15,6 +15,8 @@ Gib dies einmal an Claude Code, Codex, Cursor oder einen anderen Agenten. Füge 
 3. **Du formst das Ergebnis** — bearbeite die fertige Seite: Schritte korrigieren, Notizen ergänzen, Falsches streichen.
 4. **Er liest dich zurück** — der Agent liest die Datei neu; deine Änderungen sind seine nächste Anweisung.
 
+Lieber im Terminal? `mark cli status`, `mark cli docs` und `mark cli open DATEI --heading TEXT` fragen das laufende Mark, was geöffnet ist, und steuern es – über einen lokalen Socket, den nur dein eigenes Benutzerkonto erreicht. Mit `--json` für Skripte.
+
 ## Was Mark rendert
 
 Alles, was dein Agent in ein Dokument legen kann, wird live gerendert. Zuerst Diagramme:

@@ -33,7 +33,7 @@
 //   track_window - Release the registered lifetime on native destruction.
 //   apply_editor_chrome - Apply the shared platform editor title bar setup.
 //   create_editor_window - Build a reserved editor from the configured template.
-//   destroy_editor_window - Detach Linux menu state before retiring an editor window.
+//   destroy_editor_window - Detach Linux menu state before retiring an editor window; on macOS tear the WebView down first and destroy on a later turn.
 //   OpenAdmission - Result of reserving a canonical document for delivery.
 //   OpenTicket - Native correlation token for an open request.
 //   OpenTicket::wire - Encode the opaque token carried by the IPC event.
@@ -57,6 +57,7 @@
 //   DocumentTransition - Renderer acknowledgement or release for one native ticket.
 //   mt_document_transition - Accept document lifecycle operations from the ticket's editor.
 //   EditorWindows::target_for_session - Resolve a stable saved identity to its current native lifetime.
+//   EditorWindows::cli_snapshot - Label, readiness and focus order of every editor for mark cli window resolution.
 //   EditorWindows::await_ready - Wait for the exact editor to register its listeners.
 //   EditorWindows::adopted_owner - Resolve the current editor for a canonical open document.
 //   EditorWindows::take_window_close - Consume only the matching pending close request.
@@ -534,6 +535,19 @@ impl EditorWindows {
         {
             entry.focus_order = self.focus_sequence.fetch_add(1, Ordering::Relaxed) + 1;
         }
+    }
+
+    /// (label, ready, focus order) of every registered editor, for `mark cli`
+    /// window resolution. Read-only: no document state is kept here.
+    pub(crate) fn cli_snapshot(&self) -> Vec<(String, bool, u64)> {
+        let mut windows: Vec<(String, bool, u64)> = self
+            .lock()
+            .windows
+            .values()
+            .map(|entry| (entry.target.label().to_string(), *entry.ready.borrow(), entry.focus_order))
+            .collect();
+        windows.sort();
+        windows
     }
 
     pub(crate) fn attention_target(&self) -> Option<EditorTarget> {
@@ -1363,7 +1377,140 @@ pub(crate) fn destroy_editor_window(window: &WebviewWindow) -> tauri::Result<()>
             safe_eprintln!("[m001][editor_windows][BLOCK_DETACH_MENU_FAILED reason={error}]");
         }
     }
+    #[cfg(target_os = "macos")]
+    {
+        let deferred = window.clone();
+        return window.with_webview(move |webview| {
+            // Runs on the main thread. The native destroy is queued only after
+            // the WebView reports that its empty document settled.
+            let queue = deferred.clone();
+            let target = deferred.clone();
+            let raw = webview.inner() as usize;
+            teardown_then_destroy(
+                move |settled| macos_teardown_webview(raw as *mut std::ffi::c_void, settled),
+                move |destroy| {
+                    if let Err(error) = queue.run_on_main_thread(destroy) {
+                        safe_eprintln!("[m001][editor_windows][BLOCK_DEFERRED_DESTROY_QUEUE_FAILED reason={error}]");
+                    }
+                },
+                Box::new(move || {
+                    if let Err(error) = target.destroy() {
+                        safe_eprintln!("[m001][editor_windows][BLOCK_DEFERRED_DESTROY_FAILED reason={error}]");
+                    }
+                }),
+            );
+        });
+    }
+    #[allow(unreachable_code)]
     window.destroy()
+}
+
+// C-WEBKIT-CLOSE-TEARDOWN: the WebView is made inert before its window goes
+// away. The teardown hands back a one-shot `settled` continuation; the destroy
+// is queued only when that continuation runs.
+#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+fn teardown_then_destroy(
+    teardown: impl FnOnce(Box<dyn FnOnce() + Send>),
+    schedule: impl FnOnce(Box<dyn FnOnce() + Send>) + Send + 'static,
+    destroy: Box<dyn FnOnce() + Send>,
+) {
+    teardown(Box::new(move || schedule(destroy)));
+}
+
+// Public AppKit and WebKit API only. Stop loading, replace the page with an
+// empty document and wait for WebKit to report that navigation settled (finish,
+// failure or web content process loss), then drop the delegates, detach the view
+// from its window and run `settled`.
+#[cfg(target_os = "macos")]
+mod webview_teardown {
+    use cocoa::base::{id, nil};
+    use cocoa::foundation::NSString;
+    use objc::declare::ClassDecl;
+    use objc::runtime::{Class, Object, Sel};
+    use objc::{class, msg_send, sel, sel_impl};
+    use std::ffi::c_void;
+    use std::sync::Once;
+
+    const SETTLED_IVAR: &str = "markSettled";
+
+    fn delegate_class() -> &'static Class {
+        static REGISTER: Once = Once::new();
+        REGISTER.call_once(|| {
+            let mut decl = ClassDecl::new("MarkTeardownNavigationDelegate", class!(NSObject))
+                .expect("teardown delegate class registers once");
+            decl.add_ivar::<*mut c_void>(SETTLED_IVAR);
+            unsafe {
+                decl.add_method(
+                    sel!(webView:didFinishNavigation:),
+                    settle as extern "C" fn(&Object, Sel, id, id),
+                );
+                decl.add_method(
+                    sel!(webView:didFailNavigation:withError:),
+                    settle_failed as extern "C" fn(&Object, Sel, id, id, id),
+                );
+                decl.add_method(
+                    sel!(webView:didFailProvisionalNavigation:withError:),
+                    settle_failed as extern "C" fn(&Object, Sel, id, id, id),
+                );
+                decl.add_method(
+                    sel!(webViewWebContentProcessDidTerminate:),
+                    settle_terminated as extern "C" fn(&Object, Sel, id),
+                );
+            }
+            decl.register();
+        });
+        Class::get("MarkTeardownNavigationDelegate").expect("registered")
+    }
+
+    extern "C" fn settle(this: &Object, _: Sel, webview: id, _: id) {
+        finish(this, webview);
+    }
+    extern "C" fn settle_failed(this: &Object, _: Sel, webview: id, _: id, _: id) {
+        finish(this, webview);
+    }
+    extern "C" fn settle_terminated(this: &Object, _: Sel, webview: id) {
+        finish(this, webview);
+    }
+
+    fn finish(this: &Object, webview: id) {
+        unsafe {
+            let slot = this as *const Object as *mut Object;
+            let raw: *mut c_void = *(*slot).get_ivar(SETTLED_IVAR);
+            if raw.is_null() {
+                return;
+            }
+            (*slot).set_ivar::<*mut c_void>(SETTLED_IVAR, std::ptr::null_mut());
+            let settled = Box::from_raw(raw as *mut Box<dyn FnOnce() + Send>);
+            let _: () = msg_send![webview, setNavigationDelegate: nil];
+            let _: () = msg_send![webview, removeFromSuperview];
+            safe_eprintln!("[m001][editor_windows][BLOCK_WEBVIEW_TORN_DOWN]");
+            let _: id = msg_send![this, autorelease];
+            (*settled)();
+        }
+    }
+
+    pub(super) fn tear_down(webview: *mut c_void, settled: Box<dyn FnOnce() + Send>) {
+        if webview.is_null() {
+            settled();
+            return;
+        }
+        let webview = webview as id;
+        unsafe {
+            let delegate: id = msg_send![delegate_class(), new];
+            let boxed: *mut Box<dyn FnOnce() + Send> = Box::into_raw(Box::new(settled));
+            (*delegate).set_ivar::<*mut c_void>(SETTLED_IVAR, boxed as *mut c_void);
+            let _: () = msg_send![webview, stopLoading];
+            let _: () = msg_send![webview, setUIDelegate: nil];
+            let _: () = msg_send![webview, setNavigationDelegate: delegate];
+            let empty = NSString::alloc(nil).init_str("");
+            let _: id = msg_send![webview, loadHTMLString: empty baseURL: nil];
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn macos_teardown_webview(webview: *mut std::ffi::c_void, settled: Box<dyn FnOnce() + Send>) {
+    webview_teardown::tear_down(webview, settled);
 }
 
 // Maps the main-thread build result onto the caller-facing error. A dropped
@@ -1962,6 +2109,63 @@ mod registry {
         assert!(windows.ready_target(EXTRA).is_none());
         assert!(windows.target(EXTRA).is_none());
         assert_eq!(windows.target("main"), Some(main));
+    }
+
+    // C-SETTINGS-ONLY-NEW-WINDOW: with only the Settings window open
+    // the registry is empty; File > New Window must still admit a fresh editor.
+    #[test]
+    fn settings_only_state_admits_a_new_editor_window() {
+        let windows = EditorWindows::default();
+        assert!(windows.attention_target().is_none());
+        assert!(windows.ready_target("settings").is_none());
+        assert!(windows.register("settings", None).is_none());
+
+        let created = windows.reserve_editor(None).expect("an empty registry admits an editor");
+        assert!(created.label().starts_with("editor-"));
+        assert!(windows.target(created.label()).is_some());
+        assert!(windows.mark_ready(&created));
+        assert_eq!(windows.attention_target(), Some(created.clone()));
+        assert_eq!(windows.ready_target(created.label()), Some(created));
+    }
+
+    // The last editor closing leaves the same empty registry behind.
+    #[test]
+    fn closing_the_last_editor_leaves_a_registry_that_admits_a_new_one() {
+        let windows = EditorWindows::default();
+        let only = windows.register_primary().unwrap();
+        windows.mark_ready(&only);
+        windows.remove(&only);
+        assert!(windows.attention_target().is_none());
+        let next = windows.reserve_editor(None).expect("a new editor after the last close");
+        assert_ne!(next, only);
+        assert!(windows.mark_ready(&next));
+        assert_eq!(windows.attention_target(), Some(next));
+    }
+
+    #[test]
+    fn teardown_then_destroy_queues_destruction_only_after_the_teardown_settles() {
+        let order = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let (teardown_log, schedule_log, destroy_log) = (order.clone(), order.clone(), order.clone());
+        let held = std::sync::Arc::new(Mutex::new(None));
+        let held_in = held.clone();
+        let queued = std::sync::Arc::new(Mutex::new(None));
+        let queued_in = queued.clone();
+        teardown_then_destroy(
+            move |settled| {
+                teardown_log.lock().unwrap().push("teardown");
+                *held_in.lock().unwrap() = Some(settled);
+            },
+            move |destroy| {
+                schedule_log.lock().unwrap().push("schedule");
+                *queued_in.lock().unwrap() = Some(destroy);
+            },
+            Box::new(move || destroy_log.lock().unwrap().push("destroy")),
+        );
+        assert_eq!(*order.lock().unwrap(), vec!["teardown"]);
+        held.lock().unwrap().take().expect("teardown holds the continuation")();
+        assert_eq!(*order.lock().unwrap(), vec!["teardown", "schedule"]);
+        queued.lock().unwrap().take().expect("destruction is queued")();
+        assert_eq!(*order.lock().unwrap(), vec!["teardown", "schedule", "destroy"]);
     }
 
     #[test]

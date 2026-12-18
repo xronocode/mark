@@ -6,6 +6,10 @@
       <LegacySources>docs/knowledge-graph.xml; docs/development-plan.xml</LegacySources>
     </ProjectMetadata>
     <M-001>
+      <SummaryDelta>C-FS-SAVE-FAILURE-GUIDANCE: the document snapshot write maps classified write failures (permission denied, read-only location, disk full, folder at the target, locked file, hard-linked destination, sandbox denial) to distinct renderer tokens. Which saves succeed is unchanged.</SummaryDelta>
+      <SummaryDelta>C-LINK-REFUSAL-NOTICE: a denied local link returns a structured LINK_REFUSAL reply (missing or refused, plus a reveal path only for an existing target inside the canonical document folder). validate_link_click_target policy, allowlist and fences are unchanged.</SummaryDelta>
+      <SummaryDelta>C-SEC-HYGIENE-V293 (2026-12-17): the M-015 pandoc bridge (mt_pandoc_status, mt_pandoc_export, the ipcPandoc wrapper, the window.commandExists shim) is deleted with its graph and verification entries; the command registry and the embedded IPC fixture shrink by those two commands. Export stays native; the informational exportPandoc capability flag is untouched and recorded as a follow-up. Pele SVG is sanitized before insertion (M-012) and the stats gateway /pkg lookup accepts own platform keys only (M-071).</SummaryDelta>
+      <SummaryDelta>C-AGENT-CLI T-020/T-030: m001_cli_channel owns an owner-only control channel (Unix socket 0600 with peer-uid check, Windows named pipe with a current-user-only DACL) published through a cli-endpoint.json descriptor under the profile data root with stale-PID detection. Requests are length-prefixed frames with bounded sizes and deadlines; hello negotiates the protocol; window targeting uses the editor label (default is the most recently focused ready editor; a named missing window is exit 8). A request reaches the addressed renderer as the private mt::cli-request event and is answered through the one registered mt::cli_reply command correlated by request id; Rust keeps no document state. The store edition compiles the listener out and opens no socket.</SummaryDelta>
       <SummaryDelta>C-EDITOR-CLOSE-OPEN-HANDOFF: individual Close consumes its correlated token and freezes the exact recipient together. An already admitted unadopted external claim holds its canonical path until the native Close resolves. Retirement reuses the original external retry, while failure resumes the same claim and editor.</SummaryDelta>
       <SummaryDelta>C-FS-ATOMIC-DOCUMENT-WRITE: the snapshot command propagates uncertainty of directory durability as a failed acknowledgement after complete publication, leaving the editor save checkpoint and adoption transaction pending a successful save.</SummaryDelta>
       <SummaryDelta>C-EDITOR-MULTIWINDOW T-005: Close waits once for the exact starting renderer and then enters the normal approval channel or shows a native startup notice. Quit names the starting editor in its native admission outcome and shows the same notice without discarding any editor state.</SummaryDelta>
@@ -26,7 +30,7 @@
       <SummaryDelta>C-MD-LINK-TABS: the validated local Markdown/text branch emits the existing document payload only to the invoking Window; Web and other Local targets retain their openers, and a read failure never falls back.</SummaryDelta>
       <SummaryDelta>C-SAVE-CLOSE-DATA-SAFETY: Correlated mt_document_choose_save_target and mt_document_write_snapshot select a native target separately from writing; results echo request/lifetime/revision/source ownership. Sandbox validation and canonical live-owned-path collision checks precede writes. The legacy batch-close command explicitly rejects without write/close broadcasts.</SummaryDelta>
       <SummaryDelta>C-STABILIZE-LINK-ALIASES: absolute local links using the supplied document-directory alias rebase onto its canonical directory before existing lexical/canonical document fencing. Requested and resolved executable guards remain; global M-010 policy and HTTP routing are unchanged.</SummaryDelta>
-      <SummaryDelta>C-EXT-DELIVERY-HONESTY (2026-11-23): the in-source M-045 B5a setup block publishes the discovery endpoint through m045_ext::publish_endpoint_with_retry with the real m045_ext::write_endpoint as the injected writer (bounded ENDPOINT_PUBLISH_ATTEMPTS/ENDPOINT_PUBLISH_RETRY_PAUSE_MS retry with per-attempt and exhaustion states distinct from BLOCK_START_FAILED); the start-failure arm and the LiveServerState literal stay textually unchanged. M-045 has no runtime.xml entry (verified 2026-11-23) and gains none.</SummaryDelta>
+      <SummaryDelta>C-REMOVE-LOCAL-SERVER (2026-12-17): Mark opens no network listener. The local live server, its discovery file, the extension host (m045_ext, M-045) and the seven mt_ext_* commands are removed from the setup block, the command registry and the embedded IPC fixture together; the setup block starts m001_legacy_server_cleanup, a one-time best-effort cleanup (detached thread, content-free counts, marker file) of the stale live-endpoint.json and of the stored extension pairing records of manifests still on disk, never touching extension files. The macOS sandbox entitlement com.apple.security.network.server and the axum dependency are gone; network.client stays. The Agent CLI owner-only socket is unrelated and unchanged.</SummaryDelta>
       <Name>mt-tauri-shell</Name>
       <DisplayName>mt-tauri-shell</DisplayName>
       <Type>ENTRY_POINT</Type>
@@ -55,7 +59,6 @@
         <M-010/>
         <M-013-B/>
         <M-014/>
-        <M-015/>
         <M-016/>
         <M-017/>
         <M-018/>
@@ -106,6 +109,8 @@
         <Source>src-tauri/src/m001_save_close.rs</Source>
         <Source>src-tauri/src/m001_editor_windows.rs</Source>
         <Source>src-tauri/src/m001_editor_sessions.rs</Source>
+        <Source>src-tauri/src/m001_cli_channel.rs</Source>
+        <Source>src-tauri/src/m001_legacy_server_cleanup.rs</Source>
       </Sources>
       <Observability>
         <LogPrefix>[TauriShell]</LogPrefix>
@@ -202,8 +207,8 @@
               <Attribute>
                 <Name>purpose</Name>
                 <Value>
-                  mt::print_to_pdf MT_UNSUPPORTED stub; PDF export delegated to
-                  M-015 mt-pandoc-bridge per phase-b1-pdf-export-strategy.md
+                  mt::print_to_pdf MT_UNSUPPORTED stub; PDF export is native
+                  (print panel); the former M-015 pandoc bridge was deleted
                 </Value>
               </Attribute>
               <Attribute>
@@ -653,6 +658,7 @@
           <SummaryDelta>C-DEV-ENV-ISOLATION: debug builds bind the dev namespace default and the MARK_PROFILE_IDENTIFIER escape through mt_paths::resolve_boot_identifier at the unchanged C-STABILIZE-PROFILE-ISOLATION boot binding point; release binding stays byte-identical.</SummaryDelta>
 </M-001>
     <M-002>
+      <SummaryDelta>C-FS-SAVE-FAILURE-GUIDANCE: the document writer classifies OS write errors into stable codes and, after an acknowledged pinned-directory save, removes stale exact-pattern staging files (24 hours old, regular, single-link, owned by the user, never through links) from that directory once per process. Save results are unchanged.</SummaryDelta>
       <SummaryDelta>C-FS-ATOMIC-SANDBOX-SAVE: when the process runs in an App Sandbox container and the parent directory or a sibling stage is denied (single-file grant), the writer stages in the item-replacement directory and swaps the item atomically; all other paths are unchanged.</SummaryDelta>
       <SummaryDelta>C-FS-ATOMIC-DOCUMENT-WRITE: stage in the held destination directory, preserve supported access metadata and sync the complete stage before a single namespace publication. The absent-destination path uses no-replace publication. Sync affected directory metadata before acknowledging success.</SummaryDelta>
       <SummaryDelta>C-EDITOR-MULTIWINDOW T-003: a newly chosen Save As destination carries an exclusive-create requirement through the validated filesystem open. A file published at the same filesystem name while two writes are pending keeps its bytes.</SummaryDelta>
@@ -759,8 +765,9 @@
       <Sources>
         <Source>src-tauri/src/m013b/fs.rs</Source>
         <Source>src-tauri/src/m013b/fs/atomic_write.rs</Source>
+        <Source>src-tauri/src/m013b/fs/stale_staging.rs</Source>
         <KnowledgeGraphPath>src-tauri/src/m013b/fs.rs</KnowledgeGraphPath>
-        <Tests>src-tauri/src/m013b/fs.rs (#[cfg(test)]) + src-tauri/src/m013b/fs/atomic_write.rs (#[cfg(test)])</Tests>
+        <Tests>src-tauri/src/m013b/fs.rs (#[cfg(test)]) + src-tauri/src/m013b/fs/atomic_write.rs (#[cfg(test)]) + src-tauri/src/m013b/fs/stale_staging.rs (#[cfg(test)])</Tests>
       </Sources>
       <Observability>
         <LogPrefix>[FsCmd]</LogPrefix>
@@ -2675,9 +2682,14 @@
           <SummaryDelta>C-SEC-SAVE-HANDLE: check_path semantics unchanged (stdlib-only); the shared writer now calls it a second time immediately before the open and denies when the canonical answer changed in the race window.</SummaryDelta>
 </M-010>
     <M-011>
+      <SummaryDelta>C-FS-SAVE-FAILURE-GUIDANCE: the save notice shows a distinct localized message for each classified write failure in all ten locales; the retry action and dirty buffer are unchanged.</SummaryDelta>
+      <SummaryDelta>C-LINK-REFUSAL-NOTICE: FORMAT_LINK_CLICK awaits the native link command and util/linkRefusalNotice shows a localized notice for a refused or missing local target, with a platform-labeled reveal action only when the native reply carries an in-folder path. No open action is offered.</SummaryDelta>
+      <SummaryDelta>C-AGENT-CLI T-030..T-050: the editor window answers native `mark cli` requests (workspaces, docs, active, find-doc, goto) from the editor, project and pinned stores through util/cliBridge.js. active reports cursor, selection, scroll and the buffer hash against the disk hash; buffer text only on request with a cap and truncated flag. Navigation goes through util/cliCursor.js (one marker export maps a source line to a muya block) and the existing tab selection; it never edits text, saves or marks a document dirty.</SummaryDelta>
       <SummaryDelta>C-READING-POSITION-CAS: a reading position save, rename or prune retries from the latest committed value after a peer edit.</SummaryDelta>
       <SummaryDelta>C-COLD-OPEN-POSITION-SNAPSHOT: apply a ticketed startup position before selection. Ordinary opens continue to wait on the serialized position read.</SummaryDelta>
       <SummaryDelta>C-EDITOR-TAB-STRIP-DEFAULT T-030: the document information disclosure restores its trigger on Escape and consumes the matching key release before the document-wide Find handler can take focus. Modal Escape and native outside-pointer focus remain with their owners.</SummaryDelta>
+      <SummaryDelta>C-SETTINGS-ONLY-NEW-WINDOW: M-001 gains registry tests for the state with only the Settings window open and after the last editor closes. No runtime behavior changes.</SummaryDelta>
+      <SummaryDelta>C-WEBKIT-CLOSE-TEARDOWN: on macOS destroy_editor_window stops the WKWebView, drops its delegates, loads an empty document through public API and waits for the navigation delegate to report that it settled (finish, failure or process loss), then removes the view from its window and queues the native destroy on the main thread.</SummaryDelta>
       <SummaryDelta>C-FS-SAVE-DURABILITY-NOTICE: the document coordinator treats the native uncertainty code as a failed acknowledgement and shows a distinct localized notice with the existing retry action. Affected tabs retain their dirty state and their previous save checkpoints.</SummaryDelta>
       <SummaryDelta>C-SIDEBAR-FILES-RECENTS T-030: an unsuccessful Recent event registration retries only while the pane is visible in the active editor. Reconnecting reconciles missed history once through the existing coalesced reader.</SummaryDelta>
       <SummaryDelta>C-SIDEBAR-FILES-RECENTS: pressing the sidebar divider suppresses the browser default so a file row exposed under the moving divider cannot take over the resize gesture.</SummaryDelta>
@@ -3653,6 +3665,10 @@
         <Source>src/renderer/src/prefComponents/common/select/index.vue</Source>
         <Source>src/renderer/src/prefComponents/tabs/general/config.js</Source>
         <Source>tests/e2e/settings-shell.spec.ts</Source>
+        <Source>src/renderer/src/util/cliBridge.js</Source>
+        <Source>src/renderer/src/util/cliCursor.js</Source>
+        <Source>tests/renderer/util/cliBridge.test.js</Source>
+        <Source>tests/renderer/util/cliCursor.test.js</Source>
       </Sources>
       <Observability>
         <LogPrefix>[Renderer]</LogPrefix>
@@ -3913,6 +3929,7 @@
         </Attribute>
       </LegacyAttributes>
       <LegacySource>docs/knowledge-graph.xml: M-011; docs/development-plan.xml: M-011</LegacySource>
+      <SummaryDelta>C-REMOVE-LOCAL-SERVER (2026-12-17): the renderer side of the removed server and extension host is deleted: the LiveViewer mount, the Extensions gallery and its Preferences row and sheet, the textOps listener bootstrap, the editor.vue ext text-op, verdict-ack and context relays with the source-pane ack, the liveDocument binding with OPEN/PATCH/CLOSE_LIVE_DOCUMENT in the editor store, the mt::ext contract entries and the removed locale keys in all ten locales. The earlier ext-targeting and verdict summary deltas on this module describe code that no longer exists. Tab, save and close behavior and live reload of local files are unchanged.</SummaryDelta>
           <SummaryDelta>C-TABLE-DIALOG-CREATION-VERIFICATION: the table-creation dialog focuses the rows input through the trap-committed lifecycle (@open-auto-focus chain) with a trapDefault guard, so the opening claim never steals a deliberate user focus; the two previously skipped component cases run on a real Element Plus mount with mutation controls, and a new browser spec covers default/cancel/7×5 flows in both engines.</SummaryDelta>
       <SummaryDelta>C-EXTERNAL-RELOAD-OPERATION: one zero-import util/externalReload.js owner governs external file reload — admission policy (clean-automatic skips equal text; confirmed replaces even on equal), one read/settle per attempt with no retry, generation/tab/path-bound one-shot confirmations, permission-aware replacement preserving the exact legacy commit order; APPLY_FILE_CHANGE and loadChange are thin adapters.</SummaryDelta>
           <SummaryDelta>C-SEC-EDIT-TARGETING: the four extension handlers in editor.vue share one extBindingMatchesRendered gate over the rendered tab identity — mismatch or missing identity rejects before any mutation; the context-request handler supplies the binding.</SummaryDelta>
@@ -5095,7 +5112,6 @@ C-TABLE-BAR-MENU-OVERLAP (2026-11-09): the table drag-pill
         <M-013-A/>
         <M-013-B/>
         <M-014/>
-        <M-015/>
         <M-016/>
         <M-017/>
         <M-018/>
@@ -5605,7 +5621,6 @@ C-TABLE-BAR-MENU-OVERLAP (2026-11-09): the table drag-pill
         <M-010/>
         <M-013-A/>
         <M-014/>
-        <M-015/>
         <M-016/>
         <M-017/>
         <M-018/>
@@ -6158,202 +6173,6 @@ C-TABLE-BAR-MENU-OVERLAP (2026-11-09): the table drag-pill
       </LegacyAttributes>
       <LegacySource>docs/knowledge-graph.xml: M-014; docs/development-plan.xml: M-014</LegacySource>
     </M-014>
-    <M-015>
-      <Name>mt-pandoc-bridge</Name>
-      <DisplayName>mt-pandoc-bridge</DisplayName>
-      <Type>INTEGRATION</Type>
-      <Status>shipped</Status>
-      <Layer>1</Layer>
-      <PhaseRef>B3-step-9</PhaseRef>
-      <Summary>
-        Import docx/odt/latex/rst/etc. → Markdown via pandoc subprocess.
-        C-15 T-103: PATH augmentation and pandoc resolution are cross-platform
-        (macOS Homebrew/TeX dirs; Windows %PROGRAMFILES%/%LOCALAPPDATA%
-        Pandoc install dirs; no `which` shellout).
-      </Summary>
-      <Path>src-tauri/src/m015_pandoc.rs</Path>
-      <Dependencies>
-        <M-010/>
-      </Dependencies>
-      <VerificationRef>V-M-015</VerificationRef>
-      <Contract>
-        <Purpose>
-          Convert foreign document formats (docx, odt, latex, rst, org, wiki,
-          textile, opml, epub, html) to Markdown via pandoc subprocess.
-        </Purpose>
-        <Inputs>
-          <Input>
-            <Name>filePath</Name>
-            <Type>String (validated by M-010)</Type>
-          </Input>
-          <Input>
-            <Name>pandocOverride</Name>
-            <Type>Option&lt;String&gt; (from MARKTEXT_PANDOC env)</Type>
-          </Input>
-        </Inputs>
-        <Outputs>
-          <Output>
-            <Name>markdown</Name>
-            <Type>String</Type>
-          </Output>
-        </Outputs>
-        <Errors>
-          <Error>
-            <Code>MT_PANDOC_NOT_FOUND</Code>
-          </Error>
-          <Error>
-            <Code>MT_PANDOC_FAILED</Code>
-          </Error>
-          <Error>
-            <Code>MT_PANDOC_TIMEOUT</Code>
-          </Error>
-        </Errors>
-      </Contract>
-      <Interface>
-        <fn-pandoc_available>
-          <LegacyAttributes>
-            <Attribute>
-              <Name>PURPOSE</Name>
-              <Value>Probe PATH (honors macOS /Library/TeX/texbin) and MARKTEXT_PANDOC env</Value>
-            </Attribute>
-          </LegacyAttributes>
-        </fn-pandoc_available>
-        <fn-pandoc_import>
-          <LegacyAttributes>
-            <Attribute>
-              <Name>PURPOSE</Name>
-              <Value>Spawn pandoc, stream stdout, return markdown</Value>
-            </Attribute>
-          </LegacyAttributes>
-        </fn-pandoc_import>
-      </Interface>
-      <Sources>
-        <Source>src-tauri/src/m015_pandoc.rs</Source>
-        <KnowledgeGraphPath>src-tauri/src/m015_pandoc.rs</KnowledgeGraphPath>
-        <Tests>src-tauri/src/m015_pandoc.rs (#[cfg(test)])</Tests>
-      </Sources>
-      <Observability>
-        <LogPrefix>[Pandoc]</LogPrefix>
-        <CriticalBlock>BLOCK_PROBE_BIN</CriticalBlock>
-        <CriticalBlock>BLOCK_SPAWN</CriticalBlock>
-      </Observability>
-      <LegacyKnowledgeDetail>
-        <annotations>
-          <fn-pandoc_available>
-            <LegacyAttributes>
-              <Attribute>
-                <Name>PURPOSE</Name>
-                <Value>Probe pandoc on PATH with MARKTEXT_PANDOC override</Value>
-              </Attribute>
-            </LegacyAttributes>
-          </fn-pandoc_available>
-          <fn-pandoc_import>
-            <LegacyAttributes>
-              <Attribute>
-                <Name>PURPOSE</Name>
-                <Value>Spawn pandoc; pipe stdio; return markdown</Value>
-              </Attribute>
-            </LegacyAttributes>
-          </fn-pandoc_import>
-          <fn-mt_pandoc_status>
-            <LegacyAttributes>
-              <Attribute>
-                <Name>PURPOSE</Name>
-                <Value>Tauri command: check pandoc availability, return {available, version, path}</Value>
-              </Attribute>
-            </LegacyAttributes>
-          </fn-mt_pandoc_status>
-          <fn-mt_pandoc_export>
-            <LegacyAttributes>
-              <Attribute>
-                <Name>PURPOSE</Name>
-                <Value>Tauri command: convert markdown to target format (PDF) via pandoc subprocess</Value>
-              </Attribute>
-            </LegacyAttributes>
-          </fn-mt_pandoc_export>
-        </annotations>
-      </LegacyKnowledgeDetail>
-      <LegacyDevelopmentDetail>
-        <notes>
-          <note-1>
-            On macOS, `/Library/TeX/texbin` and `/usr/local/bin` are appended to
-            PATH for subprocess (UC-026).
-          </note-1>
-          <note-2>
-            If pandoc missing, user sees notification with link to pandoc
-            install docs — mirrors upstream `mt::pandoc-not-exists` IPC.
-          </note-2>
-        </notes>
-      </LegacyDevelopmentDetail>
-      <LegacyAttributes>
-        <Attribute>
-          <Source>knowledge-graph</Source>
-          <Name>NAME</Name>
-          <Value>mt-pandoc-bridge</Value>
-        </Attribute>
-        <Attribute>
-          <Source>knowledge-graph</Source>
-          <Name>TYPE</Name>
-          <Value>INTEGRATION</Value>
-        </Attribute>
-        <Attribute>
-          <Source>knowledge-graph</Source>
-          <Name>STATUS</Name>
-          <Value>shipped</Value>
-        </Attribute>
-        <Attribute>
-          <Source>knowledge-graph</Source>
-          <Name>PHASE-REF</Name>
-          <Value>B3-step-9</Value>
-        </Attribute>
-        <Attribute>
-          <Source>knowledge-graph</Source>
-          <Name>PATH</Name>
-          <Value>src-tauri/src/m015_pandoc.rs</Value>
-        </Attribute>
-        <Attribute>
-          <Source>knowledge-graph</Source>
-          <Name>CLOSURE</Name>
-          <Value>docs/gate-phase-b3-closure.md</Value>
-        </Attribute>
-        <Attribute>
-          <Source>knowledge-graph</Source>
-          <Name>RELATED-DOC</Name>
-          <Value>docs/phase-b1-pdf-export-strategy.md</Value>
-        </Attribute>
-        <Attribute>
-          <Source>knowledge-graph</Source>
-          <Name>DEFERRED</Name>
-          <Value>F-PANDOC-PROGRESS</Value>
-        </Attribute>
-        <Attribute>
-          <Source>development-plan</Source>
-          <Name>NAME</Name>
-          <Value>mt-pandoc-bridge</Value>
-        </Attribute>
-        <Attribute>
-          <Source>development-plan</Source>
-          <Name>TYPE</Name>
-          <Value>INTEGRATION</Value>
-        </Attribute>
-        <Attribute>
-          <Source>development-plan</Source>
-          <Name>LAYER</Name>
-          <Value>1</Value>
-        </Attribute>
-        <Attribute>
-          <Source>development-plan</Source>
-          <Name>ORDER</Name>
-          <Value>3</Value>
-        </Attribute>
-        <Attribute>
-          <Source>development-plan</Source>
-          <Name>STATUS</Name>
-          <Value>planned</Value>
-        </Attribute>
-      </LegacyAttributes>
-      <LegacySource>docs/knowledge-graph.xml: M-015; docs/development-plan.xml: M-015</LegacySource>
-    </M-015>
     <M-016>
       <SummaryDelta>C-UPDATER-NET-BOUNDS (2026-11-23): every network hop of the forward update path is bounded and the install flow is serialized. mt_updater_check builds through the plugin's own UpdaterBuilder::timeout seam (UPDATER_CHECK_TIMEOUT_SECS = 15 s per request over the metadata-only latest.json feed — the two-endpoint sweep worst case ≈ 30 s tolerated by the 24 h launch check, mirrored on the rollback connect deadline; a builder failure joins the existing quiet-with-statusNote path, the Ok/Err arms and their BLOCK markers are byte-identical, the app-store stub is untouched). The renderer's shared installSignedUpdate (C-66 block) passes CheckOptions.timeout = 15000 ms and DownloadOptions.timeout = 300000 ms (the ROLLBACK_FETCH_DEADLINE_SECS parity, justified against the measured v2.8.2 artifacts: 14.4 MB macOS archive / 9.5 MB Windows installer ≈ 120 s at 1 Mbit/s); a module-scope single-flight guard makes a second overlapping invocation an explicit localized refusal (updater.inProgressTitle/Body) that invokes nothing and re-arms after the live attempt settles — all entries serialize within each webview context, the Settings window is its own context, and cross-context overlap stays the recorded Rust-level escalation path (not built); the progress toast names update.version from the flow's own fresh re-check and status.latestVersion reaches no user-visible string; the terminal failure surfaces exactly one localized updater.failureTitle/Body notice with the raw error demoted to the console marker, and a deadline exhaustion never renders as «is up to date» (the manual path's English statusNote rendering and the launch check's silent-by-design corner-2 stay as they are). Mark's code passes only timeout options to check()/downloadAndInstall() and constructs, rewrites or overrides no URL anywhere in the flow (R-7). The mandatory backup-channel stand drives the real registered plugin over a local two-endpoint fixture (hung primary → mirror latest.json → gateway-imitating /pkg route) proving the package bytes arrive via the feed-carried URL under the builder deadline with zero external network. Idempotent prepare via the root-explicit prepare_inner_at seam is recorded on the M-068 delta.</SummaryDelta>
       <Name>mt-updater</Name>
@@ -7101,6 +6920,7 @@ C-TABLE-BAR-MENU-OVERLAP (2026-11-09): the table drag-pill
       <LegacySource>docs/knowledge-graph.xml: M-019; docs/development-plan.xml: M-019</LegacySource>
     </M-019>
     <M-020>
+      <SummaryDelta>C-AGENT-CLI T-010/T-020: `mark cli` is a reserved subcommand family with its own parser (hello, status, workspaces, docs, active, open, goto; global --json, --window, --timeout, --no-launch, --protocol, --text) detected from argv[1] before the legacy parser; the legacy flags keep their exact meaning. The client resolves argv paths, finds or launches Mark, negotiates the protocol with hello and prints one JSON envelope or human text, with the exit-code table 0-9 pinned in m020_cli_proto.</SummaryDelta>
       <Name>mt-cli-flags</Name>
       <DisplayName>mt-cli-flags</DisplayName>
       <Type>UTILITY</Type>
@@ -7159,6 +6979,9 @@ C-TABLE-BAR-MENU-OVERLAP (2026-11-09): the table drag-pill
         <Source>src-tauri/src/m020_cli.rs</Source>
         <KnowledgeGraphPath>src-tauri/src/m020_cli.rs</KnowledgeGraphPath>
         <Tests>src-tauri/src/m020_cli.rs (#[cfg(test)])</Tests>
+        <Source>src-tauri/src/m020_cli_proto.rs</Source>
+        <Source>src-tauri/src/m020_cli_client.rs</Source>
+        <Source>src-tauri/src/m020_cli_endpoint.rs</Source>
       </Sources>
       <Observability>
         <LogPrefix>[Cli]</LogPrefix>
@@ -7697,6 +7520,7 @@ C-TABLE-BAR-MENU-OVERLAP (2026-11-09): the table drag-pill
       </ChangeRefs>
     </M-047>
 
+      <SummaryDelta>C-AGENT-CLI T-020: the descriptor gains agentCli (true in desktop builds, false in the store edition, which answers mark cli with exit 7).</SummaryDelta>
     <M-048>
       <Name>BuildMode</Name>
       <DisplayName>build-mode descriptor</DisplayName>

@@ -77,7 +77,7 @@
 
 <script setup>
 // FILE: src/renderer/src/components/editorWithTabs/editor.vue
-// VERSION: 1.38.1
+// VERSION: 1.39.0
 // START_MODULE_CONTRACT
 //   PURPOSE: Host the Muya WYSIWYG surface and coordinate document rendering, selection, scroll, preview, editor tools, and store/bus integration; the insert-table dialog's initial row-input focus is owned by handleDialogTableOpened — claimed immediately after the Element Plus focus trap's own container focus (the dialog's open-auto-focus → double-nextTick chain, with @opened as the guarded fallback) (C-TABLE-DIALOG-CREATION-VERIFICATION); with the C-LARGE-DOC-WAVE-A T-004 experimental toggle ON, plain document opens mount progressively (visible region first, tail in bounded slices).
 //   SCOPE: C-SURFACE-OWNERSHIP: the four surface answers — the read-only axis (preview || locked || mirror), the mirror axis, the split/source axis (followsStore/unified/sourceFocused) and the rendered-identity axis (renderedTabId/renderedDocumentOwner with the mismatch rule) — are owned in one place (START_BLOCK_SURFACE_OWNERSHIP; the save-authority axis stays in the OWNED_SAVE_SNAPSHOT registration), and every guard site consumes these owned answers instead of re-deriving them. C-SPLIT-SAVE-AUTHORITY: committed rich Split snapshots remain eligible with a retained Source preference, subject to pane focus, mirror, owner and IME guards. Unified split document history, focused-pane commands, per-surface caret/IME coordination and render-only synchronization; renderer-side Muya lifecycle and UI orchestration, including active/rendered document ownership, missed-activation recovery and invalidating tab block caches after a footnote grammar change; the C-LARGE-DOC-WAVE-A T-004 orchestration (progressive open-path branch for plain content loads only, scroll-driven prefetch ~3 viewports ahead, the reserved-space ag-tail-pending indication, marker-fed session counters, explicit-scroll gating while a tail is pending); does not own Markdown parsing rules or backend file persistence.
@@ -142,11 +142,11 @@
 //   reapplyHostWidthFromCache - C-PAGE-WIDTH-TABLES corner C-3: one --editorAreaWidth property write from the cached entry on canvas changes (window resize, sidebar show/hide/drag commit) — never a content re-render, no store IO on the tick.
 //   applyDocumentSurfaceTheme - C-PAGE-WIDTH-TABLES R-4: apply a pinned themeOverride to the document surface (C-PREFS-TRUTH F-004: scoped via addDocumentThemeStyle to the editor host — variables, dark classification, color-scheme; the shell keeps the global mode — plus the muya diagram classification mirroring the shipped watch(theme) branch); restore the Auto-aware global theme when the pin leaves.
 //   syncDiagramClassification - C-PAGE-WIDTH-TABLES: the muya mermaid/vega options follow the applied surface theme (dark regex classification — the shipped watch(theme) branch); safe to re-run once the Muya instance exists.
-//   extBindingMatchesRendered - C-SEC-EDIT-TARGETING: drops ext insert/transform/undo bus events whose document binding (documentId + documentGeneration from the wire) does not match the rendered tab identity (renderedTabId + renderedDocumentOwner.documentToken) before any mutation — including the whole-document setMarkdown fallback; the ext-context-request response names the rendered instance via document_id/document_generation or explicit nulls.
 //   handleDocumentPageStateChanged - C-PAGE-WIDTH-TABLES: the panel's mt::document-page-state-changed handler — a Page/View tab write re-reads the entry so a fresh pin reaches the surface without waiting for a tab switch and the host cache never goes stale behind a panel write.
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   2026-12-17 C-REMOVE-LOCAL-SERVER: the extension text-op and context relays (insert, transform, undo, context request, verdict acks) and the source-pane ack are removed with the local server; the diff guard, source routing and every editor behavior are unchanged.
 //   - C-EDITOR-TAB-STRIP-DEFAULT: guard rendered tab-menu copy and its fallback with document ownership.
 //   2026-11-24 heading-jump alignment fix: a heading jump (scroll-to-header — outline rail, Go to Heading, anchor links, guide deep link, problems panel) lands its heading 60 px below the scroll container's top edge (HEADING_JUMP_OFFSET_Y, measured from the same edge as the C-19 scrollspy band, now the named TOC_ACTIVE_BAND_Y = 80). The jump used to land the heading at the viewport-absolute STANDAR_Y (320) — below the 80 px band — so the outline kept the PREVIOUS section current after a click. Search-highlight and cursor scrolls keep STANDAR_Y.
 //   2026-11-24 C-SURFACE-OWNERSHIP (v1.37.0): the four surface answers are
@@ -164,8 +164,7 @@
 //   (id-equality, checkbox-target, imagePath/editor, isDiffMode,
 //   isRenderingFromStore, the jumpClick conjuncts) keeps its extra terms
 //   and only re-sources the shared answers. Behavior-preserving by
-//   inclusion — no guard semantics, marker or answer channel changes; the
-//   ext targeting zone START_BLOCK_EXT_TEXT_OPS stays byte-identical. The
+//   inclusion — no guard semantics, marker or answer channel changes. The
 //   one live-document closure delta of this change lives in the store
 //   file's own CHANGE_SUMMARY entry (editor.js).
 //   2026-11-23 tab-switch render cost (v1.38.0): the Muya instance is held in a
@@ -174,19 +173,6 @@
 //   ran through Proxy traps (the sourceCode.vue CodeMirror precedent).
 //   Behavior is unchanged: nothing reactive reads the engine's internals.
 //   2026-11-23 C-EXPORT-DOCUMENT-PIN: handleExport captures one immutable export pin at entry (after flushSplit, before the first consent card) — documentOwner identity, contentRevision, pathname/documentDir, pinned filename plus first-heading fallback, and for a titled document a baseline SHA-256 over the on-disk bytes (crypto.subtle.digest over the ipcFs.readBinary binary bridge — keeping the C-SELF-CONTAINED-HTML-EXPORT no-UTF-8-read invoke-log pin intact; no new dependency, no new IPC); verifyExportPin re-checks the rendered surface identity plus the live tab token/revision after every await that can observe a document change in all four branches (pdf/print pin before their single render and verify before mt_export_pdf/mt_print_webview while still never running either consent gate — the stricter refusal inside their narrower windows is the accepted Goal-4 trade-off); the embed directory and the requestScopeConsent card's {dir} are re-sourced per export from exportPin.documentDir (the two live currentFile re-reads are gone); the dispatches carry the additive optional exportPin; a mismatch raises exactly one localized editor.export.pinMismatch notice plus the count-only [export][pin][BLOCK_EXPORT_PIN_MISMATCH class=identity] marker with no EXPORT dispatch, no embed pass and no gate re-run against another document. Residual (documented 2026-11-23, closed 2026-11-26 complexity f-002): content committed to the muya model but not yet synced into tab.markdown can no longer render into the artifact silently — the pin freezes the model snapshot (modelMarkdown) and verifyExportPin re-compares the live model against it.
-//   2026-11-22 C-EXT-EDIT-PROOF: every request-tagged ext mutation answers
-//   one ack/nack verdict through the additive renderer-to-backend Tauri
-//   event mt::ext::text_op_ack ({request_id, op_index, applied, reason},
-//   emitted via the dynamic @tauri-apps/api/event import, like the context
-//   response). The unchanged extBindingMatchesRendered gate stays the
-//   single fail-closed authority: a refused event (foreign/stale/null/
-//   absent binding, no rendered identity, or the diff guard drop — the ext
-//   handlers ride a guard variant that answers) nacks with the stable
-//   content-free reason "targeting_gate_refused"; a Muya apply exception
-//   nacks with "apply_failed", never raw error text; the applied ack
-//   follows the Muya call, never precedes it; an event without requestId
-//   behaves exactly as before with no ack. The verdict correlation pair
-//   (requestId/opIndex) arrives through the textOps relay.
 //   2026-11-21 C-PREFS-TRUTH (frontend F-004): the pinned per-document
 //   theme stays on the document. applyDocumentSurfaceTheme no longer runs
 //   the global addThemeStyle shell path for the pinned id — the pin
@@ -200,7 +186,6 @@
 //   before; the width pipeline, the single writer and the R-4 model are
 //   untouched.
 //   2026-11-21 C-EXPORT-BOUNDARIES: both export consent gates ride the notice.notify facade into the shared notification stack (components/rollbackConfirm pattern re-expressed inline: sticky entry, dedupKey singleton, Confirm/Cancel actions resolving a local Promise, DISMISS on decision) — 'export-embed-consent' lists the deduplicated resolved out-of-scope image paths, their count and the document directory for the T-001 requestScopeConsent seam, 'export-plantuml-consent' names exactly https://www.plantuml.com/plantuml plus the per-diagram count before exportStyledHTML carries the opaque plantumlRemoteConsent key in both the styledHtml and docx branches (count 0 skips the dialog and passes false); markers BLOCK_PLANTUML_EXPORT_CONSENT/_DECLINED stay count-only, decisions are never persisted, the declined PlantUML artifact is muya's pre.ag-plantuml-export-source placeholder, and pdf/print never run either gate.
-//   2026-11-20 C-SEC-EDIT-TARGETING: the ext insert/transform/undo handlers run extBindingMatchesRendered (renderedTabId + renderedDocumentOwner.documentToken) as their FIRST statement and log BLOCK_EXT_TARGETING_MISMATCH, returning before any mutation — insertParagraph, replace and the whole-document setMarkdown fallback included; unbound events (documentId undefined, e.g. /ext/text-insert or the text_ops.rs commands) never match, fail-closed. handleExtContextRequest adds document_id (renderedTabId) + document_generation (renderedDocumentOwner.documentToken) — explicit nulls when there is no rendered identity — to the context response. Typing between context and apply never invalidates a matched apply: the generation is the instance token, not a content revision.
 //   2026-11-19 C-TABLE-DIALOG-CREATION-VERIFICATION T-001: the insert-table dialog's initial row-input focus moves from a pre-trap nextTick claim (overwritten by the Element Plus FocusTrap's opening container focus) to a claim that runs immediately AFTER that container focus — the @open-auto-focus handler chains two nextTicks (the trap registers its container focus on the first), guarded by dialog visibility and trap-default focus, with @opened re-running the same guarded claim as fallback; no timers, no retries, no trap interference, no focus theft after a deliberate user focus move.
 //   EXPORT: 2026-11-12 C-EXPORT-SETTINGS-SECTION: pass the captured Word operation through pageOptions to conversion.
 //   2026-11-11 C-SPLIT-SAVE-AUTHORITY: preserve rich-pane save authority in active Split with a retained Source preference.
@@ -472,6 +457,7 @@ import { useLayoutStore } from '@/store/layout'
 import { useNotificationsStore } from '@/store/notifications'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
+import { placeCursorAtLine } from '../../util/cliCursor'
 
 import 'muya/themes/default.css'
 import '@/assets/themes/codemirror/one-dark.css'
@@ -967,13 +953,9 @@ const guardReadOnlyClick = event => {
 const handleRichFocus = () => focusSplit('rich')
 const handleRichCompositionStart = () => richComposition.arm()
 const handleRichCompositionEnd = () => { if (richComposition.release()) scheduleFollowSync(true) }
-// C-EXT-EDIT-PROOF: an ext op routed to the source pane carries its verdict
-// correlation in `ack` ({ requestId, opIndex, extensionId, emit }) — the
-// source surface answers the backend channel through it (applied verdict or
-// honest refusal), so a source-pane edit is never a silent apply + 504.
-const routeSource = (command, payload, ack) => {
+const routeSource = (command, payload) => {
   if (!sourceFocused()) return false
-  bus.emit('split:source-command', { command, payload, ack })
+  bus.emit('split:source-command', { command, payload })
   return true
 }
 const focusedCopyData = () => {
@@ -3217,6 +3199,30 @@ const handleCollectPosition = ({ id } = {}) => {
   }
 }
 bus.on('mt::collect-position', handleCollectPosition)
+
+// START_BLOCK_CLI_GOTO_LINE
+// C-AGENT-CLI T-050: `mark cli goto/open` moves the cursor of the rendered tab
+// to a markdown source line. Cursor and scroll only: no text edit, no history
+// entry, no dirty flag. Silent until this surface renders the requested tab, so
+// the caller retries; the answer is the cursor read back from the editor.
+const handleCliGotoLine = ({ id, line, respond } = {}) => {
+  if (typeof respond !== 'function') return
+  if (!id || id !== renderedTabId || !editor.value?.contentState) return
+  try {
+    const point = placeCursorAtLine(editor.value.contentState, line)
+    if (!point) {
+      respond({ ok: false })
+      return
+    }
+    scrollToCursor()
+    respond({ ok: true, cursor: editor.value.contentState.getMuyaIndexCursor?.()?.focus || null })
+  } catch (e) {
+    console.warn(`[Editor][cli][BLOCK_CLI_GOTO_FAILED] ${e}`)
+    respond({ ok: false })
+  }
+}
+bus.on('mt::cli-goto-line', handleCliGotoLine)
+// END_BLOCK_CLI_GOTO_LINE
 // END_BLOCK_POSITION_FLUSH_DEBOUNCE
 
 // START_BLOCK_EXPERIMENTAL_PROGRESSIVE_ORCHESTRATION
@@ -3595,152 +3601,6 @@ const handleInsertParagraph = (location) => {
   editor.value && editor.value.insertParagraph(location)
 }
 
-// START_BLOCK_EXT_TEXT_OPS
-
-/**
- * C-SEC-EDIT-TARGETING: the authoritative targeting gate for ext
- * mutation events. The event must name the exact document instance this
- * Muya buffer rendered — the tab id plus that instance's generation
- * (documentToken, minted once per document lifetime: it changes on
- * replace/reload/close/new and never on keystrokes, so ordinary typing
- * between /ext/context and /ext/apply never invalidates a matched apply).
- * Mismatched, stale, null or absent bindings (documentId === undefined on
- * unbound events, e.g. /ext/text-insert or the text_ops.rs commands) never
- * match — fail-closed.
- */
-const extBindingMatchesRendered = ({ documentId, documentGeneration }) =>
-  !!renderedTabId && !!renderedDocumentOwner &&
-  renderedTabId === documentId &&
-  renderedDocumentOwner.documentToken === documentGeneration
-
-/**
- * C-EXT-EDIT-PROOF: answer the backend's verdict channel for one ext
- * mutation. The ack travels renderer-to-backend like the context response
- * (the mt::ext::text_op_ack listener lives in start_live_server). An event
- * without a requestId behaves exactly as before — no ack. Reasons are
- * stable content-free classes: "targeting_gate_refused" for any
- * pre-mutation refusal and "apply_failed" for a Muya failure — never raw
- * error text. The emitting extension's identity rides along as
- * extension_id (absent on request-less events), so the backend namespaces
- * its verdict inbox per extension and parallel batches can never consume
- * another extension's ack.
- */
-const emitTextOpAck = async ({ requestId, opIndex, extensionId }, applied, reason) => {
-  if (requestId == null) return
-  try {
-    const { emit: tauriEmit } = await import('@tauri-apps/api/event')
-    await tauriEmit('mt::ext::text_op_ack', {
-      request_id: requestId,
-      op_index: opIndex,
-      extension_id: extensionId,
-      applied,
-      reason
-    })
-  } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error('[Editor][BLOCK_EXT_TEXT_OP_ACK_FAILED]', err)
-  }
-}
-
-/**
- * Handle extension text.insert: insert text at cursor position.
- * Emitted by textOps.js via bus when the backend receives
- * mt_ext_text_insert from an extension.
- *
- * Strategy: insert a new paragraph after the current cursor with the
- * provided markdown content. Muya's insertParagraph('after', text, true)
- * inserts a block after the currently focused block.
- */
-const handleExtTextInsert = ({ text, requestId, opIndex, extensionId, documentId, documentGeneration }) => {
-  if (!extBindingMatchesRendered({ documentId, documentGeneration })) {
-    // eslint-disable-next-line no-console
-    console.warn('[Editor][BLOCK_EXT_TARGETING_MISMATCH op=insert]')
-    emitTextOpAck({ requestId, opIndex, extensionId }, false, 'targeting_gate_refused')
-    return
-  }
-  if (routeSource('insert', text, { requestId, opIndex, extensionId, emit: emitTextOpAck })) return
-  if (!editor.value || typeof text !== 'string') return
-  try {
-    editor.value.insertParagraph('after', text, true)
-    // C-EXT-EDIT-PROOF: the applied ack follows the Muya call, never precedes it.
-    emitTextOpAck({ requestId, opIndex, extensionId }, true, '')
-    // eslint-disable-next-line no-console
-    console.log(`[Editor][BLOCK_EXT_TEXT_INSERT_OK len=${text.length}]`)
-  } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error('[Editor][BLOCK_EXT_TEXT_INSERT_FAILED]', err)
-    emitTextOpAck({ requestId, opIndex, extensionId }, false, 'apply_failed')
-  }
-}
-
-/**
- * Handle extension text.transform: replace current selection with new text.
- * Emitted by textOps.js via bus when the backend receives
- * mt_ext_text_transform from an extension.
- *
- * Strategy: get the current selection, use Muya's replace mechanism to
- * substitute the selected text. If nothing is selected, insert at cursor.
- */
-const handleExtTextTransform = ({ text, requestId, opIndex, extensionId, documentId, documentGeneration }) => {
-  // C-SEC-EDIT-TARGETING: gate BEFORE the selection/replace branch and
-  // before the whole-document setMarkdown fallback below — that fallback
-  // is the dangerous path for a mis-targeted apply.
-  if (!extBindingMatchesRendered({ documentId, documentGeneration })) {
-    // eslint-disable-next-line no-console
-    console.warn('[Editor][BLOCK_EXT_TARGETING_MISMATCH op=transform]')
-    emitTextOpAck({ requestId, opIndex, extensionId }, false, 'targeting_gate_refused')
-    return
-  }
-  if (typeof text === 'string' && routeSource('transform', text, { requestId, opIndex, extensionId, emit: emitTextOpAck })) return
-  if (!editor.value || typeof text !== 'string') return
-  try {
-    const selection = editor.value.getSelection()
-    if (selection && selection.selectedText) {
-      const searchMatches = editor.value.replace(
-        { value: text, opt: { isSingle: true } }
-      )
-      if (searchMatches === undefined) {
-        editor.value.insertParagraph('after', text, true)
-      }
-    } else {
-      // No selection — replace entire document (Edit Agent sends full markdown).
-      editor.value.setMarkdown(text)
-    }
-    // C-EXT-EDIT-PROOF: the applied ack follows the Muya call, never precedes it.
-    emitTextOpAck({ requestId, opIndex, extensionId }, true, '')
-    // eslint-disable-next-line no-console
-    console.log(`[Editor][BLOCK_EXT_TEXT_TRANSFORM_OK len=${text.length} hadSelection=${!!(selection && selection.selectedText)}]`)
-  } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error('[Editor][BLOCK_EXT_TEXT_TRANSFORM_FAILED]', err)
-    emitTextOpAck({ requestId, opIndex, extensionId }, false, 'apply_failed')
-  }
-}
-
-/**
- * Handle undo request from an extension.
- * E1a: triggered by TokMo EditAgent "Марк, отмена" command.
- */
-const handleExtUndo = ({ extensionId, requestId, opIndex, documentId, documentGeneration }) => {
-  if (!extBindingMatchesRendered({ documentId, documentGeneration })) {
-    // eslint-disable-next-line no-console
-    console.warn('[Editor][BLOCK_EXT_TARGETING_MISMATCH op=undo]')
-    emitTextOpAck({ requestId, opIndex, extensionId }, false, 'targeting_gate_refused')
-    return
-  }
-  if (!editor.value) return
-  try {
-    handleUndo()
-    // C-EXT-EDIT-PROOF: the applied ack follows the Muya call, never precedes it.
-    emitTextOpAck({ requestId, opIndex, extensionId }, true, '')
-    // eslint-disable-next-line no-console
-    console.log(`[Editor][BLOCK_EXT_UNDO_OK ext=${extensionId}]`)
-  } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error('[Editor][BLOCK_EXT_UNDO_FAILED]', err)
-    emitTextOpAck({ requestId, opIndex, extensionId }, false, 'apply_failed')
-  }
-}
 
 let docLintTimer = null
 let tocActiveTimer = null
@@ -3838,61 +3698,6 @@ const handleFormatDocument = () => {
 }
 // END_BLOCK_FORMAT_DOCUMENT_COMMAND
 
-/**
- * Handle context request from the backend.
- * E1a: the TokMo EditAgent asked for the current editor state via
- * POST /ext/context. Gather Muya state and emit the response back
- * to the backend so it can forward to TokMo.
- */
-const handleExtContextRequest = async ({ requestId }) => {
-  if (!editor.value || !requestId) return
-  try {
-    flushSplit()
-    const markdown = unified() ? currentFile.value.markdown : editor.value.getMarkdown?.() || ''
-    const selectionData = editor.value.getSelection?.() || {}
-    const filePath = currentFile.value?.pathname || null
-
-    // C-SEC-EDIT-TARGETING: name the document instance this response was
-    // read from — the rendered tab id plus that instance's generation
-    // (documentToken). Absent identity is represented explicitly as
-    // nulls and can never match an apply (fail-closed).
-    const documentId = renderedTabId && renderedDocumentOwner && renderedTabId === currentFile.value?.id
-      ? renderedTabId
-      : null
-    const documentGeneration = documentId ? renderedDocumentOwner.documentToken : null
-
-    const cursor = sourceFocused() ? splitSession().source?.head : selectionData.cursorCoords
-      ? { line: selectionData.cursorCoords.y || 0, ch: 0 }
-      : null
-
-    const sourceSelection = sourceFocused() ? focusedCopyData() : null
-    const selection = sourceSelection?.selected ? { text: sourceSelection.selected, start: splitSession().source.anchor, end: splitSession().source.head } : selectionData.selectedText
-      ? { text: selectionData.selectedText, start: null, end: null }
-      : null
-
-    const { emit: tauriEmit } = await import('@tauri-apps/api/event')
-    await tauriEmit('mt::ext::context_response', {
-      request_id: requestId,
-      context: {
-        markdown,
-        cursor,
-        selection,
-        file_path: filePath,
-        document_id: documentId,
-        document_generation: documentGeneration
-      }
-    })
-
-    // eslint-disable-next-line no-console
-    console.log(`[Editor][BLOCK_EXT_CONTEXT_RESPONSE_OK request_id=${requestId} md_len=${markdown.length}]`)
-  } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error('[Editor][BLOCK_EXT_CONTEXT_RESPONSE_FAILED]', err)
-  }
-}
-
-// END_BLOCK_EXT_TEXT_OPS
-
 const blurEditor = () => {
   editor.value.blur(false, true)
 }
@@ -3946,25 +3751,12 @@ const guardDiff = (name, handler) => (...args) => {
   }
   return handler(...args)
 }
-// C-EXT-EDIT-PROOF: the three ext mutation handlers answer their verdict
-// channel even when the guard drops them — a refused event must still
-// answer, never silently hang its batch to timeout. The nack carries the
-// same stable content-free class as a gate refusal.
-const guardDiffAnsweringExt = (name, handler) => (...args) => {
-  if (isDiffMode.value || isReadOnlySurface.value) {
-    console.warn(`[Editor][diffGuarded][BLOCK_DIFF_EDIT_BLOCKED] ${name} ignored while the diff view is open`)
-    emitTextOpAck(args[0] || {}, false, 'targeting_gate_refused')
-    return
-  }
-  return handler(...args)
-}
-const extAnsweringHandlers = new Set(['handleExtTextInsert', 'handleExtTextTransform', 'handleExtUndo'])
 const diffGuarded = Object.fromEntries(
   Object.entries({
     handleUndo, handleRedo, handleEditParagraph, handleInlineFormat, handReplace, insertImage,
     handleUploadedImage, handleCopyPaste, handleParagraph, handleInsertParagraph, handleScreenShot,
-    replaceMisspelling, handleExtTextInsert, handleExtTextTransform, handleExtUndo, handleFormatDocument
-  }).map(([name, handler]) => [name, extAnsweringHandlers.has(name) ? guardDiffAnsweringExt(name, handler) : guardDiff(name, handler)])
+    replaceMisspelling, handleFormatDocument
+  }).map(([name, handler]) => [name, guardDiff(name, handler)])
 )
 
 // END_BLOCK_DIFF_EDIT_GUARD
@@ -4142,10 +3934,6 @@ onMounted(() => {
   bus.on('switch-spellchecker-language', switchSpellcheckLanguage)
   bus.on('open-command-spellchecker-switch-language', openSpellcheckerLanguageCommand)
   bus.on('replace-misspelling', diffGuarded.replaceMisspelling)
-  bus.on('ext-text-insert', diffGuarded.handleExtTextInsert)
-  bus.on('ext-text-transform', diffGuarded.handleExtTextTransform)
-  bus.on('ext-undo', diffGuarded.handleExtUndo)
-  bus.on('ext-context-request', handleExtContextRequest)
   bus.on('formatDocument', diffGuarded.handleFormatDocument)
 
   // START_BLOCK_EXPERIMENTAL_MARKER_SUBSCRIPTIONS
@@ -4337,6 +4125,7 @@ onBeforeUnmount(() => {
     anchorWidthObserver = null
   }
   bus.off('mt::collect-position', handleCollectPosition)
+  bus.off('mt::cli-goto-line', handleCliGotoLine)
   bus.off('file-loaded', setMarkdownToEditor)
   bus.off('invalidate-image-cache', handleInvalidateImageCache)
   bus.off('undo', diffGuarded.handleUndo)
@@ -4367,14 +4156,11 @@ onBeforeUnmount(() => {
   bus.off('deleteParagraph', diffGuarded.handleParagraph)
   bus.off('insertParagraph', diffGuarded.handleInsertParagraph)
   bus.off('scroll-to-header', scrollToHeader)
+  bus.off('mt::cli-goto-line', handleCliGotoLine)
   bus.off('screenshot-captured', diffGuarded.handleScreenShot)
   bus.off('switch-spellchecker-language', switchSpellcheckLanguage)
   bus.off('open-command-spellchecker-switch-language', openSpellcheckerLanguageCommand)
   bus.off('replace-misspelling', diffGuarded.replaceMisspelling)
-  bus.off('ext-text-insert', diffGuarded.handleExtTextInsert)
-  bus.off('ext-text-transform', diffGuarded.handleExtTextTransform)
-  bus.off('ext-undo', diffGuarded.handleExtUndo)
-  bus.off('ext-context-request', handleExtContextRequest)
   bus.off('formatDocument', diffGuarded.handleFormatDocument)
   if (docLintTimer) clearTimeout(docLintTimer)
   if (tocActiveTimer) clearTimeout(tocActiveTimer)

@@ -101,7 +101,6 @@ vi.mock('@/ipc/runtime', () => ({
   ipcShortcut: {},
   ipcSpell: {},
   ipcMenu: {},
-  ipcPandoc: {},
   ipcUpdater: {},
   ipcScreenshot: {},
   ipcSecret: {},

@@ -525,8 +525,6 @@
       },
       "customise": {
         "title": "Customise",
-        "extensions": "Extensions",
-        "browse": "Browse…",
         "keyboardShortcuts": "Keyboard shortcuts",
         "edit": "Edit…",
         "customCss": "Custom CSS",
@@ -1958,11 +1956,6 @@
       "rememberSizesHelp": "column sizes are stored per file and re-applied proportionally when the width changes"
     }
   },
-  "extensions": {
-    "disableFailed": "The extension is disabled, but access revocation could not be verified. Try again.",
-    "revokePending": "Disable the extension again to retry revoking its access; pair it afresh once the revocation succeeds.",
-    "scanFailed": "Some extension manifests could not be read or parsed during discovery; they were skipped."
-  },
   "documentOperations": {
     "title": "Unsaved changes",
     "message": "{names}\n\nSave changes before closing?",
@@ -1980,7 +1973,14 @@
     "unavailable": "The editor is still switching documents. Retry when it is ready: {names}",
     "failed": "Saving or closing failed. Documents were kept open: {names}",
     "durability-uncertain": "Mark wrote the new contents but couldn’t confirm the write was durable. The document is still open.\n{names}",
-    "incompatible": "This file can’t be replaced safely in its current place (hard links, another owner or an unreadable folder). The file is unchanged and the document is still open. Use Save As to choose another location: {names}",
+    "incompatible": "This file can’t be replaced safely in its current place (another owner or an unreadable folder). The file is unchanged and the document is still open. Use Save As to choose another location: {names}",
+    "permission-denied": "Mark doesn’t have permission to save this file. Check the file and folder permissions, or use Save As to choose another location. The document is still open: {names}",
+    "read-only": "This location is read-only, so the file can’t be saved. Use Save As to choose another location. The document is still open: {names}",
+    "disk-full": "The disk is full or over its quota, so the file wasn’t saved. Free up some space and save again. The document is still open: {names}",
+    "is-folder": "A folder with this name is in the way, so the file can’t be saved. Use Save As to choose a different name. The document is still open: {names}",
+    "locked": "Another program is using this file, so it can’t be replaced. Close the file there and save again. The document is still open: {names}",
+    "sandbox-denied": "macOS didn’t allow Mark to write to this location. Use Save As and pick the location again to grant access. The document is still open: {names}",
+    "hard-linked": "This file has other hard links, and replacing it would break them. The file is unchanged. Use Save As to choose another location. The document is still open: {names}",
     "retryClose": "Save again and close",
     "retrySave": "Save again"
   },
@@ -2004,5 +2004,11 @@
       "gb2312": "Strict GB2312 output is unavailable. GBK is a separate supported choice.",
       "big5hkscs": "Big5-HKSCS output is unavailable. Big5 is a separate supported choice."
     }
+  },
+  "linkRefusal": {
+    "refusedTitle": "Link not opened",
+    "refusedBody": "Mark does not open “{name}” from a link. You can still show it in the file manager.",
+    "missingTitle": "Link target not found",
+    "missingBody": "“{name}” does not exist at the location the link points to."
   }
 }

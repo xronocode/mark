@@ -1,6 +1,6 @@
 // START_MODULE_CONTRACT
 //   PURPOSE: Install the v1.2.3 window.* contextBridge surface (electron,
-//            fileUtils, path, commandExists, i18nUtils) by
+//            fileUtils, path, i18nUtils) by
 //            proxying through M-013-B @/ipc/runtime so renderer code
 //            ported from mark-electron@v1.2.3 transfers without changes.
 //            This is the closing piece of F-MAIN-ENTRY-DISABLED.
@@ -66,7 +66,7 @@
 // END_MODULE_CONTRACT
 // START_MODULE_MAP
 //   MAP_MODE: SIDE_EFFECT — installs window.* globals on import; exports nothing.
-//   window.electron / window.fileUtils / window.path / window.commandExists / window.i18nUtils — the installed surface.
+//   window.electron / window.fileUtils / window.path / window.i18nUtils — the installed surface.
 //   window.__markImageLoader — read local image bytes and return a blob URL.
 // END_MODULE_MAP
 //
@@ -558,24 +558,6 @@ const electron = {
 const path = process.platform === 'win32' ? win32Path : posixPath
 const _path = { ...path, default: path }
 
-// ─── window.commandExists ───────────────────────────────────────────
-// v1 used command-exists to detect picgo / pandoc binaries on PATH.
-// Tauri side: M-015 exposes mt_pandoc_status; for everything else we
-// answer false so renderer disables the affected feature.
-const commandExists = {
-  exists: async (cmd) => {
-    if (cmd === 'pandoc') {
-      try {
-        const status = await ipc.pandoc.status()
-        return status.available
-      } catch {
-        return false
-      }
-    }
-    return false
-  }
-}
-
 // ─── window.i18nUtils ───────────────────────────────────────────────
 // v1 exposed loadTranslations(locale) returning the JSON map. Renderer
 // reads it once at boot to populate vue-i18n. Tables come from the
@@ -643,7 +625,6 @@ if (typeof window !== 'undefined') {
   // eslint-disable-next-line no-undef
   window.path = _path
   // eslint-disable-next-line no-undef
-  window.commandExists = commandExists
   // eslint-disable-next-line no-undef
   window.i18nUtils = i18nUtils
   // eslint-disable-next-line no-undef

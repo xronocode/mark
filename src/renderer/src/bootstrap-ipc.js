@@ -70,7 +70,7 @@ import { loadFilePosition } from './util/filePositionStore'
 import { ipcFs } from './ipc/runtime'
 import { ipcInvoke } from './ipc/contract'
 import { listenEditorEvent } from './ipc/contract/listener'
-import { initTextOpsListener } from './components/extensionGallery/textOps'
+import { createCliHandlers, installCliBridge } from './util/cliBridge'
 
 let installed = false
 let installPromise = null
@@ -150,6 +150,7 @@ const setupIpcListenersImpl = async () => {
   )
   const projectMod = await _safeUseStore('project', () => import('./store/project'))
   const editorMod = await _safeUseStore('editor', () => import('./store/editor'))
+  const { usePinnedStore } = await _safeUseStore('pinned', () => import('./store/pinned'))
   const { usePreferencesStore } = prefsMod
   const { useProjectStore } = projectMod
   const { useEditorStore } = editorMod
@@ -191,6 +192,20 @@ const setupIpcListenersImpl = async () => {
     // (broadcast from backend mt_set_user_preference). When Settings
     // window changes theme, editor window receives this and updates.
     ...(drainBookmarkWarning ? [listenEditorEvent('mt::bookmark-persistence-warning', drainBookmarkWarning)] : []),
+    // C-AGENT-CLI: answer `mark cli` requests routed to this editor window.
+    ...(isEditor
+      ? [installCliBridge({
+          listenEditorEvent,
+          ipcInvoke,
+          handlers: createCliHandlers({
+            editor: editorStore,
+            project: projectStore,
+            pinned: { isKnownMissing: (path) => usePinnedStore().isKnownMissing(path) },
+            bus,
+            readFile: (path) => ipcFs.read(path)
+          })
+        })]
+      : []),
     listen('mt::user-preference', (event) => {
       const payload = event?.payload
       if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return
@@ -470,8 +485,6 @@ const setupIpcListenersImpl = async () => {
     // install-menu-bridge.js) or have no Rust emitter. See
     // docs/path-b-clean-audit.md.
 
-    // M-045 extension text operations (text.insert / text.transform).
-    initTextOpsListener(),
   ]
   await Promise.all(registrations)
   installed = true
@@ -480,9 +493,9 @@ const setupIpcListenersImpl = async () => {
   console.log('[boot][ipc][BLOCK_ALL_LISTENERS_REGISTERED]')
 
   // V-M-025 invariant (1): LISTENERS_READY immediately precedes
-  // DRAIN_INVOKED. Count includes the two extension text-operation listeners.
+  // DRAIN_INVOKED.
   console.log(
-    `[boot][pending_opens][BLOCK_LISTENERS_READY elapsed_ms=${_elapsedMs()} count=${registrations.length + 1}]`
+    `[boot][pending_opens][BLOCK_LISTENERS_READY elapsed_ms=${_elapsedMs()} count=${registrations.length}]`
   )
 
   if (!isEditor) return

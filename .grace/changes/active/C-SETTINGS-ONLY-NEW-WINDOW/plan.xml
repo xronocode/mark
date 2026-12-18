@@ -1,0 +1,32 @@
+<GraceChangePlan graceVersion="4.0" status="approved">
+  <C-SETTINGS-ONLY-NEW-WINDOW>
+    <IntentSummary>Cover the Settings-only New Window state with registry and menu tests.</IntentSummary>
+    <ApprovalBasis>Mark 2.9.3 goal item 2.</ApprovalBasis>
+    <BaselineAssertions>
+      <MustExist><Value>M-001</Value><Value>src-tauri/src/m001_editor_windows.rs</Value><Value>src-tauri/src/m009_menu.rs</Value></MustExist>
+    </BaselineAssertions>
+    <TargetAssertions>
+      <MustVerify><Module>M-001</Module></MustVerify>
+      <MustContain><File>src-tauri/src/m001_editor_windows.rs</File><Text>settings_only_state_admits_a_new_editor_window</Text></MustContain>
+      <MustPassCommand><Command budgetSeconds="900">cargo test --manifest-path src-tauri/Cargo.toml --bin mark -- settings_only_state closing_the_last_editor new_window_is_an_application</Command></MustPassCommand>
+    </TargetAssertions>
+    <DurableScope><GraphAnchors><M-001/></GraphAnchors><VerificationAnchors><V-M-001/></VerificationAnchors></DurableScope>
+    <ObservedWriteScope>
+      <File>src-tauri/src/m001_editor_windows.rs</File>
+      <File>src-tauri/src/m009_menu.rs</File>
+      <File>.grace/graph/runtime.xml</File>
+      <File>.grace/verification/runtime.xml</File>
+      <Glob>.grace/changes/active/C-SETTINGS-ONLY-NEW-WINDOW/**</Glob>
+    </ObservedWriteScope>
+    <ImplementationPlan>
+      <T-001>
+        <Title>Add Settings-only registry and menu tests</Title>
+        <DependsOn/>
+        <AcceptanceCriteria><Criterion>AC-01 to AC-03 pass; AC-04 recorded from the installed build.</Criterion></AcceptanceCriteria>
+        <Verification>
+          <Command budgetSeconds="900">cargo test --manifest-path src-tauri/Cargo.toml --bin mark -- settings_only_state closing_the_last_editor new_window_is_an_application</Command>
+        </Verification>
+      </T-001>
+    </ImplementationPlan>
+  </C-SETTINGS-ONLY-NEW-WINDOW>
+</GraceChangePlan>

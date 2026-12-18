@@ -1,0 +1,183 @@
+<GraceChangePlan graceVersion="4.0" status="applied">
+  <C-AGENT-CLI>
+    <IntentSummary>Deliver the mark cli request/response channel and the read-and-navigate verbs in increments: pinned contract, owner-only channel, renderer bridge, read verbs, navigate verbs, Windows console, a real-app VM end-to-end driver, then durable evidence. No document edits, no MCP, no dependency on the loopback server.</IntentSummary>
+    <BaselineAssertions>
+      <MustExist>
+        <Value>M-001</Value>
+      </MustExist>
+      <MustExist>
+        <Value>M-011</Value>
+      </MustExist>
+      <MustExist>
+        <Value>M-020</Value>
+      </MustExist>
+      <MustExist>
+        <Value>M-046</Value>
+      </MustExist>
+      <MustExist>
+        <Value>M-048</Value>
+      </MustExist>
+    </BaselineAssertions>
+    <TargetAssertions>
+      <MustVerify>
+        <Module>M-001</Module>
+      </MustVerify>
+      <MustVerify>
+        <Module>M-011</Module>
+      </MustVerify>
+      <MustVerify>
+        <Module>M-020</Module>
+      </MustVerify>
+      <MustVerify>
+        <Module>M-046</Module>
+      </MustVerify>
+      <MustVerify>
+        <Module>M-048</Module>
+      </MustVerify>
+      <MustPassCommand>
+        <Command>cargo test --manifest-path src-tauri/Cargo.toml m020_cli</Command>
+      </MustPassCommand>
+      <MustPassCommand>
+        <Command>cargo test --manifest-path src-tauri/Cargo.toml --features app-store m048_build_mode</Command>
+      </MustPassCommand>
+      <MustPassCommand>
+        <Command>npm run typecheck:ipc</Command>
+      </MustPassCommand>
+      <MustPassCommand>
+        <Command>node tools/cli-e2e.mjs --vm mark-qa</Command>
+      </MustPassCommand>
+      <MustPassCommand>
+        <Command>npm run build</Command>
+      </MustPassCommand>
+    </TargetAssertions>
+    <DurableScope>
+      <GraphAnchors>
+        <M-001 />
+        <M-011 />
+        <M-020 />
+        <M-046 />
+        <M-048 />
+      </GraphAnchors>
+      <VerificationAnchors>
+        <V-M-001 />
+        <V-M-011 />
+        <V-M-020 />
+        <V-M-046 />
+        <V-M-048 />
+      </VerificationAnchors>
+    </DurableScope>
+    <ObservedWriteScope>
+      <File>src-tauri/src/m020_cli.rs</File>
+      <File>src-tauri/src/main.rs</File>
+      <File>src-tauri/src/m001_validate.rs</File>
+      <File>src-tauri/src/m001_editor_windows.rs</File>
+      <File>src-tauri/src/m048_build_mode.rs</File>
+      <File>test/fixtures/ipc-channels/tauri.v2.json</File>
+      <File>src/renderer/src/store/editor.js</File>
+      <File>tools/cli-e2e.mjs</File>
+      <File>PRIVACY.md</File>
+      <Glob>src-tauri/src/m0*cli*.rs</Glob>
+      <Glob>src/renderer/src/ipc/runtime/*.ts</Glob>
+      <Glob>tests/renderer/**/*.test.*</Glob>
+    </ObservedWriteScope>
+    <ImplementationPlan>
+      <T-010>
+        <Title>Pin the contract: grammar, JSON schema and exit codes</Title>
+        <DependsOn />
+        <AcceptanceCriteria>
+          <Criterion>Add the cli subcommand family to M-020 (hello, status, workspaces, docs, active, open, goto) with global options --json, --window, --timeout, --no-launch, --protocol, --text. Every existing flag and positional file keeps its meaning; a test covers each.</Criterion>
+          <Criterion>Define the response envelope (schema, ok, command, windowId, result or error) and the exit-code table 0-9 as one Rust type with serialization tests. stdout carries only the result; stderr carries diagnostics prefixed mark-cli:.</Criterion>
+          <Criterion>cli dispatch runs before the Tauri builder, migration and boot reconciliation, on the same pre-boot path class as --rollback.</Criterion>
+        </AcceptanceCriteria>
+        <Verification>
+          <Command>cargo test --manifest-path src-tauri/Cargo.toml m020_cli</Command>
+        </Verification>
+      </T-010>
+      <T-020>
+        <Title>Owner-only control channel and handshake in the app</Title>
+        <DependsOn>T-010</DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>Unix domain socket on macOS and named pipe on Windows, owner-only permissions, descriptor file under the profile data root with pid, started_at, protocol range, app version and address; stale-PID detection. No TCP listener and no dependence on the extension live server.</Criterion>
+          <Criterion>hello negotiation picks the highest common protocol; no overlap exits 6. Frames are size-bounded and each request has a deadline.</Criterion>
+          <Criterion>The app-store feature compiles the channel out; cli answers exit 7 with a clear message and no socket is opened.</Criterion>
+          <Criterion>CLI client connects, launches Mark when closed (unless --no-launch), waits within --timeout, and reports exit 3 or 4 accurately.</Criterion>
+        </AcceptanceCriteria>
+        <Verification>
+          <Command>cargo test --manifest-path src-tauri/Cargo.toml m001</Command>
+          <Command>cargo test --manifest-path src-tauri/Cargo.toml --features app-store m048_build_mode</Command>
+        </Verification>
+      </T-020>
+      <T-030>
+        <Title>Renderer bridge and window resolution</Title>
+        <DependsOn>T-020</DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>Rust routes a request to the addressed editor window with a request id through the command bus; the renderer answers through one new registered Tauri command, added to the invoke handler, the startup validation registry and the embedded IPC fixture together. Unknown or expired ids are dropped and logged.</Criterion>
+          <Criterion>Window targeting by stable editor label; default is the focused then most recently focused window; the response echoes windowId; a named window that is gone exits 8; a silent renderer exits 9.</Criterion>
+          <Criterion>No second copy of document state is kept in Rust.</Criterion>
+        </AcceptanceCriteria>
+        <Verification>
+          <Command>cargo test --manifest-path src-tauri/Cargo.toml m001_editor_windows</Command>
+          <Command>npm run typecheck:ipc</Command>
+        </Verification>
+      </T-030>
+      <T-040>
+        <Title>Read verbs: workspaces, docs, active</Title>
+        <DependsOn>T-030</DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>workspaces lists roots in order; docs lists open documents per window in tab order with documentId, path, title, dirty, active, preview and missingOnDisk.</Criterion>
+          <Criterion>active reports documentId, path, dirty, 1-based cursor line and column, selection range, scroll, bufferHash, diskHash and diskDiffers. Buffer text only with --text, capped with a truncated flag.</Criterion>
+          <Criterion>Renderer handlers read from the existing editor store; no edit, save or dirty change occurs.</Criterion>
+        </AcceptanceCriteria>
+        <Verification>
+          <Command>node node_modules/vitest/vitest.mjs run tests/renderer/store tests/renderer/ipc</Command>
+        </Verification>
+      </T-040>
+      <T-050>
+        <Title>Navigate verbs: open and goto</Title>
+        <DependsOn>T-030</DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>open PATH [--line N | --heading TEXT|SLUG] [--preview] goes through the existing document routes (one owner per path, existing dirty policy), accepts any path, exits 5 for a missing file, and reports documentId, created or reused, and the resulting cursor.</Criterion>
+          <Criterion>goto moves cursor and scroll in an open document; heading lookup is slug first then exact text, first match wins and the rest are listed; missing heading or out-of-range line exits 5 and changes nothing. Navigation never edits, saves or marks dirty, and does not take OS focus unless --focus.</Criterion>
+        </AcceptanceCriteria>
+        <Verification>
+          <Command>node node_modules/vitest/vitest.mjs run tests/renderer/store tests/renderer/ipc</Command>
+          <Command>cargo test --manifest-path src-tauri/Cargo.toml</Command>
+        </Verification>
+      </T-050>
+      <T-060>
+        <Title>Windows console output</Title>
+        <DependsOn>T-010</DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>On Windows the cli path attaches to the parent console so stdout and stderr reach the caller despite the windows subsystem build. A separate mark-cli.exe shim is added only if the Windows run in T-080 shows attach is insufficient.</Criterion>
+        </AcceptanceCriteria>
+        <Verification>
+          <Command>cargo test --manifest-path src-tauri/Cargo.toml m020_cli</Command>
+        </Verification>
+      </T-060>
+      <T-070>
+        <Title>Real-app end-to-end driver for the tart VM mark-qa</Title>
+        <DependsOn>T-040,T-050,T-060</DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>A script runs inside the VM against the built Mark and the shipped mark cli with an isolated profile and a fixture workspace, driving Mark only through cli subprocesses and asserting parsed JSON and exit codes: hello, workspaces, open with --heading and --line, docs, active, goto, outside-workspace open succeeding, missing file exiting 5, cold start launching the closed app.</Criterion>
+          <Criterion>The dirty-buffer case uses real keyboard input in the guest (guest-side automation, no global input on the host); the product has no test hook. Afterwards active reports dirty true and diskDiffers true.</Criterion>
+          <Criterion>Cleanup stops only the processes the script started.</Criterion>
+        </AcceptanceCriteria>
+        <Verification>
+          <Command>node tools/cli-e2e.mjs --vm mark-qa</Command>
+        </Verification>
+      </T-070>
+      <T-080>
+        <Title>Windows run, documentation and durable evidence</Title>
+        <DependsOn>T-070</DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>Run the same scenario on Windows with console output verified, or record the gap in release-train evidence.</Criterion>
+          <Criterion>Add one CLI sentence to PRIVACY.md and the Guide, update the mark skill reference, and synchronize module maps, graph ownership and verification entries for the changed modules. Run final assertions with commands.</Criterion>
+        </AcceptanceCriteria>
+        <Verification>
+          <Command>npm run build</Command>
+          <Command>grace lint --path . --assertions current</Command>
+        </Verification>
+      </T-080>
+    </ImplementationPlan>
+  </C-AGENT-CLI>
+</GraceChangePlan>

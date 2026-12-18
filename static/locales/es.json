@@ -517,8 +517,6 @@
       },
       "customise": {
         "title": "Personalización",
-        "extensions": "Extensiones",
-        "browse": "Explorar…",
         "keyboardShortcuts": "Atajos de teclado",
         "edit": "Editar…",
         "customCss": "CSS personalizado",
@@ -1942,11 +1940,6 @@
       "rememberSizesHelp": "los tamaños de columna se guardan por archivo y se reaplican proporcionalmente al cambiar el ancho"
     }
   },
-  "extensions": {
-    "disableFailed": "La extensión está desactivada, pero no se pudo verificar la revocación del acceso. Inténtalo de nuevo.",
-    "revokePending": "Desactive de nuevo la extensión para reintentar revocar su acceso; vincúlela de nuevo cuando la revocación se haya completado.",
-    "scanFailed": "Algunos manifiestos de extensiones no pudieron leerse ni analizarse durante el descubrimiento; se omitieron."
-  },
   "documentOperations": {
     "title": "Cambios sin guardar",
     "message": "{names}\n\n¿Guardar los cambios antes de cerrar?",
@@ -1964,7 +1957,14 @@
     "unavailable": "El editor aún está cambiando de documento. Inténtalo después: {names}",
     "failed": "No se pudo guardar o cerrar. Los documentos siguen abiertos: {names}",
     "durability-uncertain": "Mark escribió el contenido nuevo, pero no pudo confirmar que se haya guardado de forma duradera. El documento sigue abierto.\n{names}",
-    "incompatible": "Este archivo no se puede reemplazar de forma segura en su ubicación actual (enlaces físicos, otro propietario o una carpeta sin permiso de lectura). El archivo no ha cambiado y el documento sigue abierto. Usa Guardar como para elegir otra ubicación: {names}",
+    "incompatible": "Este archivo no se puede reemplazar de forma segura en su ubicación actual (otro propietario o una carpeta sin permiso de lectura). El archivo no ha cambiado y el documento sigue abierto. Usa Guardar como para elegir otra ubicación: {names}",
+    "permission-denied": "Mark no tiene permiso para guardar este archivo. Revisa los permisos del archivo y de la carpeta, o usa Guardar como para elegir otra ubicación. El documento sigue abierto: {names}",
+    "read-only": "Esta ubicación es de solo lectura, así que no se puede guardar el archivo. Usa Guardar como para elegir otra ubicación. El documento sigue abierto: {names}",
+    "disk-full": "El disco está lleno o se superó la cuota, así que el archivo no se guardó. Libera espacio y vuelve a guardar. El documento sigue abierto: {names}",
+    "is-folder": "Hay una carpeta con este nombre que impide guardar el archivo. Usa Guardar como para elegir otro nombre. El documento sigue abierto: {names}",
+    "locked": "Otro programa está usando este archivo, así que no se puede reemplazar. Ciérralo allí y vuelve a guardar. El documento sigue abierto: {names}",
+    "sandbox-denied": "macOS no permitió que Mark escriba en esta ubicación. Usa Guardar como y elige la ubicación de nuevo para conceder acceso. El documento sigue abierto: {names}",
+    "hard-linked": "Este archivo tiene otros enlaces físicos y reemplazarlo los rompería. El archivo no ha cambiado. Usa Guardar como para elegir otra ubicación. El documento sigue abierto: {names}",
     "retryClose": "Volver a guardar y cerrar",
     "retrySave": "Volver a guardar"
   },
@@ -1988,5 +1988,11 @@
       "gb2312": "La salida GB2312 estricta no está disponible. GBK se admite por separado.",
       "big5hkscs": "La salida Big5-HKSCS no está disponible. Big5 se admite por separado."
     }
+  },
+  "linkRefusal": {
+    "refusedTitle": "Enlace no abierto",
+    "refusedBody": "Mark no abre «{name}» desde un enlace. Aún puedes mostrarlo en el gestor de archivos.",
+    "missingTitle": "Destino del enlace no encontrado",
+    "missingBody": "«{name}» no existe en la ubicación a la que apunta el enlace."
   }
 }

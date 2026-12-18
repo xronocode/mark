@@ -524,8 +524,6 @@
       },
       "customise": {
         "title": "Anpassen",
-        "extensions": "Erweiterungen",
-        "browse": "Durchsuchen…",
         "keyboardShortcuts": "Tastenkürzel",
         "edit": "Bearbeiten…",
         "customCss": "Benutzerdefiniertes CSS",
@@ -1952,11 +1950,6 @@
       "rememberSizesHelp": "Spaltengrößen werden pro Datei gespeichert und bei Breitenänderungen proportional neu angewendet"
     }
   },
-  "extensions": {
-    "disableFailed": "Die Erweiterung ist deaktiviert, aber der Entzug des Zugriffs konnte nicht bestätigt werden. Versuchen Sie es erneut.",
-    "revokePending": "Deaktivieren Sie die Erweiterung erneut, um den Entzug des Zugriffs zu wiederholen; koppeln Sie sie nach erfolgreichem Entzug neu.",
-    "scanFailed": "Einige Erweiterungs-Manifeste konnten bei der Erkennung nicht gelesen oder geparst werden; sie wurden übersprungen."
-  },
   "documentOperations": {
     "title": "Ungespeicherte Änderungen",
     "message": "{names}\n\nÄnderungen vor dem Schließen speichern?",
@@ -1974,7 +1967,14 @@
     "unavailable": "Der Editor wechselt noch das Dokument. Versuchen Sie es danach erneut: {names}",
     "failed": "Speichern oder Schließen fehlgeschlagen. Dokumente bleiben geöffnet: {names}",
     "durability-uncertain": "Mark hat den neuen Inhalt geschrieben, konnte aber die dauerhafte Speicherung nicht bestätigen. Das Dokument bleibt geöffnet.\n{names}",
-    "incompatible": "Diese Datei kann an ihrem aktuellen Ort nicht sicher ersetzt werden (harte Links, anderer Eigentümer oder nicht lesbarer Ordner). Die Datei ist unverändert und das Dokument bleibt geöffnet. Wählen Sie mit „Speichern unter“ einen anderen Ort: {names}",
+    "incompatible": "Diese Datei kann an ihrem aktuellen Ort nicht sicher ersetzt werden (anderer Eigentümer oder nicht lesbarer Ordner). Die Datei ist unverändert und das Dokument bleibt geöffnet. Wählen Sie mit „Speichern unter“ einen anderen Ort: {names}",
+    "permission-denied": "Mark hat keine Berechtigung, diese Datei zu speichern. Prüfen Sie die Datei- und Ordnerberechtigungen oder wählen Sie mit „Speichern unter“ einen anderen Ort. Das Dokument bleibt geöffnet: {names}",
+    "read-only": "Dieser Ort ist schreibgeschützt, daher kann die Datei nicht gespeichert werden. Wählen Sie mit „Speichern unter“ einen anderen Ort. Das Dokument bleibt geöffnet: {names}",
+    "disk-full": "Der Datenträger ist voll oder das Speicherkontingent ist überschritten, daher wurde die Datei nicht gespeichert. Schaffen Sie Platz und speichern Sie erneut. Das Dokument bleibt geöffnet: {names}",
+    "is-folder": "Ein Ordner mit diesem Namen verhindert das Speichern der Datei. Wählen Sie mit „Speichern unter“ einen anderen Namen. Das Dokument bleibt geöffnet: {names}",
+    "locked": "Ein anderes Programm verwendet diese Datei, daher kann sie nicht ersetzt werden. Schließen Sie die Datei dort und speichern Sie erneut. Das Dokument bleibt geöffnet: {names}",
+    "sandbox-denied": "macOS hat Mark das Schreiben an diesem Ort nicht erlaubt. Wählen Sie „Speichern unter“ und den Ort erneut aus, um den Zugriff zu erteilen. Das Dokument bleibt geöffnet: {names}",
+    "hard-linked": "Diese Datei hat weitere harte Links, die beim Ersetzen getrennt würden. Die Datei ist unverändert. Wählen Sie mit „Speichern unter“ einen anderen Ort. Das Dokument bleibt geöffnet: {names}",
     "retryClose": "Erneut speichern und schließen",
     "retrySave": "Erneut speichern"
   },
@@ -2003,5 +2003,11 @@
     "title": "Probleme",
     "jumpToIssue": "Zur nächsten Überschrift springen",
     "noIssues": "Keine Probleme gefunden"
+  },
+  "linkRefusal": {
+    "refusedTitle": "Link nicht geöffnet",
+    "refusedBody": "Mark öffnet „{name}“ nicht über einen Link. Sie können die Datei weiterhin im Dateimanager anzeigen.",
+    "missingTitle": "Linkziel nicht gefunden",
+    "missingBody": "„{name}“ existiert an dem Ort, auf den der Link zeigt, nicht."
   }
 }

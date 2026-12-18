@@ -404,9 +404,10 @@ describe('store/editor.js — fn coverage', () => {
     expect(bus.emit).toHaveBeenCalledWith('scroll-to-header', 'intro-slug')
   })
 
-  it('FORMAT_LINK_CLICK sends ipc for external links', () => {
+  it('FORMAT_LINK_CLICK sends ipc for external links', async () => {
+    const { invoke } = await import('@tauri-apps/api/core')
     editorStore.FORMAT_LINK_CLICK({ data: { href: 'http://example.com' }, dirname: '/dir' })
-    expect(window.electron.ipcRenderer.send).toHaveBeenCalledWith('mt::format-link-click', expect.anything())
+    expect(invoke).toHaveBeenCalledWith('mt_format_link_click', expect.anything())
   })
 
   it('FORMAT_LINK_CLICK returns early for empty anchor', () => {

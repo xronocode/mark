@@ -1,0 +1,27 @@
+{
+  "date": "2026-12-17",
+  "status": "applied on fix/293-security; archived with the implementation, owner acceptance pending, not queued into a release train",
+  "scope": "Three small repairs: pele diagram SVG sanitized before the cache write and the innerHTML insert; stats gateway /pkg platform lookup accepts own table keys only; the pandoc bridge deleted with its renderer wrapper, detection shim, fixtures and graph entries.",
+  "tasks": {
+    "T-001": "Characterized real pele output for the 22 supported mermaid types: no foreignObject, style, image, use or script appears; the plain SVG profile keeps every tag and all text, only the role and rel attributes needed allowing. Pinned as a per-type test (tests/renderer/muya/pele-svg-sanitize.test.js).",
+    "T-002": "Hostile-SVG negative tests written first (script, onload and onclick, javascript: href, external image and use, foreignObject with iframe and form, style element and style attribute with external url(), external url() in presentation attributes); the pipeline test fails without the repair. sanitizePeleSvg uses the shared DOMPurify wrapper with per-call config (no hooks, global instance untouched) plus a DOM pass for external url() references and non-fragment hrefs outside a.",
+    "T-003": "Gateway test for constructor, __proto__, toString, hasOwnProperty and valueOf asserts 404, no Location, no datapoint and no dashboard push; it fails before the Object.hasOwn guard and passes after. Supported platforms unchanged. The Worker is not deployed.",
+    "T-004": "Removed m015_pandoc.rs, both registrations, the mt::pandoc contract entries and embedded fixture rows, ipcPandoc and its runtime export, the window.commandExists shim and its test setup, the M-015 and V-M-015 graph and verification entries, and the PandocImport flow with its cross links; a summary delta sits on M-001.",
+    "T-005": "Final assertions run with commands; bundle archived."
+  },
+  "verification": {
+    "final-assertions": "grace lint --change C-SEC-HYGIENE-V293 --assertions final --run-commands: 7 of 7 commands pass (pele and diagram unit suites, gateway suites, pele-render and pele-theme specs on chromium 17 of 17, cargo test --bin mark, cargo test --features app-store --bin mark, typecheck:ipc, pandoc grep). The only lint errors in that run are the unmet baseline assertions of the other active bundle, which clear when it is archived.",
+    "rust": "cargo test --bin mark: 931 passed before the sibling change landed (desktop), 828 passed (--features app-store).",
+    "renderer": "vitest run (renderer and tools suites): 7485 passed; pele sanitizer suite 35 passed.",
+    "gateway": "stats-gateway and deploy suites: 71 passed, including the new inherited-key case."
+  },
+  "deviations": [
+    "The plan's final repository grep excludes test/fixtures/ipc-channels/electron.v1.json: that frozen record of the legacy IPC surface names the v1 channel mt::pandoc-not-exists, which matches the pattern and is not a product reference.",
+    "The window.commandExists shim was removed whole (the plan names the pandoc branch; it was the shim's only non-trivial answer and nothing calls it), with its test fixtures."
+  ],
+  "residuals": [
+    "The exportPandoc capability flag and the Pandoc preference stay by design and are recorded as a follow-up.",
+    "The HTML exporter inserts pele SVG through its own path (utils/exportHtml); the spec scopes the sanitizer to the editor pipeline, so the export path is unchanged.",
+    "Deploying the corrected Worker is the owner's separate action."
+  ]
+}

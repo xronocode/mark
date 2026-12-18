@@ -1,5 +1,5 @@
 // FILE: src/muya/lib/parser/render/pelePipeline.js
-// VERSION: 1.2.0
+// VERSION: 1.3.0
 // START_MODULE_CONTRACT
 //   PURPOSE: Resilient pele render pipeline (C-55) — replaces mermaidPipeline.js after the mermaid→pele hard cut. Synchronous DOM-free pele renders through a code-only LRU SVG cache (colors live in the --pele-* CSS variables, so a theme switch recolors every diagram with ZERO re-renders), keep-last-good rendering with escaped error text, per-block ~250 ms debounce while typing, counter-unique idPrefixes, C-49 fontSize-proportional scaling via data-natural-width from RenderResult.width, and the C-51 T-010 expand-need re-evaluation after every insert.
 //   SCOPE: createPelePipeline factory plus cache/LRU, hash, debounce, insert (incl. natural-width capture and expand-need), and error helpers; targets are resolved by selector at each flush so re-patched DOM is always current. Pele renders without DOM and emits SVG without <style> blocks, so the mermaid-era orphan-cleanup and WKWebView style-hoisting are deliberately gone. C-62: Apply local appearance on every raw SVG insertion and reject superseded async requests.
@@ -17,10 +17,12 @@
 //   DONUT_HOLE - C-51 Keynote donut: hole radius as a fraction of the pie radius (kept from the mermaid era).
 //   postProcessPeleSvg - rendered SVG + type → SVG with the Keynote donut hole for pie (panel-coloured via var(--pele-bg), recolors with the theme) and the kanban re-map (cards on --pele-surface with a 35 % border, columns on --pele-surface-alt).
 //   KANBAN_CARD_BORDER_OPACITY - stroke opacity of kanban card frames (0.35).
+//   sanitizePeleSvg - SVG string -> SVG string through the shared DOMPurify wrapper (SVG + SVG-filter profile, no style/image/use/foreignObject/script) plus a DOM pass that drops external url() references and non-fragment hrefs outside <a>; run before the cache write and insertSvg (C-SEC-HYGIENE-V293 R-1).
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
-//   LAST_CHANGE: v1.2.0 - 2026-10-18 fix: kanban cards were panel-coloured
+//   LAST_CHANGE: v1.3.0 - 2026-12-17 C-SEC-HYGIENE-V293: every pele SVG is sanitized (SVG profile, external references dropped) before the cache write and the innerHTML insert.
+//   PREV: v1.2.0 - 2026-10-18 fix: kanban cards were panel-coloured
 //   (darker than their columns) with the heavy node-outline frame —
 //   postProcessPeleSvg re-maps kanban to surface cards with a 35 % frame
 //   on surface-alt columns, through theme variables (export-safe).
@@ -45,6 +47,7 @@ import { readActiveThemeTokens } from './diagramTheme'
 import { buildPeleRenderOptions } from './peleOptions'
 import { updateFigureExpandNeed } from './renderBlock/expandNeed'
 import { applyDiagramAppearance, stripDiagramAppearance } from '../../utils/diagramAppearance'
+import sanitize from '../../utils/dompurify'
 
 export const PELE_PREVIEW_CLASS = 'ag-pele-preview'
 export const PELE_ERROR_CLASS = 'ag-pele-error'
@@ -104,6 +107,60 @@ class LruCache {
   }
 }
 // END_BLOCK_PELE_LRU
+
+// START_BLOCK_PELE_SANITIZE
+// C-SEC-HYGIENE-V293 R-1 (sec F-004): the pele SVG is the only string this
+// module assigns to innerHTML. It comes from a bundled library, but a hostile
+// diagram source plus any library defect must not become script in the
+// webview, so it passes the shared DOMPurify wrapper first. Characterized on
+// real output of every supported diagram type: the plain SVG profile keeps
+// every tag and all text; only the role and rel attributes need allowing (pele
+// emits role="img" and rel on flowchart links). No type needs foreignObject,
+// so it stays forbidden. style/image/use/feImage/script are forbidden because
+// pele emits none of them and each can pull an external resource.
+// The shared wrapper is used with per-call config only (no hooks), so the
+// HTML sanitization used elsewhere is untouched. Presentation attributes can
+// still carry url(...) references (fill, filter, style, ...), so a DOM pass
+// drops every one that does not point at a same-document fragment.
+const PELE_SANITIZE_CONFIG = {
+  USE_PROFILES: { svg: true, svgFilters: true },
+  ADD_ATTR: ['role', 'rel'],
+  FORBID_TAGS: ['style', 'image', 'use', 'feImage', 'script', 'foreignObject'],
+  RETURN_DOM_FRAGMENT: true
+}
+const LOCAL_URL_REF = /^url\(\s*(['"]?)#[^)'"]*\1\s*\)$/i
+const URL_REFS = /url\(\s*([^)]*)\)/gi
+
+const hasExternalUrlRef = (value) => {
+  URL_REFS.lastIndex = 0
+  let match = URL_REFS.exec(value)
+  while (match) {
+    if (!LOCAL_URL_REF.test(match[0].trim())) return true
+    match = URL_REFS.exec(value)
+  }
+  return /@import|expression\s*\(|javascript:/i.test(value)
+}
+
+export const sanitizePeleSvg = (svg) => {
+  if (typeof svg !== 'string' || svg === '') return ''
+  const fragment = sanitize(svg, PELE_SANITIZE_CONFIG)
+  for (const el of fragment.querySelectorAll('*')) {
+    for (const attr of Array.from(el.attributes)) {
+      const name = attr.name.toLowerCase()
+      const value = attr.value
+      const isHref = name === 'href' || name === 'xlink:href'
+      if (isHref && el.tagName.toLowerCase() !== 'a' && !value.trim().startsWith('#')) {
+        el.removeAttribute(attr.name)
+      } else if (/url\(|@import|expression\s*\(|javascript:/i.test(value) && hasExternalUrlRef(value)) {
+        el.removeAttribute(attr.name)
+      }
+    }
+  }
+  const holder = document.createElement('div')
+  holder.appendChild(fragment)
+  return holder.innerHTML
+}
+// END_BLOCK_PELE_SANITIZE
 
 // START_BLOCK_PELE_DONUT
 // C-51 Keynote-style donut (user 2026-10-16: "yes, I think so" — on by default;
@@ -298,7 +355,7 @@ export const createPelePipeline = ({
         idPrefix,
         ...buildPeleRenderOptions(type, tokens)
       })
-      const svg = postProcessPeleSvg(rendered.svg, rendered.type)
+      const svg = sanitizePeleSvg(postProcessPeleSvg(rendered.svg, rendered.type))
       const liveTarget = resolveTarget(selector) || target
       insertSvg(liveTarget, svg, rendered.width, code)
       clearError(liveTarget)

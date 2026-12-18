@@ -8,16 +8,29 @@
 //   MAP_MODE: EXPORTS
 // END_MODULE_CONTRACT
 // START_MODULE_MAP
+//   WRITE_FAILURE_TOKENS - native token to notice reason table for classified write failures.
 //   createDocumentOperations - isolated per-store coordinator; run/save/isBusy/invalidate.
 // END_MODULE_MAP
 // START_CHANGE_SUMMARY
 //   - C-FS-SAVE-DURABILITY-NOTICE: report uncertain durability without advancing the save checkpoint.
+//   - C-FS-SAVE-FAILURE-GUIDANCE T-003: classified native write failures become dedicated reasons.
 //   - 2026-12-05 C-EDITOR-MULTIWINDOW: commit the native adoption ticket before updating a saved tab's pathname and release or decline incomplete adoptions.
 //     Check the app Quit request around confirmation and save steps so an aborted request cannot finish closing its editors.
 //   LAST_CHANGE: 2026-11-10 C-SAVE-CLOSE-DATA-SAFETY: correlated writes and IME-first batch barrier.
 // END_CHANGE_SUMMARY
 import { documentOwner } from './documentSnapshot'
 import { captureDocumentFormat, sameDocumentFormat } from './documentFormat'
+
+// Native tokens (MT_DOCUMENT_*) of classified write failures and the reason each one reports.
+export const WRITE_FAILURE_TOKENS = Object.freeze([
+  ['MT_DOCUMENT_DESTINATION_HARD_LINKED', 'hard-linked'],
+  ['MT_DOCUMENT_WRITE_SANDBOX_DENIED', 'sandbox-denied'],
+  ['MT_DOCUMENT_WRITE_DENIED', 'permission-denied'],
+  ['MT_DOCUMENT_WRITE_READ_ONLY', 'read-only'],
+  ['MT_DOCUMENT_WRITE_DISK_FULL', 'disk-full'],
+  ['MT_DOCUMENT_WRITE_TARGET_IS_FOLDER', 'is-folder'],
+  ['MT_DOCUMENT_WRITE_LOCKED', 'locked']
+].map(Object.freeze))
 
 export const createDocumentOperations = deps => {
   let serial = 0
@@ -123,6 +136,8 @@ export const createDocumentOperations = deps => {
       if (message.includes('MT_DOCUMENT_WRITE_DURABILITY_UNCERTAIN')) {
         return result('failed', [owner], 'durability-uncertain', request)
       }
+      const writeFailure = WRITE_FAILURE_TOKENS.find(([token]) => message.includes(token))
+      if (writeFailure) return result('failed', [owner], writeFailure[1], request)
       return result('failed',[owner],'write-failed',request)
     } finally {
       try {

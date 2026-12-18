@@ -1147,48 +1147,6 @@ test.describe('model mutations while composition is active (R-6)', () => {
     )
   })
 
-  test('extension rewrite replaces the document and discards the preedit', async ({ page }) => {
-    const observedLegacyBehavior =
-      'Extension text.transform with no selection calls setMarkdown and replaces the whole document from the extension payload; the active composition is discarded, the rewritten document is loaded, and the later compositionend marks the tab dirty even though its markdown did not change.'
-    const desiredInvariant =
-      'An extension rewrite during composition must surface the conflict (the preedit is user work) instead of silently replacing the document; at minimum the discarded preedit must be visible/observable to the user.'
-
-    await installTauriShim(page)
-    await bootDocument(page)
-    await startComposition(page, PINYIN, 'type')
-    const errors: string[] = []
-    page.on('pageerror', (err) => errors.push(String(err)))
-    const rewritten = '# Rewritten by extension\n\nAgent text.\n'
-
-    // The ext handler only mutates the document it was prepared against;
-    // read the real rendered identity (tab id + documentToken) and bind.
-    const binding = await page.evaluate(() => {
-      const app = document.querySelector('#app') as any
-      const store = app.__vue_app__.config.globalProperties.$pinia._s.get('editor')
-      const tab = store.currentFile
-      return { documentId: tab?.id ?? null, documentGeneration: tab?.documentToken ?? null }
-    })
-    await page.evaluate(({ text, documentId, documentGeneration }) => {
-      ;(window as any).__bus.emit('ext-text-transform', { text, documentId, documentGeneration })
-    }, { text: rewritten, ...binding })
-    await expect.poll(async () => (await readStore(page)).activeMarkdown, { timeout: 8_000 })
-      .toBe(rewritten)
-    await dispatchRawCompositionEnd(page, '你好')
-
-    const after = await readStore(page)
-    const dom = await readDom(page)
-    expect(errors, 'extension rewrite path does not throw').toEqual([])
-    expect(after.activeMarkdown).toBe(rewritten)
-    expect(after.activeMarkdown ?? '').not.toContain(PINYIN)
-    expect(after.activeSaved, 'compositionend after the rewrite dirties the rewritten tab').toBe(false)
-    expect(dom.editorText ?? '').not.toContain(PINYIN)
-
-    test.info().annotations.push(
-      { type: 'observedLegacyBehavior', description: observedLegacyBehavior },
-      { type: 'desiredInvariant', description: desiredInvariant }
-    )
-  })
-
   test('history undo/reparse during composition drops the preedit', async ({ page }) => {
     const observedLegacyBehavior =
       'Undo runs the Muya history reparse while composition is active; the composing DOM text disappears and the store markdown is restored to a committed history state (never the preedit), and the later compositionend cannot bring the preedit back. No exception is thrown.'
