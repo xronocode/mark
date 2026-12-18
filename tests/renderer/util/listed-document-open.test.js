@@ -3,7 +3,7 @@
 //   PURPOSE: Verify that Recent and Pinned row opens carry their source and never fail silently.
 //   SCOPE: openListedDocument payload, refusal notice through the real editor store, and no duplicate for codes the native open reports itself.
 //   DEPENDS: util/listedDocumentOpen, store/editor, services/notification (mocked), i18n.
-//   LINKS: .grace/changes/active/C-RECENT-OPEN-ANY-WINDOW; V-M-011.
+//   LINKS: .grace/changes/archive/C-RECENT-OPEN-ANY-WINDOW; V-M-011.
 //   ROLE: TEST
 //   MAP_MODE: LOCALS
 // END_MODULE_CONTRACT

@@ -1,4 +1,4 @@
-<GraceChangePlan graceVersion="4.0" status="approved">
+<GraceChangePlan graceVersion="4.0" status="applied">
   <C-RECENT-OPEN-ANY-WINDOW>
     <IntentSummary>Mirror the verified Pinned open for Recent rows: the renderer names the list, the native open checks exact committed membership before allowing the saved-capability fallback in any editor window, and the renderer surfaces any refusal through the existing file-open notice.</IntentSummary>
     <BaselineAssertions>

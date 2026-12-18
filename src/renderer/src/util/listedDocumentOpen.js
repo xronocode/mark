@@ -4,7 +4,7 @@
 //   PURPOSE: Open a document from a Recent or Pinned list row through the native open and surface a failed open as a visible notice.
 //   SCOPE: one invoke of 'mt::open-file' carrying the row source, so the native side can verify list membership in any editor window; a refusal the native open does not report itself reaches the existing file-open failure notice.
 //   DEPENDS: window.electron.ipcRenderer (install-window-globals), store/editor (_notifyFileOpenError).
-//   LINKS: .grace/changes/active/C-RECENT-OPEN-ANY-WINDOW; src-tauri/src/m_v1_compat.rs verify_listed_open; bootstrap-ipc.js 'mt::open-file-failed'.
+//   LINKS: .grace/changes/archive/C-RECENT-OPEN-ANY-WINDOW; src-tauri/src/m_v1_compat.rs verify_listed_open; bootstrap-ipc.js 'mt::open-file-failed'.
 //   ROLE: RUNTIME
 //   MAP_MODE: EXPORTS
 // END_MODULE_CONTRACT
