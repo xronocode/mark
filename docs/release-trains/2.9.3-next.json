@@ -81,6 +81,497 @@
         "acceptance": {
           "status": "pending"
         }
+      },
+      {
+        "id": "C-FS-SAVE-FAILURE-GUIDANCE",
+        "summary": "When a save fails, Mark says why and what to do (no permission, read-only location, full disk or quota, a folder with the same name, a file held by another program, a hard-linked file, a macOS sandbox refusal) in all ten languages, and it removes hidden temporary files that an interrupted save left in the folder it just saved into. Which saves succeed is unchanged.",
+        "state": "queued",
+        "commits": [
+          "277cd63f406eaa9e572f16ca5aab4aa2974e0d38",
+          "4c11427e066b0f2e2ee85f91c8ea4fc04aed76a9",
+          "df235accc4b9b24d7389a3ec0345aa4d93ee25da",
+          "c9c10aa559b4f25c38ad3d5be50d9dc64400bcf7"
+        ],
+        "pullRequest": {
+          "number": 437,
+          "headSha": "c9c10aa559b4f25c38ad3d5be50d9dc64400bcf7",
+          "integrationMergeSha": "7ccfa17853e349853bf2b84e979ae9ee6d9ada21",
+          "mergeSha": "4acea2799676ad18fe3bc5db7ffd717959530888",
+          "checksEvidence": "https://github.com/xronocode/mark/pull/437/checks"
+        },
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "GitHub Actions required checks on the combined integration PR #444",
+              "result": "All required checks passed on the integration head, including backend and renderer unit jobs on macOS, Ubuntu and Windows, macOS renderer e2e, build (macos-arm64), release/governance, release/readiness and docs-security. One Windows renderer unit timeout in an unrelated test was rerun green.",
+              "date": "2026-12-18",
+              "build": "9467c2a33193138c1213669d42eb01614aed5c1e",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/50227207039"
+            },
+            {
+              "command": "Full renderer suite",
+              "result": "7470 passed, 0 failed.",
+              "date": "2026-12-17",
+              "build": "c9c10aa559b4f25c38ad3d5be50d9dc64400bcf7",
+              "evidence": "Local run on the PR head, described in the PR body"
+            },
+            {
+              "command": "cargo test --bin mark",
+              "result": "898 passed, 0 failed, 4 ignored.",
+              "date": "2026-12-17",
+              "build": "c9c10aa559b4f25c38ad3d5be50d9dc64400bcf7",
+              "evidence": "Local run on the PR head, described in the PR body"
+            },
+            {
+              "command": "grace lint --assertions current",
+              "result": "0 errors.",
+              "date": "2026-12-17",
+              "build": "c9c10aa559b4f25c38ad3d5be50d9dc64400bcf7",
+              "evidence": "Local run on the PR head, described in the PR body"
+            }
+          ],
+          "manual": [],
+          "intentionallyUnverified": [
+            {
+              "section": "manual",
+              "scenario": "Each failure notice and the stale staging cleanup through the user interface of an installed build",
+              "reason": "Covered by native and renderer tests before admission; the hand check is carried by the consolidated acceptance protocol on the dispatch build."
+            },
+            {
+              "section": "automatic",
+              "scenario": "The Windows sweep outside CI",
+              "reason": "The Windows sweep and error codes are covered by pure-function tests; the sweep itself is compiled and exercised only by the Windows CI jobs."
+            },
+            {
+              "section": "manual",
+              "scenario": "Owner acceptance on the train build",
+              "reason": "Reserved for the consolidated acceptance protocol on the dispatch build."
+            }
+          ]
+        },
+        "acceptance": {
+          "status": "pending"
+        }
+      },
+      {
+        "id": "C-LINK-REFUSAL-NOTICE",
+        "summary": "Following a link to a local file that Mark refuses to open, or that does not exist, shows a notice naming the file instead of doing nothing; a target inside the document folder offers Show in Finder, Explorer or folder. The link-opening policy is unchanged.",
+        "state": "queued",
+        "commits": [
+          "71ab7d40971e0c0980ea13fbd6d4c2683725baa8"
+        ],
+        "pullRequest": {
+          "number": 440,
+          "headSha": "71ab7d40971e0c0980ea13fbd6d4c2683725baa8",
+          "integrationMergeSha": "93338c32031e06dd28a84d2cfba10ac671b59652",
+          "mergeSha": "4acea2799676ad18fe3bc5db7ffd717959530888",
+          "checksEvidence": "https://github.com/xronocode/mark/pull/440/checks"
+        },
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "GitHub Actions required checks on the combined integration PR #444",
+              "result": "All required checks passed on the integration head, including backend and renderer unit jobs on macOS, Ubuntu and Windows, macOS renderer e2e, build (macos-arm64), release/governance, release/readiness and docs-security. One Windows renderer unit timeout in an unrelated test was rerun green.",
+              "date": "2026-12-18",
+              "build": "9467c2a33193138c1213669d42eb01614aed5c1e",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/50227207039"
+            },
+            {
+              "command": "cargo test --bin mark m_v1_compat::tests",
+              "result": "47 passed, including the new classification test.",
+              "date": "2026-12-16",
+              "build": "71ab7d40971e0c0980ea13fbd6d4c2683725baa8",
+              "evidence": "Local run on the PR head, described in the PR body"
+            },
+            {
+              "command": "Vitest suites for the link refusal notice, the editor store and locale keys",
+              "result": "All passed.",
+              "date": "2026-12-16",
+              "build": "71ab7d40971e0c0980ea13fbd6d4c2683725baa8",
+              "evidence": "Local run on the PR head, described in the PR body"
+            },
+            {
+              "command": "grace lint --assertions current",
+              "result": "0 errors; the change commands were run directly because the final run-commands hits the known C-EDITOR-MULTIWINDOW-REBASED merge-base check.",
+              "date": "2026-12-16",
+              "build": "71ab7d40971e0c0980ea13fbd6d4c2683725baa8",
+              "evidence": "Local run on the PR head, described in the PR body"
+            }
+          ],
+          "manual": [],
+          "intentionallyUnverified": [
+            {
+              "section": "manual",
+              "scenario": "Clicking a refused and a missing local link in an installed build",
+              "reason": "Covered by native and renderer tests before admission; the hand check is carried by the consolidated acceptance protocol on the dispatch build."
+            },
+            {
+              "section": "manual",
+              "scenario": "Owner acceptance on the train build",
+              "reason": "Reserved for the consolidated acceptance protocol on the dispatch build."
+            }
+          ]
+        },
+        "acceptance": {
+          "status": "pending"
+        }
+      },
+      {
+        "id": "C-WEBKIT-CLOSE-TEARDOWN",
+        "summary": "Closing an editor window on macOS no longer crashes Mark at random: the web view is stopped, switched to an empty page and detached through public WebKit API before its window is destroyed.",
+        "state": "queued",
+        "commits": [
+          "11bcc7660ce290e584cef679237ae6a1d9bf58aa"
+        ],
+        "pullRequest": {
+          "number": 441,
+          "headSha": "11bcc7660ce290e584cef679237ae6a1d9bf58aa",
+          "integrationMergeSha": "6abd577eaec13d27874ae4450eb5a3e481d96d48",
+          "mergeSha": "4acea2799676ad18fe3bc5db7ffd717959530888",
+          "checksEvidence": "https://github.com/xronocode/mark/pull/441/checks"
+        },
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "GitHub Actions required checks on the combined integration PR #444",
+              "result": "All required checks passed on the integration head, including backend and renderer unit jobs on macOS, Ubuntu and Windows, macOS renderer e2e, build (macos-arm64), release/governance, release/readiness and docs-security. One Windows renderer unit timeout in an unrelated test was rerun green.",
+              "date": "2026-12-18",
+              "build": "9467c2a33193138c1213669d42eb01614aed5c1e",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/50227207039"
+            },
+            {
+              "command": "Teardown and destroy ordering unit test",
+              "result": "Passed.",
+              "date": "2026-12-16",
+              "build": "11bcc7660ce290e584cef679237ae6a1d9bf58aa",
+              "evidence": "Local run on the PR head, described in the PR body"
+            }
+          ],
+          "manual": [
+            {
+              "scenario": "Open-and-close cycles on the same debug build in a macOS virtual machine, each cycle closing a second window and then the last window.",
+              "result": "Without the change 6 crashes in 106 cycles (212 closes) with the WebKit remote layer tree signature seen in 2.9.2; with the change 0 crashes and 0 new crash reports in 152 cycles (304 closes).",
+              "date": "2026-12-16",
+              "build": "Debug build from 11bcc7660ce290e584cef679237ae6a1d9bf58aa in a macOS virtual machine",
+              "evidence": "PR #441 body; run logs retained by the release operator"
+            }
+          ],
+          "intentionallyUnverified": [
+            {
+              "section": "manual",
+              "scenario": "Release builds, Windows and Linux, and the dirty Save and Close prompt path",
+              "reason": "The Windows and Linux paths are unchanged; the release-build and dirty-close checks are carried by the consolidated acceptance protocol on the dispatch build."
+            },
+            {
+              "section": "manual",
+              "scenario": "Owner acceptance on the train build",
+              "reason": "Reserved for the consolidated acceptance protocol on the dispatch build."
+            }
+          ]
+        },
+        "acceptance": {
+          "status": "pending"
+        }
+      },
+      {
+        "id": "C-AGENT-CLI",
+        "summary": "mark cli lets scripts and coding agents ask a running Mark what is open and navigate it (status, workspaces, docs, active, open, goto) with stable JSON output and documented exit codes, over a local channel only the user account can open; it starts Mark when closed and reports not supported in the Mac App Store edition.",
+        "state": "queued",
+        "commits": [
+          "fda4d3e6e79dd2665b7b5a574011d2dfeb042370",
+          "1b5f5069fb76be8079ed153126c7759fa5dbf767",
+          "f254b999b9daa544bbac592501cafa189497085d",
+          "a126469ad38f129ad2f796e53e5b1f520a78e723",
+          "4b19f79bab066c0f9e448f14f4fd4492fb03ef45",
+          "e1f3a4807df47c021708bc7d2d6672e855111d29",
+          "a19bc10f021866bc23835d98c8c790e29cc5908e",
+          "f195c7ebcc7b34e5892c3770a5e7637db1cac81a",
+          "89f95f599bcc6c525d0cc3cb91bacaa11059b3e6",
+          "0338b1c6ddfefce82490877221e322b0ec342ada",
+          "8ab68e7884b4a9b450a122a5fd953d3cd664741e",
+          "d1fd8f74c5e8f8b8c7d3955775486149e515027e",
+          "7bcfd6eef7c62bfef4cd886f1797ee5caecac6fd"
+        ],
+        "pullRequest": {
+          "number": 442,
+          "headSha": "7bcfd6eef7c62bfef4cd886f1797ee5caecac6fd",
+          "integrationMergeSha": "c6c4f68b31ea11911309b2cbcc7bdd6feb012b1a",
+          "mergeSha": "4acea2799676ad18fe3bc5db7ffd717959530888",
+          "checksEvidence": "https://github.com/xronocode/mark/pull/442/checks"
+        },
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "GitHub Actions required checks on the combined integration PR #444",
+              "result": "All required checks passed on the integration head, including backend and renderer unit jobs on macOS, Ubuntu and Windows, macOS renderer e2e, build (macos-arm64), release/governance, release/readiness and docs-security. One Windows renderer unit timeout in an unrelated test was rerun green.",
+              "date": "2026-12-18",
+              "build": "9467c2a33193138c1213669d42eb01614aed5c1e",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/50227207039"
+            },
+            {
+              "command": "cargo test --bin mark (desktop) and with --features app-store",
+              "result": "933 passed, 0 failed; 828 passed, 0 failed.",
+              "date": "2026-12-16",
+              "build": "7bcfd6eef7c62bfef4cd886f1797ee5caecac6fd",
+              "evidence": "Local run on the PR head, described in the PR body"
+            },
+            {
+              "command": "Vitest with the coverage gate",
+              "result": "7481 passed, 0 failed in 473 files.",
+              "date": "2026-12-16",
+              "build": "7bcfd6eef7c62bfef4cd886f1797ee5caecac6fd",
+              "evidence": "Local run on the PR head, described in the PR body"
+            },
+            {
+              "command": "tools/cli-e2e.mjs real-app end-to-end run in the QA virtual machine with guest-side keyboard input",
+              "result": "26 of 26 steps passed on 3 of 3 consecutive runs.",
+              "date": "2026-12-16",
+              "build": "7bcfd6eef7c62bfef4cd886f1797ee5caecac6fd",
+              "evidence": "Local run on the PR head, described in the PR body"
+            },
+            {
+              "command": "Windows backend tests (MSVC) and the mark cli scenario through the named pipe",
+              "result": "114 passed; scenario 18 of 18.",
+              "date": "2026-12-16",
+              "build": "7bcfd6eef7c62bfef4cd886f1797ee5caecac6fd",
+              "evidence": "Local run on the PR head, described in the PR body"
+            },
+            {
+              "command": "npm run build, npm run typecheck:ipc, tauri build --debug; grace lint --assertions current after archiving",
+              "result": "Green; 0 errors.",
+              "date": "2026-12-16",
+              "build": "7bcfd6eef7c62bfef4cd886f1797ee5caecac6fd",
+              "evidence": "Local run on the PR head, described in the PR body"
+            }
+          ],
+          "manual": [],
+          "intentionallyUnverified": [
+            {
+              "section": "automatic",
+              "scenario": "GUI-driven steps on Windows (Open Folder panel, typed dirty buffer, outside-workspace open)",
+              "reason": "Recorded as a gap in the archived bundle; the Windows run covered the named-pipe scenario only."
+            },
+            {
+              "section": "manual",
+              "scenario": "mark cli against an installed release build",
+              "reason": "The end-to-end runs used a built app in the QA virtual machine; the installed-build check is carried by the consolidated acceptance protocol on the dispatch build."
+            },
+            {
+              "section": "manual",
+              "scenario": "Owner acceptance on the train build",
+              "reason": "Reserved for the consolidated acceptance protocol on the dispatch build."
+            }
+          ]
+        },
+        "acceptance": {
+          "status": "pending"
+        }
+      },
+      {
+        "id": "C-SEC-HYGIENE-V293",
+        "summary": "Diagram SVG output is sanitized before it is shown, so scripts, event handlers and outside resources in diagram output cannot reach the editor; the unused pandoc export bridge is removed; the stats gateway package lookup accepts only platform keys it owns.",
+        "state": "queued",
+        "commits": [
+          "6510d09fe4d5cfd9130f1ab80dce60f19bfe1b8c",
+          "1ebbc002e63c76396d83be56ad4e023598f92036"
+        ],
+        "pullRequest": {
+          "number": 444,
+          "branch": "fix/293-security",
+          "mergeSha": "4acea2799676ad18fe3bc5db7ffd717959530888",
+          "checksEvidence": "https://github.com/xronocode/mark/pull/444/checks"
+        },
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "GitHub Actions required checks on the combined integration PR #444",
+              "result": "All required checks passed on the integration head, including backend and renderer unit jobs on macOS, Ubuntu and Windows, macOS renderer e2e, build (macos-arm64), release/governance, release/readiness and docs-security. One Windows renderer unit timeout in an unrelated test was rerun green.",
+              "date": "2026-12-18",
+              "build": "9467c2a33193138c1213669d42eb01614aed5c1e",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/50227207039"
+            },
+            {
+              "command": "Renderer and tools suites",
+              "result": "7485 passed, 0 failed.",
+              "date": "2026-12-17",
+              "build": "6510d09fe4d5cfd9130f1ab80dce60f19bfe1b8c",
+              "evidence": "Local run, recorded in the commit message and the archived bundle"
+            },
+            {
+              "command": "cargo test --bin mark and with --features app-store",
+              "result": "931 passed, 0 failed; 828 passed, 0 failed.",
+              "date": "2026-12-17",
+              "build": "6510d09fe4d5cfd9130f1ab80dce60f19bfe1b8c",
+              "evidence": "Local run, recorded in the commit message and the archived bundle"
+            },
+            {
+              "command": "Playwright diagram render and theme specs (chromium)",
+              "result": "17 of 17 passed.",
+              "date": "2026-12-17",
+              "build": "6510d09fe4d5cfd9130f1ab80dce60f19bfe1b8c",
+              "evidence": "Local run, recorded in the commit message and the archived bundle"
+            }
+          ],
+          "manual": [],
+          "intentionallyUnverified": [
+            {
+              "section": "automatic",
+              "scenario": "The stats gateway Worker in production",
+              "reason": "The Worker is not redeployed by this change."
+            },
+            {
+              "section": "manual",
+              "scenario": "Diagram rendering and the missing pandoc export in an installed build",
+              "reason": "The hand check is carried by the consolidated acceptance protocol on the dispatch build."
+            },
+            {
+              "section": "manual",
+              "scenario": "Owner acceptance on the train build",
+              "reason": "Reserved for the consolidated acceptance protocol on the dispatch build."
+            }
+          ]
+        },
+        "acceptance": {
+          "status": "pending"
+        }
+      },
+      {
+        "id": "C-REMOVE-LOCAL-SERVER",
+        "summary": "Mark no longer opens a network listener: the local 127.0.0.1 live server, the live document push from agents and the extension gallery are removed, Advanced settings no longer lists Extensions, and the first launch removes the stale discovery file and stored pairing records once. The privacy statement now says the update check is the only network activity.",
+        "state": "queued",
+        "commits": [
+          "f190eace6925182acc2115af46a1611fde79bff6",
+          "30c90989703155c49a0f6173d2903135a5087ecf",
+          "9467c2a33193138c1213669d42eb01614aed5c1e"
+        ],
+        "pullRequest": {
+          "number": 444,
+          "branch": "fix/293-security",
+          "mergeSha": "4acea2799676ad18fe3bc5db7ffd717959530888",
+          "checksEvidence": "https://github.com/xronocode/mark/pull/444/checks"
+        },
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "GitHub Actions required checks on the combined integration PR #444",
+              "result": "All required checks passed on the integration head, including backend and renderer unit jobs on macOS, Ubuntu and Windows, macOS renderer e2e, build (macos-arm64), release/governance, release/readiness and docs-security. One Windows renderer unit timeout in an unrelated test was rerun green. The integration commit 9467c2a3 moved the custom CSS e2e step to its new row index after the Extensions row left.",
+              "date": "2026-12-18",
+              "build": "9467c2a33193138c1213669d42eb01614aed5c1e",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/50227207039"
+            },
+            {
+              "command": "Renderer and tools suites with the coverage gate",
+              "result": "7337 passed, 0 failed.",
+              "date": "2026-12-17",
+              "build": "f190eace6925182acc2115af46a1611fde79bff6",
+              "evidence": "Local run, recorded in the commit message and the archived bundle"
+            },
+            {
+              "command": "cargo test --bin mark and with --features app-store",
+              "result": "796 passed, 0 failed; 693 passed, 0 failed.",
+              "date": "2026-12-17",
+              "build": "f190eace6925182acc2115af46a1611fde79bff6",
+              "evidence": "Local run, recorded in the commit message and the archived bundle"
+            },
+            {
+              "command": "npm run build, npm run typecheck:ipc",
+              "result": "Green.",
+              "date": "2026-12-17",
+              "build": "f190eace6925182acc2115af46a1611fde79bff6",
+              "evidence": "Local run, recorded in the commit message and the archived bundle"
+            }
+          ],
+          "manual": [],
+          "intentionallyUnverified": [
+            {
+              "section": "manual",
+              "scenario": "Upgrade from 2.9.2 with a live endpoint file and installed extensions on disk",
+              "reason": "The one-time cleanup is covered by tests; the upgrade check on a real profile is carried by the consolidated acceptance protocol on the dispatch build."
+            },
+            {
+              "section": "manual",
+              "scenario": "Owner acceptance on the train build",
+              "reason": "Reserved for the consolidated acceptance protocol on the dispatch build."
+            }
+          ]
+        },
+        "acceptance": {
+          "status": "pending"
+        }
+      },
+      {
+        "id": "C-RECENT-OPEN-ANY-WINDOW",
+        "summary": "Clicking a file in Recent opens it in every Mark window, including a window opened after the first one was closed; when Mark cannot get access to a file from Recent or Pinned it shows a notice instead of staying silent.",
+        "state": "queued",
+        "commits": [
+          "2ff15348b474cf87c283a1487a72c3bfc22e6229"
+        ],
+        "pullRequest": {
+          "number": 445,
+          "headSha": "fa721e50fa5e9209682120f4cfa986b5d0c3a368",
+          "mergeSha": "2ff15348b474cf87c283a1487a72c3bfc22e6229",
+          "checksEvidence": "https://github.com/xronocode/mark/pull/445/checks"
+        },
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "GitHub Actions required checks on PR #445",
+              "result": "All required checks passed (status check, release/governance, release/readiness, docs-security), including macOS renderer e2e.",
+              "date": "2026-12-18",
+              "build": "fa721e50fa5e9209682120f4cfa986b5d0c3a368",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/50273981884"
+            },
+            {
+              "command": "cargo test m_v1_compat and the recent, pinned, capability and listed_open filters",
+              "result": "50 passed in m_v1_compat; the other filters all passed.",
+              "date": "2026-12-18",
+              "build": "fa721e50fa5e9209682120f4cfa986b5d0c3a368",
+              "evidence": "Local run on the PR head, described in the PR body"
+            },
+            {
+              "command": "Full renderer suite with coverage",
+              "result": "7432 passed, 3 failed; the 3 failures were timeouts in unrelated files under load and passed 20 of 20 when rerun alone.",
+              "date": "2026-12-18",
+              "build": "fa721e50fa5e9209682120f4cfa986b5d0c3a368",
+              "evidence": "Local run on the PR head, described in the PR body"
+            },
+            {
+              "command": "Playwright sidebar-tree-redesign and welcome (chromium), sidebar-tree-redesign (webkit-tree)",
+              "result": "36 of 36 and 27 of 27 passed.",
+              "date": "2026-12-18",
+              "build": "fa721e50fa5e9209682120f4cfa986b5d0c3a368",
+              "evidence": "Local run on the PR head, described in the PR body"
+            },
+            {
+              "command": "grace lint --change C-RECENT-OPEN-ANY-WINDOW --assertions final --run-commands; grace lint --assertions current",
+              "result": "5 of 5 commands passed, 0 errors.",
+              "date": "2026-12-18",
+              "build": "fa721e50fa5e9209682120f4cfa986b5d0c3a368",
+              "evidence": "Local run on the PR head, described in the PR body"
+            }
+          ],
+          "manual": [],
+          "intentionallyUnverified": [
+            {
+              "section": "automatic",
+              "scenario": "The full native open command path",
+              "reason": "It needs a running Tauri app; the capability decision is tested as a pure function."
+            },
+            {
+              "section": "manual",
+              "scenario": "Recent open in a second window of an installed build",
+              "reason": "The hand check is carried by the consolidated acceptance protocol on the dispatch build."
+            },
+            {
+              "section": "manual",
+              "scenario": "Owner acceptance on the train build",
+              "reason": "Reserved for the consolidated acceptance protocol on the dispatch build."
+            }
+          ]
+        },
+        "acceptance": {
+          "status": "pending"
+        }
       }
     ],
     "operational": [
@@ -243,6 +734,417 @@
             }
           ]
         }
+      },
+      {
+        "id": "C-SETTINGS-ONLY-NEW-WINDOW",
+        "summary": "Tests cover File > New Window when only the Settings window is open. No product change.",
+        "commits": [
+          "5083ead6ea9b6a8b13562842e723db28c62f06f9"
+        ],
+        "pullRequest": {
+          "number": 436,
+          "headSha": "5efc4dcea6cf3fbf3d802ba87d4c0d4dc4e40f40",
+          "integrationMergeSha": "7e1866d88af2bc4ef96c85bdd97d8616e3f7ce98",
+          "mergeSha": "4acea2799676ad18fe3bc5db7ffd717959530888",
+          "checksEvidence": "https://github.com/xronocode/mark/pull/436/checks"
+        },
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "GitHub Actions required checks on the combined integration PR #444",
+              "result": "All required checks passed on the integration head, including backend and renderer unit jobs on macOS, Ubuntu and Windows, macOS renderer e2e, build (macos-arm64), release/governance, release/readiness and docs-security. One Windows renderer unit timeout in an unrelated test was rerun green.",
+              "date": "2026-12-18",
+              "build": "9467c2a33193138c1213669d42eb01614aed5c1e",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/50227207039"
+            },
+            {
+              "command": "cargo test --bin mark for the three new tests",
+              "result": "3 passed.",
+              "date": "2026-12-16",
+              "build": "5083ead6ea9b6a8b13562842e723db28c62f06f9",
+              "evidence": "Local run on the PR head, described in the PR body"
+            }
+          ],
+          "manual": [
+            {
+              "scenario": "Installed-style macOS build in a virtual machine: close the editor with Settings open, then File > New Window.",
+              "result": "A rendered editor window opened.",
+              "date": "2026-12-16",
+              "build": "Installed-style macOS build from 5083ead6ea9b6a8b13562842e723db28c62f06f9 in a virtual machine",
+              "evidence": "PR #436 body; screenshot retained by the release operator"
+            }
+          ],
+          "intentionallyUnverified": []
+        }
+      },
+      {
+        "id": "OPS-SPEC-AGENT-CLI-432",
+        "summary": "The approved C-AGENT-CLI change spec and plan for mark cli. Specification only.",
+        "commits": [
+          "051ec305c60dd7d9a003a435ca6ecdab586981ca"
+        ],
+        "pullRequest": {
+          "number": 432,
+          "headSha": "051ec305c60dd7d9a003a435ca6ecdab586981ca",
+          "integrationMergeSha": "c6c4f68b31ea11911309b2cbcc7bdd6feb012b1a",
+          "mergeSha": "4acea2799676ad18fe3bc5db7ffd717959530888",
+          "checksEvidence": "https://github.com/xronocode/mark/pull/432/checks"
+        },
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "GitHub Actions required checks on the combined integration PR #444",
+              "result": "All required checks passed on the integration head, including backend and renderer unit jobs on macOS, Ubuntu and Windows, macOS renderer e2e, build (macos-arm64), release/governance, release/readiness and docs-security. One Windows renderer unit timeout in an unrelated test was rerun green.",
+              "date": "2026-12-18",
+              "build": "9467c2a33193138c1213669d42eb01614aed5c1e",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/50227207039"
+            }
+          ],
+          "manual": [],
+          "intentionallyUnverified": [
+            {
+              "section": "manual",
+              "scenario": "Application behaviour",
+              "reason": "Specification only: the change adds the spec and plan and alters no runtime path."
+            }
+          ]
+        }
+      },
+      {
+        "id": "OPS-SPEC-SECURITY-443",
+        "summary": "The C-REMOVE-LOCAL-SERVER and C-SEC-HYGIENE-V293 change specs and plans, drafted and then approved. Specification only.",
+        "commits": [
+          "3bb5d44d7dab0814dbbb74a3ae72649b3fc7e4ef",
+          "b762c8f4615200f8c41f341c5bfde4113a32f89f"
+        ],
+        "pullRequest": {
+          "number": 443,
+          "headSha": "b762c8f4615200f8c41f341c5bfde4113a32f89f",
+          "integrationMergeSha": "c6c4f68b31ea11911309b2cbcc7bdd6feb012b1a",
+          "mergeSha": "4acea2799676ad18fe3bc5db7ffd717959530888",
+          "checksEvidence": "https://github.com/xronocode/mark/pull/443/checks"
+        },
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "GitHub Actions required checks on the combined integration PR #444",
+              "result": "All required checks passed on the integration head, including backend and renderer unit jobs on macOS, Ubuntu and Windows, macOS renderer e2e, build (macos-arm64), release/governance, release/readiness and docs-security. One Windows renderer unit timeout in an unrelated test was rerun green.",
+              "date": "2026-12-18",
+              "build": "9467c2a33193138c1213669d42eb01614aed5c1e",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/50227207039"
+            },
+            {
+              "command": "grace lint --assertions current",
+              "result": "0 errors.",
+              "date": "2026-12-16",
+              "build": "b762c8f4615200f8c41f341c5bfde4113a32f89f",
+              "evidence": "Local run on the PR head, described in the PR body"
+            }
+          ],
+          "manual": [],
+          "intentionallyUnverified": [
+            {
+              "section": "manual",
+              "scenario": "Application behaviour",
+              "reason": "Specification only: the change adds specs and plans and alters no runtime path."
+            }
+          ]
+        }
+      },
+      {
+        "id": "OPS-DEPS-CARGO-MINOR-438",
+        "summary": "Rust minor dependency group from #416 (Tauri 2.13 crates and tauri-plugin-dialog 2.9), with the direct rfd dependency moved to 0.18 so one copy builds on Linux. #438 supersedes #416.",
+        "commits": [
+          "fbcb441a79f1544452b61a723bfdd2e698cd066b",
+          "5adae52b791f77b549914e921d39965f3a38afcd"
+        ],
+        "pullRequest": {
+          "number": 438,
+          "headSha": "5adae52b791f77b549914e921d39965f3a38afcd",
+          "integrationMergeSha": "47f903d6a39ddfab2e9144e64b34dc8ab2b10cd4",
+          "mergeSha": "47f903d6a39ddfab2e9144e64b34dc8ab2b10cd4",
+          "checksEvidence": "https://github.com/xronocode/mark/pull/438/checks"
+        },
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "GitHub Actions required checks on the combined integration PR #444",
+              "result": "All required checks passed on the integration head, including backend and renderer unit jobs on macOS, Ubuntu and Windows, macOS renderer e2e, build (macos-arm64), release/governance, release/readiness and docs-security. One Windows renderer unit timeout in an unrelated test was rerun green.",
+              "date": "2026-12-18",
+              "build": "9467c2a33193138c1213669d42eb01614aed5c1e",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/50227207039"
+            },
+            {
+              "command": "cargo check --locked --tests; cargo test --locked --bin mark on macOS",
+              "result": "Builds; 884 passed, 0 failed, 3 ignored.",
+              "date": "2026-12-16",
+              "build": "5adae52b791f77b549914e921d39965f3a38afcd",
+              "evidence": "Local run on the PR head, described in the PR body"
+            }
+          ],
+          "manual": [],
+          "intentionallyUnverified": [
+            {
+              "section": "manual",
+              "scenario": "Application behaviour",
+              "reason": "Dependency update: covered by the full CI run on the integration head."
+            }
+          ]
+        }
+      },
+      {
+        "id": "OPS-DEPS-NPM-ROOT-MINOR-439",
+        "summary": "npm root minor dependency group from #423 (12 updates, including the Tauri 2.13 API and CLI), with the build-artifact test now reading the Tauri CLI version from the lockfile. #439 supersedes #423.",
+        "commits": [
+          "e23d709ecf6ed83f20508cb138ea5563c2f4f58b",
+          "4bf51c260a7afeee5962078732497d36f1c5a3f3"
+        ],
+        "pullRequest": {
+          "number": 439,
+          "headSha": "4bf51c260a7afeee5962078732497d36f1c5a3f3",
+          "integrationMergeSha": "fb73a0a1fa195a998d15d26bda07a02bbf4ce9cb",
+          "mergeSha": "fb73a0a1fa195a998d15d26bda07a02bbf4ce9cb",
+          "checksEvidence": "https://github.com/xronocode/mark/pull/439/checks"
+        },
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "GitHub Actions required checks on the combined integration PR #444",
+              "result": "All required checks passed on the integration head, including backend and renderer unit jobs on macOS, Ubuntu and Windows, macOS renderer e2e, build (macos-arm64), release/governance, release/readiness and docs-security. One Windows renderer unit timeout in an unrelated test was rerun green.",
+              "date": "2026-12-18",
+              "build": "9467c2a33193138c1213669d42eb01614aed5c1e",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/50227207039"
+            },
+            {
+              "command": "vitest run tests/tools/build-test-artifact.test.mjs",
+              "result": "63 of 63 passed after the fix.",
+              "date": "2026-12-16",
+              "build": "4bf51c260a7afeee5962078732497d36f1c5a3f3",
+              "evidence": "Local run on the PR head, described in the PR body"
+            }
+          ],
+          "manual": [],
+          "intentionallyUnverified": [
+            {
+              "section": "manual",
+              "scenario": "Application behaviour",
+              "reason": "Dependency update: covered by the full CI run on the integration head."
+            }
+          ]
+        }
+      },
+      {
+        "id": "OPS-DEPENDABOT-413",
+        "summary": "Update cookie from 0.18.1 to 0.18.4.",
+        "commits": [
+          "5363c289d628a8ed67dc7b84e02649e1d2ec903c"
+        ],
+        "pullRequest": {
+          "number": 413,
+          "headSha": "5363c289d628a8ed67dc7b84e02649e1d2ec903c",
+          "integrationMergeSha": "b9c01a24759c5989cecfd2b8bbbd8fce0b5c848f",
+          "mergeSha": "4acea2799676ad18fe3bc5db7ffd717959530888",
+          "checksEvidence": "https://github.com/xronocode/mark/pull/413/checks"
+        },
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "GitHub Actions required checks on the combined integration PR #444",
+              "result": "All required checks passed on the integration head, including backend and renderer unit jobs on macOS, Ubuntu and Windows, macOS renderer e2e, build (macos-arm64), release/governance, release/readiness and docs-security. One Windows renderer unit timeout in an unrelated test was rerun green.",
+              "date": "2026-12-18",
+              "build": "9467c2a33193138c1213669d42eb01614aed5c1e",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/50227207039"
+            }
+          ],
+          "manual": [],
+          "intentionallyUnverified": [
+            {
+              "section": "manual",
+              "scenario": "Application behaviour",
+              "reason": "Dependency update: covered by the full CI run on the integration head."
+            }
+          ]
+        }
+      },
+      {
+        "id": "OPS-DEPENDABOT-420",
+        "summary": "Update the Rust patch group (7 updates).",
+        "commits": [
+          "fb6d41bb7d9e99c1d78c92e7fcf68b01bd77f120"
+        ],
+        "pullRequest": {
+          "number": 420,
+          "headSha": "fb6d41bb7d9e99c1d78c92e7fcf68b01bd77f120",
+          "integrationMergeSha": "0ab37375b7e1554e64bb8a7099f2497ec208e5cb",
+          "mergeSha": "4acea2799676ad18fe3bc5db7ffd717959530888",
+          "checksEvidence": "https://github.com/xronocode/mark/pull/420/checks"
+        },
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "GitHub Actions required checks on the combined integration PR #444",
+              "result": "All required checks passed on the integration head, including backend and renderer unit jobs on macOS, Ubuntu and Windows, macOS renderer e2e, build (macos-arm64), release/governance, release/readiness and docs-security. One Windows renderer unit timeout in an unrelated test was rerun green.",
+              "date": "2026-12-18",
+              "build": "9467c2a33193138c1213669d42eb01614aed5c1e",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/50227207039"
+            }
+          ],
+          "manual": [],
+          "intentionallyUnverified": [
+            {
+              "section": "manual",
+              "scenario": "Application behaviour",
+              "reason": "Dependency update: covered by the full CI run on the integration head."
+            }
+          ]
+        }
+      },
+      {
+        "id": "OPS-DEPENDABOT-422",
+        "summary": "Update the npm root patch group (4 updates).",
+        "commits": [
+          "00f4dba3ab15f08ad19733e08cff4f5f9cf36282"
+        ],
+        "pullRequest": {
+          "number": 422,
+          "headSha": "00f4dba3ab15f08ad19733e08cff4f5f9cf36282",
+          "integrationMergeSha": "bb1931074352350ed5421420840673ce156bb5d9",
+          "mergeSha": "4acea2799676ad18fe3bc5db7ffd717959530888",
+          "checksEvidence": "https://github.com/xronocode/mark/pull/422/checks"
+        },
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "GitHub Actions required checks on the combined integration PR #444",
+              "result": "All required checks passed on the integration head, including backend and renderer unit jobs on macOS, Ubuntu and Windows, macOS renderer e2e, build (macos-arm64), release/governance, release/readiness and docs-security. One Windows renderer unit timeout in an unrelated test was rerun green.",
+              "date": "2026-12-18",
+              "build": "9467c2a33193138c1213669d42eb01614aed5c1e",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/50227207039"
+            }
+          ],
+          "manual": [],
+          "intentionallyUnverified": [
+            {
+              "section": "manual",
+              "scenario": "Application behaviour",
+              "reason": "Dependency update: covered by the full CI run on the integration head."
+            }
+          ]
+        }
+      },
+      {
+        "id": "OPS-DEPENDABOT-428",
+        "summary": "Update the stats gateway Wrangler tool from 4.169.0 to 4.173.1.",
+        "commits": [
+          "2a5854a19aa0b1de3df514f1b5148f4400e39d98"
+        ],
+        "pullRequest": {
+          "number": 428,
+          "headSha": "2a5854a19aa0b1de3df514f1b5148f4400e39d98",
+          "integrationMergeSha": "cd052103689fbc4457cf976e8611ec6e38056e7c",
+          "mergeSha": "4acea2799676ad18fe3bc5db7ffd717959530888",
+          "checksEvidence": "https://github.com/xronocode/mark/pull/428/checks"
+        },
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "GitHub Actions required checks on the combined integration PR #444",
+              "result": "All required checks passed on the integration head, including backend and renderer unit jobs on macOS, Ubuntu and Windows, macOS renderer e2e, build (macos-arm64), release/governance, release/readiness and docs-security. One Windows renderer unit timeout in an unrelated test was rerun green.",
+              "date": "2026-12-18",
+              "build": "9467c2a33193138c1213669d42eb01614aed5c1e",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/50227207039"
+            }
+          ],
+          "manual": [],
+          "intentionallyUnverified": [
+            {
+              "section": "manual",
+              "scenario": "Application behaviour",
+              "reason": "Tooling update for the stats gateway; not part of the app."
+            }
+          ]
+        }
+      },
+      {
+        "id": "OPS-2.9.3-ADMISSIONS",
+        "summary": "Train admission commits for 2.9.3-next that reached main through the integration branch.",
+        "commits": [
+          "31d57265bff0b41c29bd19b292c0c2a89f51f3a6"
+        ],
+        "pullRequest": "https://github.com/xronocode/mark/pull/444",
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "GitHub Actions required checks on the combined integration PR #444",
+              "result": "All required checks passed on the integration head, including backend and renderer unit jobs on macOS, Ubuntu and Windows, macOS renderer e2e, build (macos-arm64), release/governance, release/readiness and docs-security. One Windows renderer unit timeout in an unrelated test was rerun green.",
+              "date": "2026-12-18",
+              "build": "9467c2a33193138c1213669d42eb01614aed5c1e",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/50227207039"
+            }
+          ],
+          "manual": [],
+          "intentionallyUnverified": [
+            {
+              "section": "manual",
+              "scenario": "Application behaviour",
+              "reason": "Bookkeeping only: the commits change the train ledgers and no product file."
+            }
+          ]
+        }
+      },
+      {
+        "id": "OPS-INTEGRATION-444",
+        "summary": "Merge commits of the 2.9.3 integration through #444: each pull request merged into integ/2.9.3 with its own commits, branch-sync merges with conflict resolution in the .grace registries and regenerated lockfiles, and the merge into main.",
+        "commits": [
+          "e19ec392f7ff3402193d89d8b9d16cce20550584",
+          "a31d621f4ded7d6e3b1617a2fa34dce88f60a471",
+          "5efc4dcea6cf3fbf3d802ba87d4c0d4dc4e40f40",
+          "d2b85741251a96ffdba8f936416d02993502f69d",
+          "7ccfa17853e349853bf2b84e979ae9ee6d9ada21",
+          "7e1866d88af2bc4ef96c85bdd97d8616e3f7ce98",
+          "6abd577eaec13d27874ae4450eb5a3e481d96d48",
+          "93338c32031e06dd28a84d2cfba10ac671b59652",
+          "c6c4f68b31ea11911309b2cbcc7bdd6feb012b1a",
+          "47f903d6a39ddfab2e9144e64b34dc8ab2b10cd4",
+          "fb73a0a1fa195a998d15d26bda07a02bbf4ce9cb",
+          "b9c01a24759c5989cecfd2b8bbbd8fce0b5c848f",
+          "0ab37375b7e1554e64bb8a7099f2497ec208e5cb",
+          "bb1931074352350ed5421420840673ce156bb5d9",
+          "cd052103689fbc4457cf976e8611ec6e38056e7c",
+          "4acea2799676ad18fe3bc5db7ffd717959530888"
+        ],
+        "pullRequest": {
+          "number": 444,
+          "headSha": "9467c2a33193138c1213669d42eb01614aed5c1e",
+          "mergeSha": "4acea2799676ad18fe3bc5db7ffd717959530888",
+          "checksEvidence": "https://github.com/xronocode/mark/pull/444/checks"
+        },
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "GitHub Actions required checks on the combined integration PR #444",
+              "result": "All required checks passed on the integration head, including backend and renderer unit jobs on macOS, Ubuntu and Windows, macOS renderer e2e, build (macos-arm64), release/governance, release/readiness and docs-security. One Windows renderer unit timeout in an unrelated test was rerun green.",
+              "date": "2026-12-18",
+              "build": "9467c2a33193138c1213669d42eb01614aed5c1e",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/50227207039"
+            },
+            {
+              "command": "grace lint --assertions current; npm run release:readiness; npm run release:governance; cargo check --locked --all-targets",
+              "result": "0 errors; both release checks passed; build green.",
+              "date": "2026-12-18",
+              "build": "9467c2a33193138c1213669d42eb01614aed5c1e",
+              "evidence": "Local run on the integration head, described in the PR body"
+            }
+          ],
+          "manual": [],
+          "intentionallyUnverified": [
+            {
+              "section": "manual",
+              "scenario": "Application behaviour",
+              "reason": "Merge commits carry no change beyond the admitted items and the recorded conflict resolutions."
+            }
+          ]
+        }
       }
     ],
     "notPresent": []
@@ -252,10 +1154,199 @@
     "throughInclusive": null,
     "entries": [
       {
+        "sha": "5363c289d628a8ed67dc7b84e02649e1d2ec903c",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-DEPENDABOT-413"
+        ]
+      },
+      {
+        "sha": "fbcb441a79f1544452b61a723bfdd2e698cd066b",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-DEPS-CARGO-MINOR-438"
+        ]
+      },
+      {
+        "sha": "fb6d41bb7d9e99c1d78c92e7fcf68b01bd77f120",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-DEPENDABOT-420"
+        ]
+      },
+      {
+        "sha": "2a5854a19aa0b1de3df514f1b5148f4400e39d98",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-DEPENDABOT-428"
+        ]
+      },
+      {
+        "sha": "00f4dba3ab15f08ad19733e08cff4f5f9cf36282",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-DEPENDABOT-422"
+        ]
+      },
+      {
+        "sha": "e23d709ecf6ed83f20508cb138ea5563c2f4f58b",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-DEPS-NPM-ROOT-MINOR-439"
+        ]
+      },
+      {
         "sha": "7e6154b21ec6932013c83b996d8e5761d1e9272c",
         "classification": "operational",
         "itemIds": [
           "OPS-2.9.2-RECORD"
+        ]
+      },
+      {
+        "sha": "051ec305c60dd7d9a003a435ca6ecdab586981ca",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-SPEC-AGENT-CLI-432"
+        ]
+      },
+      {
+        "sha": "5083ead6ea9b6a8b13562842e723db28c62f06f9",
+        "classification": "operational",
+        "itemIds": [
+          "C-SETTINGS-ONLY-NEW-WINDOW"
+        ]
+      },
+      {
+        "sha": "5adae52b791f77b549914e921d39965f3a38afcd",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-DEPS-CARGO-MINOR-438"
+        ]
+      },
+      {
+        "sha": "4bf51c260a7afeee5962078732497d36f1c5a3f3",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-DEPS-NPM-ROOT-MINOR-439"
+        ]
+      },
+      {
+        "sha": "71ab7d40971e0c0980ea13fbd6d4c2683725baa8",
+        "classification": "user-facing",
+        "itemIds": [
+          "C-LINK-REFUSAL-NOTICE"
+        ]
+      },
+      {
+        "sha": "fda4d3e6e79dd2665b7b5a574011d2dfeb042370",
+        "classification": "user-facing",
+        "itemIds": [
+          "C-AGENT-CLI"
+        ]
+      },
+      {
+        "sha": "1b5f5069fb76be8079ed153126c7759fa5dbf767",
+        "classification": "user-facing",
+        "itemIds": [
+          "C-AGENT-CLI"
+        ]
+      },
+      {
+        "sha": "11bcc7660ce290e584cef679237ae6a1d9bf58aa",
+        "classification": "user-facing",
+        "itemIds": [
+          "C-WEBKIT-CLOSE-TEARDOWN"
+        ]
+      },
+      {
+        "sha": "f254b999b9daa544bbac592501cafa189497085d",
+        "classification": "user-facing",
+        "itemIds": [
+          "C-AGENT-CLI"
+        ]
+      },
+      {
+        "sha": "a126469ad38f129ad2f796e53e5b1f520a78e723",
+        "classification": "user-facing",
+        "itemIds": [
+          "C-AGENT-CLI"
+        ]
+      },
+      {
+        "sha": "4b19f79bab066c0f9e448f14f4fd4492fb03ef45",
+        "classification": "user-facing",
+        "itemIds": [
+          "C-AGENT-CLI"
+        ]
+      },
+      {
+        "sha": "e1f3a4807df47c021708bc7d2d6672e855111d29",
+        "classification": "user-facing",
+        "itemIds": [
+          "C-AGENT-CLI"
+        ]
+      },
+      {
+        "sha": "3bb5d44d7dab0814dbbb74a3ae72649b3fc7e4ef",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-SPEC-SECURITY-443"
+        ]
+      },
+      {
+        "sha": "a19bc10f021866bc23835d98c8c790e29cc5908e",
+        "classification": "user-facing",
+        "itemIds": [
+          "C-AGENT-CLI"
+        ]
+      },
+      {
+        "sha": "f195c7ebcc7b34e5892c3770a5e7637db1cac81a",
+        "classification": "user-facing",
+        "itemIds": [
+          "C-AGENT-CLI"
+        ]
+      },
+      {
+        "sha": "89f95f599bcc6c525d0cc3cb91bacaa11059b3e6",
+        "classification": "user-facing",
+        "itemIds": [
+          "C-AGENT-CLI"
+        ]
+      },
+      {
+        "sha": "0338b1c6ddfefce82490877221e322b0ec342ada",
+        "classification": "user-facing",
+        "itemIds": [
+          "C-AGENT-CLI"
+        ]
+      },
+      {
+        "sha": "8ab68e7884b4a9b450a122a5fd953d3cd664741e",
+        "classification": "user-facing",
+        "itemIds": [
+          "C-AGENT-CLI"
+        ]
+      },
+      {
+        "sha": "b762c8f4615200f8c41f341c5bfde4113a32f89f",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-SPEC-SECURITY-443"
+        ]
+      },
+      {
+        "sha": "d1fd8f74c5e8f8b8c7d3955775486149e515027e",
+        "classification": "user-facing",
+        "itemIds": [
+          "C-AGENT-CLI"
+        ]
+      },
+      {
+        "sha": "7bcfd6eef7c62bfef4cd886f1797ee5caecac6fd",
+        "classification": "user-facing",
+        "itemIds": [
+          "C-AGENT-CLI"
         ]
       },
       {
@@ -266,10 +1357,52 @@
         ]
       },
       {
+        "sha": "e19ec392f7ff3402193d89d8b9d16cce20550584",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-INTEGRATION-444"
+        ]
+      },
+      {
+        "sha": "6510d09fe4d5cfd9130f1ab80dce60f19bfe1b8c",
+        "classification": "user-facing",
+        "itemIds": [
+          "C-SEC-HYGIENE-V293"
+        ]
+      },
+      {
+        "sha": "f190eace6925182acc2115af46a1611fde79bff6",
+        "classification": "user-facing",
+        "itemIds": [
+          "C-REMOVE-LOCAL-SERVER"
+        ]
+      },
+      {
         "sha": "dfbacf84dab5ac6d27c90f1a4b481648e436b0ba",
         "classification": "operational",
         "itemIds": [
           "OPS-CI-RUNNER-RESILIENCE-433"
+        ]
+      },
+      {
+        "sha": "a31d621f4ded7d6e3b1617a2fa34dce88f60a471",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-INTEGRATION-444"
+        ]
+      },
+      {
+        "sha": "1ebbc002e63c76396d83be56ad4e023598f92036",
+        "classification": "user-facing",
+        "itemIds": [
+          "C-SEC-HYGIENE-V293"
+        ]
+      },
+      {
+        "sha": "30c90989703155c49a0f6173d2903135a5087ecf",
+        "classification": "user-facing",
+        "itemIds": [
+          "C-REMOVE-LOCAL-SERVER"
         ]
       },
       {
@@ -284,6 +1417,153 @@
         "classification": "operational",
         "itemIds": [
           "OPS-GRACE-ARCHIVE-434"
+        ]
+      },
+      {
+        "sha": "277cd63f406eaa9e572f16ca5aab4aa2974e0d38",
+        "classification": "user-facing",
+        "itemIds": [
+          "C-FS-SAVE-FAILURE-GUIDANCE"
+        ]
+      },
+      {
+        "sha": "4c11427e066b0f2e2ee85f91c8ea4fc04aed76a9",
+        "classification": "user-facing",
+        "itemIds": [
+          "C-FS-SAVE-FAILURE-GUIDANCE"
+        ]
+      },
+      {
+        "sha": "df235accc4b9b24d7389a3ec0345aa4d93ee25da",
+        "classification": "user-facing",
+        "itemIds": [
+          "C-FS-SAVE-FAILURE-GUIDANCE"
+        ]
+      },
+      {
+        "sha": "c9c10aa559b4f25c38ad3d5be50d9dc64400bcf7",
+        "classification": "user-facing",
+        "itemIds": [
+          "C-FS-SAVE-FAILURE-GUIDANCE"
+        ]
+      },
+      {
+        "sha": "5efc4dcea6cf3fbf3d802ba87d4c0d4dc4e40f40",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-INTEGRATION-444"
+        ]
+      },
+      {
+        "sha": "31d57265bff0b41c29bd19b292c0c2a89f51f3a6",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-2.9.3-ADMISSIONS"
+        ]
+      },
+      {
+        "sha": "d2b85741251a96ffdba8f936416d02993502f69d",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-INTEGRATION-444"
+        ]
+      },
+      {
+        "sha": "7ccfa17853e349853bf2b84e979ae9ee6d9ada21",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-INTEGRATION-444"
+        ]
+      },
+      {
+        "sha": "7e1866d88af2bc4ef96c85bdd97d8616e3f7ce98",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-INTEGRATION-444"
+        ]
+      },
+      {
+        "sha": "6abd577eaec13d27874ae4450eb5a3e481d96d48",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-INTEGRATION-444"
+        ]
+      },
+      {
+        "sha": "93338c32031e06dd28a84d2cfba10ac671b59652",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-INTEGRATION-444"
+        ]
+      },
+      {
+        "sha": "c6c4f68b31ea11911309b2cbcc7bdd6feb012b1a",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-INTEGRATION-444"
+        ]
+      },
+      {
+        "sha": "47f903d6a39ddfab2e9144e64b34dc8ab2b10cd4",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-INTEGRATION-444"
+        ]
+      },
+      {
+        "sha": "fb73a0a1fa195a998d15d26bda07a02bbf4ce9cb",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-INTEGRATION-444"
+        ]
+      },
+      {
+        "sha": "b9c01a24759c5989cecfd2b8bbbd8fce0b5c848f",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-INTEGRATION-444"
+        ]
+      },
+      {
+        "sha": "0ab37375b7e1554e64bb8a7099f2497ec208e5cb",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-INTEGRATION-444"
+        ]
+      },
+      {
+        "sha": "bb1931074352350ed5421420840673ce156bb5d9",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-INTEGRATION-444"
+        ]
+      },
+      {
+        "sha": "cd052103689fbc4457cf976e8611ec6e38056e7c",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-INTEGRATION-444"
+        ]
+      },
+      {
+        "sha": "9467c2a33193138c1213669d42eb01614aed5c1e",
+        "classification": "user-facing",
+        "itemIds": [
+          "C-REMOVE-LOCAL-SERVER"
+        ]
+      },
+      {
+        "sha": "4acea2799676ad18fe3bc5db7ffd717959530888",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-INTEGRATION-444"
+        ]
+      },
+      {
+        "sha": "2ff15348b474cf87c283a1487a72c3bfc22e6229",
+        "classification": "user-facing",
+        "itemIds": [
+          "C-RECENT-OPEN-ANY-WINDOW"
         ]
       }
     ]
