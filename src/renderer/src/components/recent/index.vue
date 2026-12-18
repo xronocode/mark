@@ -216,7 +216,7 @@
 //            (ipcRecent, ipcFs, ipcPrefs), ipc/runtime/fs (isMissingPathError),
 //            util/pathDisplay, util/relativeTime,
 //            util/agentPrompt, util/clipboardPath (isEditableTarget),
-//            util/clipboardOpen (dynamic, on ⌘V), util (isOsx,
+//            util/clipboardOpen (dynamic, on ⌘V), util/listedDocumentOpen, util (isOsx,
 //            isWindows), i18n, bus ('mt::native-drag' from
 //            _shims/install-window-globals.js).
 //   LINKS:   .grace/changes/archive/C-46 (approved mockups boards 1-2);
@@ -238,6 +238,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-RECENT-OPEN-ANY-WINDOW: recent files open with a verified 'recent' source in any editor window; a refused open shows the file-open notice.
 //   - FIX-292-VERBATIM-PATH-DISPLAY: show Windows paths without the \\?\ verbatim prefix.
 //   - 2026-12-03 C-SIDEBAR-FILES-RECENTS T-020: Welcome undo uses a persisted history receipt and refreshes from committed state.
 //   LAST_CHANGE: v2.2.1 - 2026-10-22 FIX-009 acceptance follow-up: the
@@ -316,6 +317,7 @@ import { ipcRecent, ipcFs, ipcPrefs } from '@/ipc/runtime'
 import { isMissingPathError } from '@/ipc/runtime/fs'
 import { isOsx, isWindows } from '@/util'
 import { isEditableTarget } from '@/util/editableTarget'
+import { openListedDocument } from '@/util/listedDocumentOpen'
 import { shortenMiddle, pathBasename, pathDirname, displayPath } from '@/util/pathDisplay'
 import { formatRelativeTime } from '@/util/relativeTime'
 import { getAgentPrompt } from '@/util/agentPrompt'
@@ -529,8 +531,10 @@ const openFolder = () => {
   projectStore.ASK_FOR_OPEN_PROJECT()
 }
 
+// C-RECENT-OPEN-ANY-WINDOW: the 'recent' source lets the native open
+// verify the row in any editor window; a refusal shows the open notice.
 const openRecentFile = (entry) => {
-  window.electron.ipcRenderer.send('mt::open-file', entry.path, {})
+  void openListedDocument(entry.path, 'recent')
 }
 
 const openRecentFolder = (entry) => {

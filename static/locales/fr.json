@@ -1982,7 +1982,8 @@
       "unrepresentable": "Certains caractères ne sont pas représentables dans cet encodage. Choisissez un encodage adapté, comme UTF-8.",
       "mixed": "Choisissez LF ou CRLF avant d’enregistrer un fichier aux fins de ligne mixtes.",
       "lossyRead": "Le fichier ne peut pas être décodé sans perte de caractères. Il n’a pas été ouvert.",
-      "readFailed": "Impossible de lire le fichier. Vérifiez sa disponibilité, son type et sa taille."
+      "readFailed": "Impossible de lire le fichier. Vérifiez sa disponibilité, son type et sa taille.",
+      "accessDenied": "Mark n’a pas pu accéder à ce fichier. S’il existe toujours, ouvrez-le avec Fichier › Ouvrir un fichier…."
     },
     "unavailable": {
       "utf32": "L’enregistrement en UTF-32 n’est pas pris en charge. Choisissez UTF-8 ou UTF-16.",

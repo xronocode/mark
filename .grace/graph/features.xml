@@ -291,6 +291,7 @@
       <LegacySource>docs/knowledge-graph.xml: M-032; docs/development-plan.xml: M-032</LegacySource>
     </M-032>
     <M-033>
+      <SummaryDelta>C-RECENT-OPEN-ANY-WINDOW: mt_open_file accepts a 'recent' row source only for an exact path in the committed Recent list (otherwise MT_DOCUMENT_PATH_DENIED). A verified Recent or Pinned open may reacquire its saved capability in any editor window; plain opens keep the trusted-owner and primary-editor rules.</SummaryDelta>
       <SummaryDelta>C-COLD-OPEN-POSITION-SNAPSHOT: attach the position of only the authorized canonical primary-launch document, leaving other event payloads and launch flags intact.</SummaryDelta>
       <SummaryDelta>C-MD-LINK-TABS: after unchanged document-local checks, is_markdown classifies canonical filenames. The registered command shares dispatch_link_click_with with tests and emits document tabs only on its invoking Window; CLI/Finder preview flag handling remains unchanged.</SummaryDelta>
       <Name>cli-preview</Name>

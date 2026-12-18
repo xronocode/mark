@@ -15,6 +15,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-RECENT-OPEN-ANY-WINDOW: a recent file opens with the 'recent' source.
 //   - C-SIDEBAR-FILES-RECENTS: test Welcome Undo through the epoch-aware recent receipt double.
 //   LAST_CHANGE: v1.2.0 - 2026-10-18 fix: a short window keeps the brand row
 //     reachable — at scrollTop 0 the brand sits inside the scroll box (the
@@ -281,7 +282,7 @@ test.describe('welcome screen (C-46)', () => {
     await fileRow.locator('.row-button').click()
 
     await expect.poll(() => opened.length).toBe(1)
-    expect(opened[0]).toEqual({ args: ['/Users/<fixture>/docs/launch-plan.md', {}] })
+    expect(opened[0]).toEqual({ args: ['/Users/<fixture>/docs/launch-plan.md', { source: 'recent' }] })
   })
 
   test('Copy prompt puts the macOS prompt on the clipboard', async ({ page }) => {

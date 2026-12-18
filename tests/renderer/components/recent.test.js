@@ -30,6 +30,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-RECENT-OPEN-ANY-WINDOW: recent files open through invoke with a 'recent' source; a refused open reaches the editor store's file-open notice.
 //   LAST_CHANGE: v2.1.0 - 2026-10-15 C-46 review round 2: folder remove/undo
 //     against 5 stored folders (full list persisted + restored); missing-file
 //     drop-off with the real IpcError rejection (cause.code); drop highlight
@@ -169,6 +170,7 @@ const __editorStoreMock = {
   GET_SESSION_PATHS: vi.fn().mockResolvedValue([]),
   NEW_UNTITLED_TAB: vi.fn(),
   RESTORE_SESSION: vi.fn(),
+  _notifyFileOpenError: vi.fn(),
   // C-FIX-009-SESSION-COLD-START: the row now reads the store's
   // boot-time offer snapshot instead of the live autosaved preference.
   tabs: [],
@@ -272,6 +274,7 @@ describe('recent/index.vue welcome screen (C-46)', () => {
     __editorStoreMock.RESTORE_SESSION.mockResolvedValue({ folders: 0, tabs: 0, skipped: 0 })
     __editorStoreMock.NEW_UNTITLED_TAB.mockClear()
     __editorStoreMock.RESTORE_SESSION.mockClear()
+    __editorStoreMock._notifyFileOpenError.mockClear()
     __projectStoreMock.GET_RECENT_FOLDERS.mockResolvedValue([])
     __projectStoreMock.SET_RECENT_FOLDERS.mockClear()
     __projectStoreMock.SET_RECENT_FOLDERS.mockImplementation(async (list) => list)
@@ -484,12 +487,23 @@ describe('recent/index.vue welcome screen (C-46)', () => {
 
   it('opens a recent file on row click (click and Enter)', async () => {
     const wrapper = await hydrateWith({ files: ['/Users/<fixture>/doc.md'] })
+    const opens = () => window.electron.ipcRenderer.invoke.mock.calls.filter(([channel]) => channel === 'mt::open-file')
     await wrapper.find('.recent-item .row-button').trigger('click')
-    expect(window.electron.ipcRenderer.send).toHaveBeenCalledWith(
-      'mt::open-file', '/Users/<fixture>/doc.md', {}
-    )
+    expect(opens()).toEqual([['mt::open-file', '/Users/<fixture>/doc.md', { source: 'recent' }]])
     await wrapper.find('.recent-item .row-button').trigger('keydown', { key: 'Enter' })
-    expect(window.electron.ipcRenderer.send).toHaveBeenCalledTimes(2)
+    expect(opens()).toHaveLength(2)
+    expect(window.electron.ipcRenderer.send).not.toHaveBeenCalledWith('mt::open-file', expect.anything(), expect.anything())
+  })
+
+  it('shows the file-open notice when the native open refuses a recent file', async () => {
+    const wrapper = await hydrateWith({ files: ['/Users/<fixture>/doc.md'] })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    window.electron.ipcRenderer.invoke.mockRejectedValueOnce('MT_DOCUMENT_PATH_DENIED')
+    await wrapper.find('.recent-item .row-button').trigger('click')
+    await flushPromises()
+    expect(__editorStoreMock._notifyFileOpenError).toHaveBeenCalledExactlyOnceWith('MT_DOCUMENT_PATH_DENIED')
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('BLOCK_LISTED_OPEN_FAILED source=recent code=MT_DOCUMENT_PATH_DENIED'))
+    warn.mockRestore()
   })
 
   it('opens a recent folder through the OPEN_FOLDER ask dispatcher (C-MULTI-SOURCE-WORKSPACE)', async () => {
@@ -749,7 +763,7 @@ describe('recent/index.vue welcome screen (C-46)', () => {
     window.electron.ipcRenderer.invoke.mockResolvedValueOnce('open')
     await wrapper.find('.recent-item').trigger('contextmenu', { clientX: 0, clientY: 0 })
     await flushPromises()
-    expect(window.electron.ipcRenderer.send).toHaveBeenCalledWith('mt::open-file', '/p/doc.md', {})
+    expect(window.electron.ipcRenderer.invoke).toHaveBeenCalledWith('mt::open-file', '/p/doc.md', { source: 'recent' })
   })
 
   // ── connect your agent + footer ─────────────────────────────────

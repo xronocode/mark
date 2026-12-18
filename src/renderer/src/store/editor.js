@@ -2590,7 +2590,8 @@ export const useEditorStore = defineStore('editor', {
     },
 
     _notifyFileOpenError(code) {
-      const key = code === 'MT_ENC_LOSSY' ? 'lossyRead' : code === 'MT_ENC_UNSUPPORTED' ? 'unsupported' : 'readFailed'
+      const key = code === 'MT_ENC_LOSSY' ? 'lossyRead' : code === 'MT_ENC_UNSUPPORTED' ? 'unsupported'
+        : code === 'MT_DOCUMENT_PATH_DENIED' ? 'accessDenied' : 'readFailed'
       notice.notify({ source:'file',severity:'error', title:i18n.global.t('workspace.fileOpenFailedTitle'),
         message:code === 'MT_OPEN_ADOPTION_TIMEOUT' ? '' : i18n.global.t(`fileFormat.errors.${key}`) })
     },
@@ -3047,6 +3048,7 @@ export const useEditorStore = defineStore('editor', {
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-RECENT-OPEN-ANY-WINDOW: a denied open explains the missing file access instead of a read failure.
 //   - FIX-292-VERBATIM-PATH-DISPLAY: show Windows paths without the \\?\ verbatim prefix.
 //   - FIX-292-WEBKIT-FLOOR: replace Safari 15.4 APIs (Object.hasOwn, findLast) for the macOS 12.0 floor.
 //   - C-FS-SAVE-DURABILITY-NOTICE: explain an uncertain write through the localized save notice.

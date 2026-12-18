@@ -157,7 +157,7 @@
             :aria-label="row.path"
             :aria-description="rowDescription(row)"
             :title="rowTitle(row)"
-            @click="pinnedStore.pinnedFiles.includes(row.path) && openPath(row.path, { source: 'pinned' })"
+            @click="pinnedStore.pinnedFiles.includes(row.path) && openPath(row.path, 'pinned')"
           >
             <span class="section-file-detail">
               <span class="section-file-name">{{ row.name }}</span>
@@ -221,18 +221,18 @@
 
 <script setup>
 // FILE: src/renderer/src/components/sideBar/fileSections.vue
-// VERSION: 1.5.0
+// VERSION: 1.6.0
 // START_MODULE_CONTRACT
 //   PURPOSE: Present window-local Recent and Pinned panes over the authoritative dated history and persisted pin order.
 //   SCOPE: Local-calendar history groups, guarded Recent snapshots and path actions, Pinned action menu and drag reorder, focus recovery and shared bounded file availability checks.
-//   DEPENDS: vue, pinia, store/editor, store/pinned, IPC runtime and listener contract, chromeIcons.js, vue-i18n.
+//   DEPENDS: vue, pinia, store/editor, store/pinned, IPC runtime and listener contract, util/listedDocumentOpen, chromeIcons.js, vue-i18n.
 //   LINKS: .grace/changes/archive/C-SIDEBAR-FILES-RECENTS T-030; .grace/graph/runtime.xml M-011; .grace/verification/runtime.xml V-M-011.
 //   ROLE: RUNTIME
 //   MAP_MODE: LOCALS
 // END_MODULE_CONTRACT
 //
 // START_MODULE_MAP
-//   openPath - select a local tab or request an explicit native open with its row source.
+//   openPath - select a local tab or request a verified native open with its Recent or Pinned row source; a refused open shows a notice.
 //   recentGroups - the visible foldable snapshot, separate from the latest dated list.
 //   refreshRecent - coalesce invalidations and reject obsolete responses.
 //   connectHistory - recover a failed invalidation listener while Recent is visible.
@@ -249,6 +249,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-RECENT-OPEN-ANY-WINDOW: Recent rows open with a verified 'recent' source in any editor window, and a refused Recent or Pinned open shows the file-open notice.
 //   - FIX-292-WATCH-RETRY (review B8): retry a failed file-event subscription every second until it succeeds or the pane unmounts.
 //   - FIX-292-VERBATIM-PATH-DISPLAY: show Windows paths without the \\?\ verbatim prefix.
 //   - C-EDITOR-MULTIWINDOW-REBASED: keep the restored pinned action trigger focused through Escape release.
@@ -281,6 +282,7 @@ import { useIpcListener } from '../../ipc/contract'
 import { ipcFs, ipcRecent, WATCH_EVENT_CHANNEL } from '../../ipc/runtime'
 import { isMissingPathError } from '../../ipc/runtime/fs'
 import { ChromeIcon } from '../icons/chromeIcons.js'
+import { openListedDocument } from '@/util/listedDocumentOpen'
 
 const MAX_RECENT_ROWS = 10
 const STAT_CONCURRENCY = 4
@@ -349,7 +351,7 @@ function isDirty(path) {
   return dirtyTabs.value.some((tab) => samePath(tab.pathname, path))
 }
 
-function openPath(path, options = {}) {
+function openPath(path, source) {
   if (isMissing(path)) return
   if (pathStatuses.value.get(path) === 'unavailable') {
     checkedStats.delete(path)
@@ -360,7 +362,7 @@ function openPath(path, options = {}) {
     if (!isCurrent(path)) editorStore.UPDATE_CURRENT_FILE(openedTab)
     return
   }
-  window.electron.ipcRenderer.send('mt::open-file', path, options)
+  void openListedDocument(path, source)
 }
 
 function availabilityDescription(path) {
@@ -591,7 +593,7 @@ async function activateRecent(event, path, action) {
     if (!recentReadFailed.value && recentFailure.value?.path === path) recentFailure.value = null
     return
   }
-  if (action === 'open') openPath(path)
+  if (action === 'open') openPath(path, 'recent')
   else await runRecentMutation(path)
 }
 
