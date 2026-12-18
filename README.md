@@ -38,6 +38,24 @@ Download `Mark_<version>_x64-setup.exe` from [the latest release](https://github
 
 The App Store build and the Homebrew/download build are the same editor with a few differences. See [Two editions, same editor](#two-editions-same-editor).
 
+## What's new in 2.9.3
+
+- **Save errors that explain.** When a save fails, Mark says why and what to
+  do, from a read-only location or a full disk to a file held by another
+  program. In the Mac App Store edition, a file opened on its own now saves.
+- **Stable window closing.** Closing an editor window on macOS no longer
+  crashes Mark. This was the known issue in 2.9.2.
+- **`mark cli` for scripts and agents.** Ask a running Mark what is open and
+  move it to a file, heading or line, with JSON output and documented exit
+  codes. Not available in the Mac App Store edition.
+- **No network listener.** The local live server, live push from agents and
+  the extension gallery are removed. Mark still reloads files as agents write
+  them, and the update check is its only network activity.
+
+Also in 2.9.3: a notice when a link points to a local file Mark cannot open,
+Recent opens files in every window, and diagram output is cleaned before it is
+shown.
+
 ## What's new in 2.9.2
 
 - **Two editor windows.** File › New Window opens a second editor in the same
@@ -67,32 +85,6 @@ can rarely crash Mark. The document is saved before the crash.
 - Backspace, Delete and Cut keep the caret in place when a selection spans several blocks.
 - Mark does less rendering work when you switch to a long document, including one with callouts.
 - The outline highlights the heading you selected after scrolling to it.
-
-## What's new in 2.9.0
-
-- **Export to Word.** File › Export to Word writes real `.docx` files — Word
-  heading styles, tables, hyperlinks, footnotes and native equations —
-  generated entirely inside the app.
-- **Page width, per document.** A quick-settings button in the title bar sets
-  page width, view and table modes; the writing column is an honest 768 px of
-  text, and table modes do what they say.
-- **Modes in the title bar.** Diff, Split and Source are one click away as
-  title-bar chips, and View › Standard View is the one-click reset.
-- **Updates can be undone.** Every update installed through Mark's built-in
-  updater keeps a snapshot of the previous version and your settings; Help › Roll Back to Mark… returns to it in one
-  step, and a broken update still restores from the terminal before the app
-  boots.
-- **Pick up where you left off.** Every file remembers its scroll position and
-  caret across tab closes, restarts and renames.
-- **GitHub themes, one notice center.** GitHub and GitHub Dark join the
-  built-in themes; every notice is a severity-styled card in a single stack,
-  with the session's history in the command palette.
-- **Windows repaired.** All menu shortcuts (Ctrl+S, Ctrl+N…) respond again,
-  and saving writes the file — both were silently broken.
-
-Also in 2.9.0: CommonMark-exact emphasis, a lighter diagram engine, smart
-paste of plain-text tables, autosave on by default, and a one-page Export
-settings window — see [CHANGELOG.md](CHANGELOG.md).
 
 Earlier releases are in [CHANGELOG.md](CHANGELOG.md).
 
@@ -159,14 +151,13 @@ Mark ships in two editions built from the same code. The editor, rendering, them
 | Insert screenshot | Yes (macOS) | No |
 | Set Mark as the default Markdown app | Yes (macOS) | No |
 | Diff against the last git commit | Yes | No |
-| Local live server for agents (localhost HTTP endpoint) | Yes | No |
 | In-app updater | Yes | No, updates come from the App Store |
 | Help › Support Mark… (Ko-fi) | Yes | No |
 | Command line control (`mark cli`) | Yes | No |
 | Reviewed by Apple and sandboxed | No (notarized on macOS) | Yes |
 | Windows builds | Yes | No |
 
-**Why the difference?** The App Store sandbox does not let an app run other programs (git, pandoc, screencapture) or open a local server, so those features are left out of the App Store build.
+**Why the difference?** The App Store sandbox does not let an app run other programs (git, pandoc, screencapture) or open a local control channel, so those features are left out of the App Store build.
 
 ## Set up your agent
 

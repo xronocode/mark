@@ -1097,7 +1097,7 @@
   },
   "whatsNew": {
     "title": "Was ist neu",
-    "also": "Außerdem: klarere Windows-Pfade, vollständiges Deutsch und Russisch, Bilder laden vollständig.",
+    "also": "Außerdem: Hinweise zu Links, die Mark nicht öffnet, Zuletzt in jedem Fenster und sicherere Diagramme.",
     "seeEverything": "Alle Neuigkeiten ansehen",
     "eyebrow": "Mark {version}",
     "v2_4_0": {
@@ -1256,6 +1256,24 @@
       "rollback": {
         "title": "Rückgang in einem Schritt",
         "text": "Updates über Marks integrierten Updater halten einen Snapshot; Roll Back stellt ihn her."
+      }
+    },
+    "v2_9_3": {
+      "saves": {
+        "title": "Verständliche Speicherfehler",
+        "text": "Mark erklärt Speicherfehler und was hilft. Die App-Store-Version speichert Einzeldateien."
+      },
+      "windows": {
+        "title": "Fenster schließen ohne Absturz",
+        "text": "Das Schließen eines Editorfensters unter macOS lässt Mark nicht mehr abstürzen."
+      },
+      "cli": {
+        "title": "mark cli für Agenten",
+        "text": "Skripte und Agenten fragen Mark, was offen ist, und springen zu Datei oder Überschrift."
+      },
+      "network": {
+        "title": "Kein offener Netzwerkport",
+        "text": "Live-Server und Erweiterungsgalerie sind entfernt; Mark öffnet keinen Netzwerkport."
       }
     },
     "v2_9_2": {

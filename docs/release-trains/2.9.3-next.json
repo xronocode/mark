@@ -1,8 +1,8 @@
 {
   "schemaVersion": "1.0.0",
   "trainId": "2.9.3-next",
-  "state": "Collecting",
-  "computedVersion": "2.9.2",
+  "state": "Preparing",
+  "computedVersion": "2.9.3",
   "previousRelease": {
     "tag": "v2.9.2",
     "commit": "ee4c44a6055a0137193637f5ea0c87ce478b66e2",
@@ -1067,9 +1067,10 @@
       },
       {
         "id": "OPS-2.9.3-ADMISSIONS",
-        "summary": "Train admission commits for 2.9.3-next that reached main through the integration branch.",
+        "summary": "Train admission commits for 2.9.3-next: batch 1 reached main through the integration branch, and batch 2 (#444 and #445) landed through #446.",
         "commits": [
-          "31d57265bff0b41c29bd19b292c0c2a89f51f3a6"
+          "31d57265bff0b41c29bd19b292c0c2a89f51f3a6",
+          "f5ff3995c1251e96d1f5f930732eaedf4bc085ba"
         ],
         "pullRequest": "https://github.com/xronocode/mark/pull/444",
         "testingProtocol": {
@@ -1080,6 +1081,13 @@
               "date": "2026-12-18",
               "build": "9467c2a33193138c1213669d42eb01614aed5c1e",
               "evidence": "https://github.com/xronocode/mark/actions/runs/50227207039"
+            },
+            {
+              "command": "GitHub Actions required checks on PR #446",
+              "result": "All required checks passed (status check, release/governance, release/readiness, docs-security).",
+              "date": "2026-12-18",
+              "build": "5de8a080a9f55429a7f6169d1e7411d8e7354ba7",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/50283054910"
             }
           ],
           "manual": [],
@@ -1088,6 +1096,45 @@
               "section": "manual",
               "scenario": "Application behaviour",
               "reason": "Bookkeeping only: the commits change the train ledgers and no product file."
+            }
+          ]
+        }
+      },
+      {
+        "id": "OPS-DEPS-NOTICES-447",
+        "summary": "Regenerate the Node and Rust dependency notices to match the lockfiles after the post-2.9.2 dependency updates, and update semver from 7.8.5 to 7.8.6 for GHSA-rfgr-cjwv-66j6.",
+        "commits": [
+          "02ecce3c5d7e6ac670d7217ec738bbee58dc8454"
+        ],
+        "pullRequest": {
+          "number": 447,
+          "headSha": "c81f4d169cec82847c21276621654765f9a125c6",
+          "mergeSha": "02ecce3c5d7e6ac670d7217ec738bbee58dc8454",
+          "checksEvidence": "https://github.com/xronocode/mark/pull/447/checks"
+        },
+        "testingProtocol": {
+          "automatic": [
+            {
+              "command": "GitHub Actions required checks on PR #447",
+              "result": "All required checks passed (status check, release/governance, release/readiness, docs-security); backend, renderer and macOS e2e jobs passed.",
+              "date": "2026-12-18",
+              "build": "c81f4d169cec82847c21276621654765f9a125c6",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/50299417186"
+            },
+            {
+              "command": "./tools/verify-attributions.sh; npm audit --package-lock-only",
+              "result": "Attribution check passes; no production advisories.",
+              "date": "2026-12-18",
+              "build": "c81f4d169cec82847c21276621654765f9a125c6",
+              "evidence": "Local run on the PR head, described in the PR body"
+            }
+          ],
+          "manual": [],
+          "intentionallyUnverified": [
+            {
+              "section": "manual",
+              "scenario": "Application behaviour",
+              "reason": "Dependency notices and a patch update: covered by the full CI run on the PR head."
             }
           ]
         }
@@ -1565,6 +1612,20 @@
         "itemIds": [
           "C-RECENT-OPEN-ANY-WINDOW"
         ]
+      },
+      {
+        "sha": "f5ff3995c1251e96d1f5f930732eaedf4bc085ba",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-2.9.3-ADMISSIONS"
+        ]
+      },
+      {
+        "sha": "02ecce3c5d7e6ac670d7217ec738bbee58dc8454",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-DEPS-NOTICES-447"
+        ]
       }
     ]
   },
@@ -1589,7 +1650,23 @@
     }
   ],
   "materials": {
-    "status": "pending"
+    "status": "ready",
+    "readme": "README.md",
+    "changelog": "CHANGELOG.md",
+    "releaseNotes": "docs/release-notes-en-drafts.md",
+    "whatsNew": "src/renderer/src/whatsNew/data.js",
+    "localeCount": 10,
+    "itemIds": [
+      "C-FS-ATOMIC-SANDBOX-SAVE",
+      "C-FS-SAVE-FAILURE-GUIDANCE",
+      "C-LINK-REFUSAL-NOTICE",
+      "C-WEBKIT-CLOSE-TEARDOWN",
+      "C-AGENT-CLI",
+      "C-SEC-HYGIENE-V293",
+      "C-REMOVE-LOCAL-SERVER",
+      "C-RECENT-OPEN-ANY-WINDOW"
+    ],
+    "screenshotManifest": "docs/assets/readme/2.9.3.manifest.json"
   },
   "transitions": [
     {
@@ -1597,6 +1674,12 @@
       "date": "2026-12-14",
       "actor": "release operator",
       "evidence": "Opened the successor after 2.9.2 shipped. The current package version is a provisional tooling label. The next release version is unassigned."
+    },
+    {
+      "state": "Preparing",
+      "date": "2026-12-18",
+      "actor": "release-normalize",
+      "evidence": "Preparation set 2.9.3; no tag or publication was created."
     }
   ]
 }

@@ -1,0 +1,57 @@
+{
+  "schemaVersion": "1.0.0",
+  "releaseVersion": "2.9.3",
+  "payloadSha": null,
+  "captureCommand": "README_SHOTS=1 npx playwright test tests/e2e/readme-shots.spec.ts --project=chromium",
+  "captureState": "fresh-reviewed",
+  "review": {
+    "reviewer": "release preparation operator",
+    "reviewedAt": "2026-12-18",
+    "scenarios": [
+      "Five Chromium captures passed on the 2.9.3 preparation tree.",
+      "The welcome capture shows the synthetic recents and the 2.9.3 What's New link below the Connect your agent panel.",
+      "The agents, diagrams, copy, split and dark editor captures, the fullscreen viewer and the composed illustrations are byte-identical to the 2.9.2 reviewed set."
+    ],
+    "recapture": "Five Chromium captures passed with README_SHOTS=1; only the welcome PNG changed, because of the version link, and it was inspected before commit."
+  },
+  "freezeRequirement": "Recaptured and reviewed on the frozen product payload.",
+  "images": [
+    {
+      "path": "docs/assets/readme/cover.png",
+      "sha256": "ce5bcc1ef2db7910c38416b62a58d2178a3d7b6e695d5e753c95339569f69448"
+    },
+    {
+      "path": "docs/assets/readme/cover-dark.png",
+      "sha256": "70a1ec52eca75b8a22fcb7a74b57ecdc01079515e883147c31f06b1d8244b270"
+    },
+    {
+      "path": "docs/assets/readme/01-agents.png",
+      "sha256": "206d4d2029f5d063e580606328eb61f910fde609f51ae80ac91841bbbfd7a09f"
+    },
+    {
+      "path": "docs/assets/readme/03-diagrams.png",
+      "sha256": "91ae5ad5deda53acc16a0cf085f7548dd93ddd1ba1d55ae3b56224474de387ea"
+    },
+    {
+      "path": "docs/assets/readme/04-copy.png",
+      "sha256": "2b31145af792f7f9a5dc34aa9abf03a540d0bb5228177384c5214ca0a2d182ad"
+    },
+    {
+      "path": "docs/assets/readme/05-viewer.png",
+      "sha256": "eaf8251420e4d25cc4d850afea4bcd65529f09e038d56b6f13ef74daf2601794"
+    },
+    {
+      "path": "docs/assets/readme/06-split.png",
+      "sha256": "6f790e5cadb137ec3aebfdfb225c6e827f4e37232fc84b89a279ddf01680b9b2"
+    },
+    {
+      "path": "docs/assets/readme/07-home.png",
+      "sha256": "5a353634b731e6722c925ada9082e24d5f40096265f631a956a89514d30b5c0e"
+    },
+    {
+      "path": "docs/assets/readme/08-dark.png",
+      "sha256": "72a72d9db7af195daa3c76c4b96f014d19faafa8c0047ee10d9c6b58062f7027"
+    }
+  ],
+  "version": null
+}

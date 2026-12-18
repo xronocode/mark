@@ -1088,7 +1088,7 @@
   },
   "whatsNew": {
     "title": "Nouveautés",
-    "also": "Aussi : chemins Windows plus nets, allemand et russe complets, images chargées en entier.",
+    "also": "Aussi : avis pour les liens que Mark n’ouvre pas, Récents dans chaque fenêtre, diagrammes plus sûrs.",
     "seeEverything": "Voir toutes les nouveautés",
     "eyebrow": "Mark {version}",
     "v2_4_0": {
@@ -1247,6 +1247,24 @@
       "rollback": {
         "title": "Retour en arrière en un pas",
         "text": "La mise à jour intégrée de Mark garde un instantané ; Roll Back dans l'aide le restaure."
+      }
+    },
+    "v2_9_3": {
+      "saves": {
+        "title": "Erreurs d’enregistrement claires",
+        "text": "Mark dit pourquoi l’enregistrement échoue. L’App Store enregistre les fichiers isolés."
+      },
+      "windows": {
+        "title": "Fermeture des fenêtres stable",
+        "text": "Fermer une fenêtre d’éditeur sous macOS ne fait plus planter Mark."
+      },
+      "cli": {
+        "title": "mark cli pour les agents",
+        "text": "Scripts et agents demandent à Mark ce qui est ouvert et vont à un fichier ou un titre."
+      },
+      "network": {
+        "title": "Plus de port réseau",
+        "text": "Le serveur local et la galerie d’extensions sont retirés ; Mark n’ouvre aucun port réseau."
       }
     },
     "v2_9_2": {
