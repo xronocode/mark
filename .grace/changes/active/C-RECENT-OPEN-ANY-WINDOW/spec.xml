@@ -1,0 +1,34 @@
+<GraceChangeSpec graceVersion="4.0" status="approved">
+  <C-RECENT-OPEN-ANY-WINDOW>
+    <Name>Recent file opens in any editor window</Name>
+    <Created>2026-12-18</Created>
+    <Summary>Open a file from the sidebar Recent list or the Welcome recent files in every editor window, not only the primary one, and show a notice when an open is refused.</Summary>
+    <Problem>Since multi-window support in 2.9.2, an editor window opened after the original one was closed has an editor-* label. A Recent row sends a plain mt::open-file request. A file outside that window's authorized roots is refused with MT_DOCUMENT_PATH_DENIED because only trusted native owners, verified Pinned rows and the window labelled main may reacquire a saved capability. The renderer sends the request fire-and-forget, so the click does nothing and no notice appears.</Problem>
+    <Goals>
+      <R-RECENT-SOURCE>The renderer marks Recent row opens with source 'recent', from the sidebar Recent pane and the Welcome recent files. Pinned rows keep source 'pinned'.</R-RECENT-SOURCE>
+      <R-RECENT-VERIFY>The native open accepts source 'recent' only when the exact path is in the committed Recent list, using the same normalization as the list the renderer shows. Otherwise it refuses with MT_DOCUMENT_PATH_DENIED. A verified Recent open may reacquire its saved capability in any editor window, like a verified Pinned open.</R-RECENT-VERIFY>
+      <R-VISIBLE-FAILURE>A refused Recent or Pinned row open shows the existing file-open failure notice. A denied path has its own localized explanation in all ten locales. Read and decode failures that the native open already reports through mt::open-file-failed are not shown twice.</R-VISIBLE-FAILURE>
+    </Goals>
+    <Constraints>
+      <Constraint>Do not widen any other route: plain opens keep the trusted-owner and primary-editor rules, and the primary editor's legacy compatibility branch stays unchanged.</Constraint>
+      <Constraint>Membership is exact string equality against the committed list; no case folding or path normalization beyond the list's own.</Constraint>
+      <Constraint>Do not lower coverage thresholds.</Constraint>
+    </Constraints>
+    <NonGoals>
+      <NonGoal>Clipboard opens and other routes that still depend on the primary-editor compatibility branch.</NonGoal>
+      <NonGoal>Changes to the Recent list format, its cap or its promotion rules.</NonGoal>
+    </NonGoals>
+    <AcceptanceCriteria>
+      <AC-01>A committed Recent path opened with source 'recent' from a non-primary editor label is a verified listed open that may reacquire its capability.</AC-01>
+      <AC-02>A path that is not in the committed Recent list, including a pinned-only path, a near spelling or an empty path, is refused with MT_DOCUMENT_PATH_DENIED when sent with source 'recent'. Pinned verification and the plain-open fallback rules are unchanged.</AC-02>
+      <AC-03>Sidebar Recent rows and Welcome recent files send source 'recent' through invoke. A refusal shows the file-open notice with the access explanation; event-reported read and decode codes produce no second notice.</AC-03>
+    </AcceptanceCriteria>
+    <AffectedAreas>
+      <Area>Native compatibility open command and Recent history membership.</Area>
+      <Area>Renderer sidebar Recent and Pinned panes, Welcome recent files, editor store file-open notice and locales.</Area>
+    </AffectedAreas>
+    <VerificationIntent>
+      <Check>Rust unit tests for source parsing, Recent membership, the denied cases and the capability decision for primary and non-primary labels. Vitest for the open helper, the components and the notice. Playwright for the 'recent' payload and the visible refusal notice in chromium and the webkit tree project.</Check>
+    </VerificationIntent>
+  </C-RECENT-OPEN-ANY-WINDOW>
+</GraceChangeSpec>

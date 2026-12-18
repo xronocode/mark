@@ -1,5 +1,5 @@
 // FILE: src-tauri/src/m017_recent.rs
-// VERSION: 1.2.0
+// VERSION: 1.3.0
 // START_MODULE_CONTRACT
 //   PURPOSE: M-017 mt-recent-docs. List of recently-opened files +
 //            folders, persisted to prefs[KEY_RECENT_DOCS]. Renderer
@@ -27,6 +27,7 @@
 //   recent_add_inner - pure-logic add (dedupe, promote to head, cap)
 //   recent_remove_inner - pure-logic remove returning the old index
 //   recent_insert_inner - pure-logic insert-at (Undo of remove)
+//   contains_recent_path - exact membership in the listed Recent documents
 //   mt_recent_add - command: add a path (also records a security bookmark)
 //   mt_recent_list - command: snapshot the list, most-recent first
 //   mt_recent_clear - command: clear the list
@@ -38,6 +39,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-RECENT-OPEN-ANY-WINDOW: exact membership check over the same normalized list the Recent commands return, for verified Recent row opens.
 //   - C-SIDEBAR-FILES-RECENTS: verify the browser Recent fixture against native receipt eligibility and promotion.
 //   - 2026-12-03 C-SIDEBAR-FILES-RECENTS T-020: use a single atomic preferences edit for paths, UTC promotions and clear epoch. Add coherent dated snapshots and receipt-aware Undo.
 //   - 2026-11-23 C-RECENTS-SERIALIZE T-002: recent_add_inner moves onto
@@ -100,6 +102,13 @@ fn path_list(value: Option<&Value>) -> Vec<String> {
 
 fn load(prefs: &PrefsState) -> Vec<String> {
     path_list(prefs.get(KEY_RECENT_DOCS).as_ref())
+}
+
+/// Exact membership in the listed Recent documents. Uses the same
+/// normalization (dedupe, cap, no empty or NUL entries) as the list the
+/// renderer shows, so only a path the user can see in Recent qualifies.
+pub(crate) fn contains_recent_path(prefs: &PrefsState, path: &str) -> bool {
+    load(prefs).iter().any(|entry| entry == path)
 }
 
 #[cfg(test)]
@@ -401,6 +410,24 @@ mod tests {
         let path = dir.path().join("preferences.json");
         let prefs = PrefsState::from_path(path);
         (dir, prefs)
+    }
+
+    #[test]
+    fn recent_open_membership_matches_the_listed_paths_exactly() {
+        let (_dir, prefs) = fresh_prefs();
+        assert!(!contains_recent_path(&prefs, "/docs/a.md"));
+        let mut stored: Vec<String> = (0..=MAX_RECENT_DOCS).map(|index| format!("/docs/{index}.md")).collect();
+        stored.insert(1, String::new());
+        store(&prefs, &stored).unwrap();
+        assert!(contains_recent_path(&prefs, "/docs/0.md"));
+        assert!(contains_recent_path(&prefs, &format!("/docs/{}.md", MAX_RECENT_DOCS - 1)));
+        // Beyond the listed cap, empty entries and near spellings never qualify.
+        assert!(!contains_recent_path(&prefs, &format!("/docs/{MAX_RECENT_DOCS}.md")));
+        assert!(!contains_recent_path(&prefs, ""));
+        assert!(!contains_recent_path(&prefs, "/docs/0.md/"));
+        assert!(!contains_recent_path(&prefs, "/DOCS/0.md"));
+        clear_history(&prefs).unwrap();
+        assert!(!contains_recent_path(&prefs, "/docs/0.md"));
     }
 
     fn add_sync(prefs: &PrefsState, path: &str) {

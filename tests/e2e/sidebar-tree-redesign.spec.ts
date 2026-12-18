@@ -28,6 +28,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-RECENT-OPEN-ANY-WINDOW: a Recent row open carries the 'recent' source and a refused open shows the file-open notice.
 //   - C-SIDEBAR-FILES-RECENTS: exercise Pin File with the strict adopted-path fixture.
 //   LAST_CHANGE: v1.3.0 - 2026-12-03 C-SIDEBAR-FILES-RECENTS: explicit sidebar panes, tab pin actions and exclusive editor drag.
 //   v1.2.0 - 2026-10-17 C-51 T-013: the typography describe —
@@ -310,7 +311,7 @@ test.describe('sidebar tree redesign (C-51 T-001) — Markdown-only + look', () 
 })
 
 test.describe('Recent and Pinned panes', () => {
-  test('Recent lists the recent files and opens one through mt_open_file', async ({ page }) => {
+  test('Recent lists the recent files and opens one through mt_open_file with the recent source', async ({ page }) => {
     const state = baseState()
     state.recentList = [`${ROOT}/notes.md`, '/tmp/other/plan.md', '/tmp/other/gone.md']
     state.recentPromotions = { [ROOT + '/notes.md']: Date.now() }
@@ -343,6 +344,17 @@ test.describe('Recent and Pinned panes', () => {
     })
     await names.nth(1).click()
     await expect.poll(() => opened.length).toBe(1)
+    // The row names its list so the native open can verify it in any window.
+    expect(opened[0]).toEqual({ args: ['/tmp/other/plan.md', { source: 'recent' }] })
+
+    // A refused open is never silent: the file-open notice appears.
+    await page.evaluate(() => {
+      ;(window as any).__mockInvoke.mt_open_file = () => { throw 'MT_DOCUMENT_PATH_DENIED' }
+    })
+    await names.nth(1).click()
+    const card = page.locator('.notification-card', { hasText: 'Could not open the file' })
+    await expect(card).toBeVisible()
+    await expect(card).toContainText('Mark could not get access to this file.')
   })
 
   test('Recent and Pinned keep inaccessible files distinct from missing files', async ({ page }) => {

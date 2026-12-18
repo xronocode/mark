@@ -1982,7 +1982,8 @@
       "unrepresentable": "Alguns caracteres não podem ser representados nesta codificação. Escolha uma compatível, como UTF-8.",
       "mixed": "Escolha LF ou CRLF antes de salvar um arquivo com quebras de linha mistas.",
       "lossyRead": "Não é possível decodificar o arquivo sem perder caracteres. Ele não foi aberto.",
-      "readFailed": "Não foi possível ler o arquivo. Verifique a disponibilidade, o tipo e o tamanho."
+      "readFailed": "Não foi possível ler o arquivo. Verifique a disponibilidade, o tipo e o tamanho.",
+      "accessDenied": "O Mark não conseguiu acessar este arquivo. Se ele ainda existir, abra-o em Arquivo › Abrir Arquivo…."
     },
     "unavailable": {
       "utf32": "Não é possível salvar em UTF-32. Escolha UTF-8 ou UTF-16.",

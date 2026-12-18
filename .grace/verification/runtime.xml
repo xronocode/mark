@@ -3430,6 +3430,7 @@
         <Command>node node_modules/@playwright/test/cli.js test tests/e2e/compact-windows-fit.spec.ts tests/e2e/recently-closed.spec.ts --project=chromium --project=webkit-tab-strip</Command>
         <Command>node node_modules/vitest/vitest.mjs run tests/renderer/util/editor-tab-visibility.test.js tests/renderer/util/editor-tab-order.test.js --coverage.enabled --coverage.include=src/renderer/src/util/editorTabVisibility.js --coverage.include=src/renderer/src/util/editorTabOrder.js --coverage.thresholds.perFile --coverage.thresholds.statements=100 --coverage.thresholds.lines=100 --coverage.thresholds.functions=100 --coverage.thresholds.branches=100</Command>
         <Command>node node_modules/vitest/vitest.mjs run tests/renderer/components/sideBar tests/renderer/i18n/locale-keys.test.js</Command>
+        <Command>node node_modules/vitest/vitest.mjs run tests/renderer/util/listed-document-open.test.js tests/renderer/components/recent.test.js</Command>
         <Command>npx playwright test tests/e2e/sidebar-tree-redesign.spec.ts --project=chromium --project=webkit-tree</Command>
         <Command>npx --no-install vitest run tests/renderer/components/editor-export-images.test.js tests/renderer/store/export-docx-dispatch.test.js tests/renderer/store/export-defaults-dispatch.test.js tests/renderer/i18n/locale-keys.test.js</Command>
         <Command>npx --no-install playwright test --project=chromium tests/e2e/export-document-pin.spec.ts tests/e2e/export-html-images.spec.ts tests/e2e/export-office.spec.ts</Command>
@@ -3649,6 +3650,7 @@
       <Scenarios>
         <Scenario>C-FS-SAVE-FAILURE-GUIDANCE: the document operation coordinator maps each classified save token to a dedicated reason that keeps the tab dirty, and locale-keys.test.js requires a distinct message with the document names in all ten locales.</Scenario>
         <Scenario>C-AGENT-CLI T-040/T-050: workspaces, docs, active (cursor, selection, scroll, buffer hash against disk hash with CRLF and BOM ignored, text only on request, capped, truncated flag), heading parsing outside fences and front matter, slug-first then exact-text lookup with the remaining matches listed, not-found for a missing heading or an out-of-range line changes nothing, goto activates another tab, navigation never calls save or content-change, the line-to-block mapping leaves block text untouched, and the mt::cli-request listener replies through mt::cli_reply. The editor-window listener count is 19.</Scenario>
+        <Scenario>C-RECENT-OPEN-ANY-WINDOW: tests/renderer/util/listed-document-open.test.js checks the source payload, the access notice for MT_DOCUMENT_PATH_DENIED, the generic notice for other refusals and no duplicate for codes the native open reports itself; fileSections and recent component tests and the sidebar-tree-redesign and welcome e2e specs assert the 'recent' source and the visible refusal notice.</Scenario>
         <Scenario>FIX-292-WEBKIT-FLOOR: tests/renderer/webkit-floor.test.js forbids Object.hasOwn, findLast and findLastIndex in renderer sources (macOS 12.0 WebKit floor).</Scenario>
         <Scenario>C-FS-ATOMIC-DOCUMENT-WRITE review round 3: tests/renderer/util/document-operations.test.js case 'an incompatible destination refusal keeps the document dirty and explains the refusal' covers the MT_FS_INCOMPATIBLE_DESTINATION refusal and its localized notice; tests/renderer/i18n/locale-keys.test.js covers the new keys.</Scenario>
         <Scenario>C-QUICK-OPEN-DEBOUNCE-FIXTURE: unloading cancels and rejects the pending debounce. The test awaits rejection and verifies no later file walk starts.</Scenario>
@@ -10472,6 +10474,7 @@
         <Command>cargo test --manifest-path src-tauri/Cargo.toml recent</Command>
       </Commands>
       <Scenarios>
+        <Scenario>C-RECENT-OPEN-ANY-WINDOW: recent_open_membership_matches_the_listed_paths_exactly accepts only listed paths, excludes entries beyond the cap, empty and near spellings, and forgets paths after Clear.</Scenario>
         <Scenario>Compare native Recent receipt eligibility and browser fixture results for original order, promotion, cleared epochs and duplicate paths.</Scenario>
         <Scenario>C-SIDEBAR-FILES-RECENTS T-020: unchanged head skips a save, dated reads survive restart, removal receipts preserve promotion time, and Clear invalidates outstanding Undo.</Scenario>
         <Scenario>C-SIDEBAR-FILES-RECENTS T-020: the legacy history tests verify unique valid paths, inclusive promotion date bounds, and preservation of committed bytes for invalid paths. Promotion and Undo keep the row even when its date is outside the supported range.</Scenario>

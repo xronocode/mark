@@ -1,0 +1,78 @@
+<GraceChangePlan graceVersion="4.0" status="approved">
+  <C-RECENT-OPEN-ANY-WINDOW>
+    <IntentSummary>Mirror the verified Pinned open for Recent rows: the renderer names the list, the native open checks exact committed membership before allowing the saved-capability fallback in any editor window, and the renderer surfaces any refusal through the existing file-open notice.</IntentSummary>
+    <BaselineAssertions>
+      <MustExist><Value>M-011</Value></MustExist>
+      <MustExist><Value>M-017</Value></MustExist>
+      <MustExist><Value>M-033</Value></MustExist>
+    </BaselineAssertions>
+    <TargetAssertions>
+      <MustVerify><Module>M-011</Module></MustVerify>
+      <MustVerify><Module>M-017</Module></MustVerify>
+      <MustVerify><Module>M-033</Module></MustVerify>
+      <MustPassCommand><Command budgetSeconds="600">cargo test --manifest-path src-tauri/Cargo.toml --bin mark listed_open</Command></MustPassCommand>
+      <MustPassCommand><Command budgetSeconds="600">cargo test --manifest-path src-tauri/Cargo.toml --bin mark recent</Command></MustPassCommand>
+      <MustPassCommand><Command budgetSeconds="600">cargo test --manifest-path src-tauri/Cargo.toml --bin mark pinned</Command></MustPassCommand>
+      <MustPassCommand><Command budgetSeconds="600">cargo test --manifest-path src-tauri/Cargo.toml --bin mark capability</Command></MustPassCommand>
+      <MustPassCommand><Command budgetSeconds="180">node node_modules/vitest/vitest.mjs run tests/renderer/util/listed-document-open.test.js tests/renderer/components/recent.test.js tests/renderer/components/sideBar tests/renderer/store/editor-format.test.js tests/renderer/i18n/locale-keys.test.js</Command></MustPassCommand>
+    </TargetAssertions>
+    <DurableScope>
+      <GraphAnchors><M-011/><M-017/><M-033/></GraphAnchors>
+      <VerificationAnchors><V-M-011/><V-M-017/><V-M-033/></VerificationAnchors>
+    </DurableScope>
+    <ObservedWriteScope>
+      <File>.grace/graph/features.xml</File>
+      <File>.grace/graph/runtime.xml</File>
+      <File>.grace/verification/features.xml</File>
+      <File>.grace/verification/runtime.xml</File>
+      <File>src-tauri/src/m_v1_compat.rs</File>
+      <File>src-tauri/src/m017_recent.rs</File>
+      <File>src/renderer/src/util/listedDocumentOpen.js</File>
+      <File>src/renderer/src/components/sideBar/fileSections.vue</File>
+      <File>src/renderer/src/components/recent/index.vue</File>
+      <File>src/renderer/src/store/editor.js</File>
+      <File>static/locales/de.json</File>
+      <File>static/locales/en.json</File>
+      <File>static/locales/es.json</File>
+      <File>static/locales/fr.json</File>
+      <File>static/locales/ja.json</File>
+      <File>static/locales/ko.json</File>
+      <File>static/locales/pt.json</File>
+      <File>static/locales/ru.json</File>
+      <File>static/locales/zh-CN.json</File>
+      <File>static/locales/zh-TW.json</File>
+      <File>tests/renderer/util/listed-document-open.test.js</File>
+      <File>tests/renderer/components/recent.test.js</File>
+      <File>tests/renderer/components/sideBar/fileSections.test.js</File>
+      <File>tests/e2e/sidebar-tree-redesign.spec.ts</File>
+      <File>tests/e2e/welcome.spec.ts</File>
+    </ObservedWriteScope>
+    <ImplementationPlan>
+      <T-001>
+        <Title>Verify Recent row opens natively</Title><DependsOn></DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>contains_recent_path checks exact membership in the normalized Recent list.</Criterion>
+          <Criterion>mt_open_file parses the claimed source, refuses a 'recent' or 'pinned' source whose list lacks the exact path, and lets a verified listed open reacquire its capability in any editor window. Plain opens keep the trusted-owner and primary-editor rules.</Criterion>
+        </AcceptanceCriteria>
+        <Verification>
+          <Command budgetSeconds="600">cargo test --manifest-path src-tauri/Cargo.toml --bin mark listed_open</Command>
+          <Command budgetSeconds="600">cargo test --manifest-path src-tauri/Cargo.toml --bin mark recent</Command>
+          <Command budgetSeconds="600">cargo test --manifest-path src-tauri/Cargo.toml --bin mark pinned</Command>
+          <Command budgetSeconds="600">cargo test --manifest-path src-tauri/Cargo.toml --bin mark capability</Command>
+        </Verification>
+      </T-001>
+      <T-002>
+        <Title>Send the Recent source and surface refusals</Title><DependsOn>T-001</DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>Sidebar Recent rows and Welcome recent files invoke mt::open-file with source 'recent'; Pinned rows keep 'pinned'.</Criterion>
+          <Criterion>A refusal shows the file-open notice; MT_DOCUMENT_PATH_DENIED uses a new access message present in all ten locales; read and decode codes reported by mt::open-file-failed are not notified twice.</Criterion>
+        </AcceptanceCriteria>
+        <Verification>
+          <Command budgetSeconds="180">node node_modules/vitest/vitest.mjs run tests/renderer/util/listed-document-open.test.js tests/renderer/components/recent.test.js tests/renderer/components/sideBar tests/renderer/store/editor-format.test.js tests/renderer/i18n/locale-keys.test.js</Command>
+          <Command budgetSeconds="600">npx playwright test tests/e2e/sidebar-tree-redesign.spec.ts tests/e2e/welcome.spec.ts --project=chromium</Command>
+          <Command budgetSeconds="600">npx playwright test tests/e2e/sidebar-tree-redesign.spec.ts --project=webkit-tree</Command>
+        </Verification>
+      </T-002>
+    </ImplementationPlan>
+  </C-RECENT-OPEN-ANY-WINDOW>
+</GraceChangePlan>

@@ -34,6 +34,10 @@
 //   mt_cmd_open_folder - Pick a folder through the native File command.
 //   is_markdown - Classify supported Markdown filenames.
 //   mt_open_file - Open a file from the renderer compatibility payload.
+//   OpenSource - Pinned, Recent or plain row source claimed by an open request.
+//   requested_open_source - Parse the claimed row source from the open options.
+//   verify_listed_open - Accept a claimed Pinned or Recent source only for an exact committed list member.
+//   may_reacquire_capability - Decide whether an unauthorized open may reacquire its saved capability.
 //   mt_reopen_closed_files - Reopen files in order and select the final owner after native adoption.
 //   mt_cmd_open_file - Pick and open a file through the native File command.
 //   build_open_new_tab_payload - Read a file into the legacy document payload.
@@ -64,6 +68,7 @@
 //
 // CHANGE_SUMMARY:
 //   - 2026-12-16 C-AGENT-CLI T-050: emit_cli_open opens a path through the existing route without selecting the tab or raising the window.
+//   - C-RECENT-OPEN-ANY-WINDOW: a Recent row open verified against the committed Recent list reacquires its saved capability in any editor window, like a verified Pinned open.
 //   - C-SIDEBAR-FILES-RECENTS: view-layout channel persists only allowlisted layout keys (protects pinnedFiles).
 //   - C-EDITOR-TAB-STRIP-DEFAULT: bootstrap uses the same stored visibility choice as the native View menu.
 //   - C-COLD-OPEN-POSITION-SNAPSHOT: attach one authorized position during primary startup.
@@ -554,18 +559,56 @@ pub async fn mt_open_file(
     };
 
     let app = window.app_handle();
-    let pinned = open_file_options(&args).and_then(|options| options.get("source"))
-        .and_then(Value::as_str) == Some("pinned");
-    if pinned && !app.state::<crate::m005_prefs::PrefsState>().contains_pinned_path(&pathname) {
-        return Err("MT_DOCUMENT_PATH_DENIED".into());
-    }
+    let listed = verify_listed_open(
+        requested_open_source(&args),
+        &pathname,
+        app.state::<crate::m005_prefs::PrefsState>().inner(),
+    )?;
     let restored = parse_restored_open_format(&args)?;
     emit_open_new_tab_with_options(app, window.label(), &pathname, OpenOptions {
         restored,
-        pinned,
+        listed,
         ..Default::default()
     }).map(drop)
 }
+
+// START_BLOCK_LISTED_OPEN_SOURCE
+/// Row source a renderer open request claims. Only the Pinned and Recent
+/// lists are recognised; any other or absent source is a plain open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OpenSource {
+    Plain,
+    Pinned,
+    Recent,
+}
+
+fn requested_open_source(args: &Value) -> OpenSource {
+    match open_file_options(args).and_then(|options| options.get("source")).and_then(Value::as_str) {
+        Some("pinned") => OpenSource::Pinned,
+        Some("recent") => OpenSource::Recent,
+        _ => OpenSource::Plain,
+    }
+}
+
+/// Check a claimed list source against the committed list it names.
+/// Returns whether the open is a verified listed open; a claimed source
+/// whose list does not contain the exact path is refused.
+fn verify_listed_open(source: OpenSource, pathname: &str, prefs: &crate::m005_prefs::PrefsState) -> Result<bool, String> {
+    let member = match source {
+        OpenSource::Plain => return Ok(false),
+        OpenSource::Pinned => prefs.contains_pinned_path(pathname),
+        OpenSource::Recent => crate::m017_recent::contains_recent_path(prefs, pathname),
+    };
+    if member { Ok(true) } else { Err("MT_DOCUMENT_PATH_DENIED".into()) }
+}
+
+/// Whether an open outside the editor's authorized roots may reacquire
+/// its own saved capability: trusted native owners, verified Pinned or
+/// Recent rows in any editor, and the primary editor's legacy routes.
+fn may_reacquire_capability(trusted_owner: bool, listed: bool, label: &str) -> bool {
+    trusted_owner || listed || label == "main"
+}
+// END_BLOCK_LISTED_OPEN_SOURCE
 
 fn open_file_options(args: &Value) -> Option<&Value> {
     match args {
@@ -717,7 +760,8 @@ struct OpenOptions<'a> {
     picker: Option<&'a crate::m001_editor_windows::EditorTarget>,
     restore_owner: Option<&'a crate::m001_editor_windows::EditorTarget>,
     defer_selection: bool,
-    pinned: bool,
+    /// A verified Pinned or Recent row open (see verify_listed_open).
+    listed: bool,
 }
 
 pub(crate) struct OpenedDocument {
@@ -732,7 +776,7 @@ fn emit_open_new_tab_with_options(
     pathname: &str,
     options: OpenOptions<'_>,
 ) -> Result<OpenedDocument, String> {
-    let OpenOptions { preview: preview_mode, watch: watch_mode, diff: diff_mode, restored, external, picker, restore_owner, defer_selection, pinned, include_startup_position } = options;
+    let OpenOptions { preview: preview_mode, watch: watch_mode, diff: diff_mode, restored, external, picker, restore_owner, defer_selection, listed, include_startup_position } = options;
     use crate::m001_editor_windows::{EditorWindows, OpenAdmission, OPEN_ADOPTION_TIMEOUT};
     use std::path::Path;
 
@@ -751,9 +795,10 @@ fn emit_open_new_tab_with_options(
     let mut legacy = None;
     let canonical = match access.as_ref() {
         Ok(access) => access.path.clone(),
-        Err(_) if trusted_owner.is_some() || pinned || label == "main" => {
+        Err(_) if may_reacquire_capability(trusted_owner.is_some(), listed, label) => {
             // Explicit saved opens reacquire their own capability. The
-            // primary Recent and clipboard routes retain compatibility.
+            // primary editor's legacy routes (such as clipboard opens)
+            // retain compatibility.
             let bookmark = crate::m047_bookmarks::ensure_access(pathname);
             let path = crate::m010_security::check_path(Path::new("/"), Path::new(bookmark.as_str()))
                 .map_err(|_| "MT_DOCUMENT_PATH_DENIED")?;
@@ -1892,6 +1937,59 @@ mod tests {
         assert_eq!(written, 2);
         assert_eq!(prefs.get("showSideBar").unwrap(), json!(true));
         assert_eq!(prefs.get("sourceCode").unwrap(), json!(false));
+    }
+
+    fn listed_prefs(dir: &TempDir) -> crate::m005_prefs::PrefsState {
+        let prefs = crate::m005_prefs::PrefsState::from_path(dir.path().join("preferences.json"));
+        prefs.set("recentDocuments".into(), json!(["/docs/recent.md"])).unwrap();
+        prefs.set("pinnedFiles".into(), json!(["/docs/pinned.md"])).unwrap();
+        prefs
+    }
+
+    #[test]
+    fn listed_open_source_is_parsed_from_both_payload_shapes() {
+        for (source, expected) in [("recent", OpenSource::Recent), ("pinned", OpenSource::Pinned), ("history", OpenSource::Plain)] {
+            assert_eq!(requested_open_source(&json!(["/docs/a.md", {"source": source}])), expected);
+            assert_eq!(requested_open_source(&json!({"args": ["/docs/a.md", {"source": source}]})), expected);
+        }
+        assert_eq!(requested_open_source(&json!(["/docs/a.md", {}])), OpenSource::Plain);
+        assert_eq!(requested_open_source(&json!({"pathname": "/docs/a.md"})), OpenSource::Plain);
+    }
+
+    #[test]
+    fn verified_recent_open_reacquires_capability_in_a_non_primary_editor() {
+        let dir = TempDir::new().unwrap();
+        let prefs = listed_prefs(&dir);
+        let listed = verify_listed_open(OpenSource::Recent, "/docs/recent.md", &prefs).unwrap();
+        assert!(listed);
+        assert!(may_reacquire_capability(false, listed, "editor-0a1b2c"));
+        assert!(may_reacquire_capability(false, listed, "main"));
+    }
+
+    #[test]
+    fn recent_source_outside_the_recent_list_is_denied() {
+        let dir = TempDir::new().unwrap();
+        let prefs = listed_prefs(&dir);
+        for path in ["/docs/other.md", "/docs/pinned.md", "/docs/recent.md/", ""] {
+            assert_eq!(verify_listed_open(OpenSource::Recent, path, &prefs).unwrap_err(), "MT_DOCUMENT_PATH_DENIED");
+        }
+        prefs.set("recentDocuments".into(), json!([])).unwrap();
+        assert_eq!(verify_listed_open(OpenSource::Recent, "/docs/recent.md", &prefs).unwrap_err(), "MT_DOCUMENT_PATH_DENIED");
+    }
+
+    #[test]
+    fn pinned_and_plain_opens_keep_their_capability_rules() {
+        let dir = TempDir::new().unwrap();
+        let prefs = listed_prefs(&dir);
+        assert!(verify_listed_open(OpenSource::Pinned, "/docs/pinned.md", &prefs).unwrap());
+        assert!(may_reacquire_capability(false, true, "editor-0a1b2c"));
+        assert_eq!(verify_listed_open(OpenSource::Pinned, "/docs/recent.md", &prefs).unwrap_err(), "MT_DOCUMENT_PATH_DENIED");
+        // A plain open is never verified: only trusted owners and the primary
+        // editor keep the reacquire fallback.
+        assert!(!verify_listed_open(OpenSource::Plain, "/docs/recent.md", &prefs).unwrap());
+        assert!(!may_reacquire_capability(false, false, "editor-0a1b2c"));
+        assert!(may_reacquire_capability(true, false, "editor-0a1b2c"));
+        assert!(may_reacquire_capability(false, false, "main"));
     }
 
     #[test]

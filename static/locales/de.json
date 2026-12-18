@@ -1991,7 +1991,8 @@
       "unrepresentable": "Einige Zeichen sind in dieser Kodierung nicht darstellbar. Wählen Sie eine passende Kodierung, etwa UTF-8.",
       "mixed": "Wählen Sie LF oder CRLF, bevor Sie eine Datei mit gemischten Zeilenumbrüchen speichern.",
       "lossyRead": "Die Datei kann nicht ohne Zeichenverlust dekodiert werden. Sie wurde nicht geöffnet.",
-      "readFailed": "Die Datei konnte nicht gelesen werden. Prüfen Sie Verfügbarkeit, Dateityp und Größe."
+      "readFailed": "Die Datei konnte nicht gelesen werden. Prüfen Sie Verfügbarkeit, Dateityp und Größe.",
+      "accessDenied": "Mark konnte nicht auf diese Datei zugreifen. Falls sie noch existiert, öffnen Sie sie über Datei › Datei öffnen…."
     },
     "unavailable": {
       "utf32": "Speichern als UTF-32 wird nicht unterstützt. Wählen Sie UTF-8 oder UTF-16.",

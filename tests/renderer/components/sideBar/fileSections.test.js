@@ -20,6 +20,7 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-RECENT-OPEN-ANY-WINDOW: Recent rows request a 'recent' source through invoke, and a refused Recent or Pinned open shows the access notice.
 //   - C-SIDEBAR-FILES-RECENTS T-030: verify recovery after a failed history invalidation listener, including while the pane is inactive.
 //   - C-EDITOR-TAB-STRIP-DEFAULT: verify the empty Pinned hint before opening the first tab.
 //   - C-SIDEBAR-FILES-RECENTS T-030: verify delayed history mutations, watcher identity and pinned-menu positioning.
@@ -41,6 +42,7 @@ import { useLayoutStore } from '@/store/layout'
 import { useMainStore } from '@/store'
 import { usePinnedStore } from '@/store/pinned'
 import FileSections from '@/components/sideBar/fileSections.vue'
+import notice from '@/services/notification'
 import english from '../../../../static/locales/en.json'
 
 vi.mock('@/bus', () => ({
@@ -159,6 +161,7 @@ describe('components/sideBar/fileSections.vue', () => {
   const row = (path, id) => pane(id).get(`[data-path="${path}"]`)
   const recentReads = () => invoke.mock.calls.filter(([command]) => command === 'mt_recent_list_dated')
   const statReads = () => invoke.mock.calls.filter(([command]) => command === 'mt_fs_stat')
+  const openRequests = () => window.electron.ipcRenderer.invoke.mock.calls.filter(([channel]) => channel === 'mt::open-file')
   const notifyHistory = async (list) => {
     recentList = list
     emitNative('mt::recent::changed')
@@ -518,10 +521,10 @@ describe('components/sideBar/fileSections.vue', () => {
     expect(unavailable.classes()).not.toContain('missing')
     expect(unavailable.get('.section-open').attributes('aria-description')).toContain('File availability')
     await missing.get('.section-open').trigger('click')
-    expect(window.electron.ipcRenderer.send).not.toHaveBeenCalled()
+    expect(openRequests()).toEqual([])
     await unavailable.get('.section-open').trigger('click')
     await flushPromises()
-    expect(window.electron.ipcRenderer.send).toHaveBeenCalledWith('mt::open-file', '/tmp/f2.md', {})
+    expect(openRequests()).toContainEqual(['mt::open-file', '/tmp/f2.md', { source: 'recent' }])
   })
 
   it('uses the structured stat code when an inaccessible path contains missing-file words', async () => {
@@ -543,7 +546,7 @@ describe('components/sideBar/fileSections.vue', () => {
     expect(row(missingPath).get('.section-open').attributes('aria-disabled')).toBe('true')
     await denied.trigger('click')
     await flushPromises()
-    expect(window.electron.ipcRenderer.send).toHaveBeenCalledWith('mt::open-file', deniedPath, {})
+    expect(openRequests()).toContainEqual(['mt::open-file', deniedPath, { source: 'recent' }])
   })
 
   it.each([
@@ -564,11 +567,29 @@ describe('components/sideBar/fileSections.vue', () => {
     await open.trigger('click')
     await flushPromises()
     if (missing) {
-      expect(window.electron.ipcRenderer.send).not.toHaveBeenCalled()
+      expect(openRequests()).toEqual([])
     } else {
       expect(open.attributes('aria-description')).toContain('File availability')
-      expect(window.electron.ipcRenderer.send).toHaveBeenCalledWith('mt::open-file', path, {})
+      expect(openRequests()).toContainEqual(['mt::open-file', path, { source: 'recent' }])
     }
+  })
+
+  it.each([
+    ['recent', '/tmp/y-second.md'],
+    ['pinned', '/tmp/pin-a.md']
+  ])('shows the file-open notice when the native open refuses a %s row', async (pane, path) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    window.electron.ipcRenderer.invoke.mockRejectedValueOnce('MT_DOCUMENT_PATH_DENIED')
+    await mountSections(pane)
+    await row(path, pane).get('.section-open').trigger('click')
+    await flushPromises()
+    expect(openRequests()).toEqual([['mt::open-file', path, { source: pane }]])
+    expect(notice.notify).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      severity: 'error',
+      title: english.workspace.fileOpenFailedTitle,
+      message: english.fileFormat.errors.accessDenied
+    }))
+    warn.mockRestore()
   })
 
   it('keeps a pin unavailable when its path is a directory and recovers when the file returns', async () => {
@@ -582,7 +603,7 @@ describe('components/sideBar/fileSections.vue', () => {
     const open = row(path, 'pinned').get('.section-open')
     expect(open.attributes('aria-disabled')).toBe('true')
     await open.trigger('click')
-    expect(window.electron.ipcRenderer.send).not.toHaveBeenCalled()
+    expect(openRequests()).toEqual([])
 
     isFile = true
     emitNative('mt::watch::event', { subscriptionId: 'folder', kind: 'access', paths: [path] })
@@ -596,7 +617,7 @@ describe('components/sideBar/fileSections.vue', () => {
     expect(open.attributes('aria-disabled')).toBeUndefined()
     await open.trigger('click')
     await flushPromises()
-    expect(window.electron.ipcRenderer.send).toHaveBeenCalledWith('mt::open-file', path, { source: 'pinned' })
+    expect(openRequests()).toContainEqual(['mt::open-file', path, { source: 'pinned' }])
   })
 
   it('remembers a removed pinned path while its pane is hidden', async () => {
@@ -652,7 +673,7 @@ describe('components/sideBar/fileSections.vue', () => {
     try {
       expect(open.attributes('aria-disabled')).toBe('true')
       await open.trigger('click')
-      expect(window.electron.ipcRenderer.send).not.toHaveBeenCalled()
+      expect(openRequests()).toEqual([])
     } finally {
       finishStat({ isFile: true })
       await flushPromises()
@@ -834,7 +855,7 @@ describe('components/sideBar/fileSections.vue', () => {
     expect(names()).toEqual(['z-newest.md', 'y-second.md'])
     old.element.blur()
     await flushPromises()
-    expect(window.electron.ipcRenderer.send).not.toHaveBeenCalled()
+    expect(openRequests()).toEqual([])
     expect(names()).toEqual(['new.md'])
     expect(recentReads()).toHaveLength(3)
   })
@@ -852,10 +873,10 @@ describe('components/sideBar/fileSections.vue', () => {
     await flushPromises()
 
     expect(recentReads()).toHaveLength(1)
-    expect(window.electron.ipcRenderer.send).not.toHaveBeenCalled()
+    expect(openRequests()).toEqual([])
     open.dispatchEvent(new MouseEvent('click', { detail: 0, bubbles: true }))
     await flushPromises()
-    expect(window.electron.ipcRenderer.send).toHaveBeenCalledWith('mt::open-file', '/tmp/z-newest.md', {})
+    expect(openRequests()).toContainEqual(['mt::open-file', '/tmp/z-newest.md', { source: 'recent' }])
   })
 
   it('validates against committed history even when a native notification is still in transit', async () => {
@@ -866,7 +887,7 @@ describe('components/sideBar/fileSections.vue', () => {
     recentList = [dated('/tmp/y-second.md')]
     removed.element.dispatchEvent(new MouseEvent('click', { detail: 1, bubbles: true }))
     await flushPromises()
-    expect(window.electron.ipcRenderer.send).not.toHaveBeenCalled()
+    expect(openRequests()).toEqual([])
     expect(names()).toEqual(['z-newest.md', 'y-second.md'])
     removed.element.blur()
     await flushPromises()
@@ -923,10 +944,10 @@ describe('components/sideBar/fileSections.vue', () => {
     await flushPromises()
     expect(names()).toEqual(['new.md'])
     expect(recentReads()).toHaveLength(2)
-    expect(window.electron.ipcRenderer.send).not.toHaveBeenCalled()
+    expect(openRequests()).toEqual([])
     await row('/tmp/new.md').get('.section-open').trigger('click')
     await flushPromises()
-    expect(window.electron.ipcRenderer.send).toHaveBeenCalledOnce()
+    expect(openRequests()).toHaveLength(1)
   })
 
   it('preserves the focused path and action when it moves to another day on return', async () => {
@@ -983,7 +1004,7 @@ describe('components/sideBar/fileSections.vue', () => {
     finishRead([dated('/tmp/z-newest.md', TODAY)])
     await flushPromises()
 
-    expect(window.electron.ipcRenderer.send).not.toHaveBeenCalled()
+    expect(openRequests()).toEqual([])
     expect(pane('pinned').isVisible()).toBe(true)
   })
 
@@ -1030,7 +1051,7 @@ describe('components/sideBar/fileSections.vue', () => {
     await row(survivor).get('.section-open').trigger('click')
     await row(survivor).get('.section-remove').trigger('click')
     expect(recentReads()).toHaveLength(reads)
-    expect(window.electron.ipcRenderer.send).not.toHaveBeenCalled()
+    expect(openRequests()).toEqual([])
     expect(invoke.mock.calls.filter(([command]) => command === 'mt_recent_remove')).toHaveLength(1)
 
     recentList = [dated(survivor)]
@@ -1237,7 +1258,7 @@ describe('components/sideBar/fileSections.vue', () => {
       expect(update).toHaveBeenCalledOnce()
       expect(editor.currentFile).toMatchObject({ id: 'draft', markdown: '# Current draft', isSaved: false })
       expect(open.attributes('aria-current')).toBe('true')
-      expect(window.electron.ipcRenderer.send).not.toHaveBeenCalled()
+      expect(openRequests()).toEqual([])
     } finally {
       update.mockRestore()
     }

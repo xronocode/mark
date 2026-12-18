@@ -1997,7 +1997,8 @@
       "unrepresentable": "Some characters cannot be represented in this encoding. Choose a compatible encoding, such as UTF-8.",
       "mixed": "Choose LF or CRLF before saving a file with mixed line endings.",
       "lossyRead": "The file could not be decoded without losing characters. It was not opened.",
-      "readFailed": "The file could not be read. Check that it is an available regular file within the size limit."
+      "readFailed": "The file could not be read. Check that it is an available regular file within the size limit.",
+      "accessDenied": "Mark could not get access to this file. If it still exists, open it with File › Open File…."
     },
     "unavailable": {
       "utf32": "Saving as UTF-32 is not supported. Choose UTF-8 or UTF-16.",
