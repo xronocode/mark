@@ -1,6 +1,6 @@
 # NOTICES — Rust dependencies (Tauri backend)
 
-Generated from `cargo-bundle-licenses --format json` over **636 crates**.
+Generated from `cargo-bundle-licenses --format json` over **608 crates**.
 
 Each entry lists the crate name, version, license SPDX identifier, and upstream repository when available. Re-generate with:
 
@@ -13,14 +13,14 @@ node tools/build-notices-rust.mjs /tmp/rust-licenses.json > NOTICES-rust.md
 
 | License | Crate count |
 |---|---:|
-| MIT OR Apache-2.0 | 303 |
-| MIT | 135 |
-| Apache-2.0 OR MIT | 55 |
-| MIT/Apache-2.0 | 23 |
+| MIT OR Apache-2.0 | 280 |
+| MIT | 129 |
+| Apache-2.0 OR MIT | 57 |
+| MIT/Apache-2.0 | 20 |
+| Zlib OR Apache-2.0 OR MIT | 19 |
 | Unicode-3.0 | 18 |
-| Zlib OR Apache-2.0 OR MIT | 18 |
 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | 15 |
-| Unlicense OR MIT | 7 |
+| Unlicense OR MIT | 10 |
 | ISC | 6 |
 | MIT OR Apache-2.0 OR Zlib | 6 |
 | MPL-2.0 | 6 |
@@ -41,7 +41,6 @@ node tools/build-notices-rust.mjs /tmp/rust-licenses.json > NOTICES-rust.md
 | Apache-2.0 / MIT | 1 |
 | Apache-2.0 AND ISC | 1 |
 | Apache-2.0 AND MIT | 1 |
-| Apache-2.0 OR BSL-1.0 | 1 |
 | BSD-3-Clause AND MIT | 1 |
 | BSD-3-Clause/MIT | 1 |
 | CC0-1.0 | 1 |
@@ -51,10 +50,9 @@ node tools/build-notices-rust.mjs /tmp/rust-licenses.json > NOTICES-rust.md
 | ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0) | 1 |
 | LGPL-3.0 | 1 |
 | MIT / Apache-2.0 | 1 |
-| MIT AND BSD-3-Clause | 1 |
 | MIT OR Zlib OR Apache-2.0 | 1 |
 
-## MIT OR Apache-2.0 (303)
+## MIT OR Apache-2.0 (280)
 
 | Crate | Version | Repository |
 |---|---|---|
@@ -74,17 +72,15 @@ node tools/build-notices-rust.mjs /tmp/rust-licenses.json > NOTICES-rust.md
 | base64 | 0.22.1 | https://github.com/marshallpierce/rust-base64 |
 | base64 | 0.23.1 | https://github.com/marshallpierce/rust-base64 |
 | bitflags | 2.13.0 | https://github.com/bitflags/bitflags |
-| block-buffer | 0.10.4 | https://github.com/RustCrypto/utils |
 | block-buffer | 0.12.1 | https://github.com/RustCrypto/utils |
 | block-padding | 0.4.2 | https://github.com/RustCrypto/utils |
 | bstr | 1.12.1 | https://github.com/BurntSushi/bstr |
 | bumpalo | 3.20.3 | https://github.com/fitzgen/bumpalo |
 | camino | 1.2.2 | https://github.com/camino-rs/camino |
-| cargo-platform | 0.1.9 | https://github.com/rust-lang/cargo |
+| cargo-platform | 0.3.3 | https://github.com/rust-lang/cargo |
 | cbc | 0.2.1 | https://github.com/RustCrypto/block-modes |
 | cfg-if | 1.0.4 | https://github.com/rust-lang/cfg-if |
 | chacha20 | 0.10.2 | https://github.com/RustCrypto/stream-ciphers |
-| chrono | 0.4.45 | https://github.com/chronotope/chrono |
 | cipher | 0.5.2 | https://github.com/RustCrypto/traits |
 | clap | 4.6.10 | https://github.com/clap-rs/clap |
 | clap_builder | 4.6.10 | https://github.com/clap-rs/clap |
@@ -93,7 +89,7 @@ node tools/build-notices-rust.mjs /tmp/rust-licenses.json > NOTICES-rust.md
 | cocoa | 0.27.0 | https://github.com/servo/core-foundation-rs |
 | cocoa-foundation | 0.2.1 | https://github.com/servo/core-foundation-rs |
 | colorchoice | 1.0.5 | https://github.com/rust-cli/anstyle.git |
-| cookie | 0.18.1 | https://github.com/SergioBenitez/cookie-rs |
+| cookie | 0.18.4 | https://github.com/SergioBenitez/cookie-rs |
 | core-foundation | 0.9.4 | https://github.com/servo/core-foundation-rs |
 | core-foundation | 0.10.1 | https://github.com/servo/core-foundation-rs |
 | core-foundation-sys | 0.8.7 | https://github.com/servo/core-foundation-rs |
@@ -103,17 +99,14 @@ node tools/build-notices-rust.mjs /tmp/rust-licenses.json > NOTICES-rust.md
 | core-graphics-types | 0.2.0 | https://github.com/servo/core-foundation-rs |
 | core-text | 20.1.0 | https://github.com/servo/core-foundation-rs |
 | cpubits | 0.1.1 | https://github.com/RustCrypto/utils |
-| cpufeatures | 0.2.17 | https://github.com/RustCrypto/utils |
 | cpufeatures | 0.3.1 | https://github.com/RustCrypto/utils |
 | crc32fast | 1.5.0 | https://github.com/srijs/rust-crc32fast |
 | crossbeam-channel | 0.5.15 | https://github.com/crossbeam-rs/crossbeam |
 | crossbeam-deque | 0.8.6 | https://github.com/crossbeam-rs/crossbeam |
 | crossbeam-epoch | 0.9.18 | https://github.com/crossbeam-rs/crossbeam |
 | crossbeam-utils | 0.8.21 | https://github.com/crossbeam-rs/crossbeam |
-| crypto-common | 0.1.7 | https://github.com/RustCrypto/traits |
 | crypto-common | 0.2.2 | https://github.com/RustCrypto/traits |
 | deranged | 0.5.8 | https://github.com/jhpratt/deranged |
-| digest | 0.10.7 | https://github.com/RustCrypto/traits |
 | digest | 0.11.3 | https://github.com/RustCrypto/traits |
 | dirs | 6.0.0 | https://github.com/soc/dirs-rs |
 | dirs | 7.0.0 | https://codeberg.org/dirs/dirs-rs |
@@ -149,19 +142,15 @@ node tools/build-notices-rust.mjs /tmp/rust-licenses.json > NOTICES-rust.md
 | hashbrown | 0.12.3 | https://github.com/rust-lang/hashbrown |
 | hashbrown | 0.15.5 | https://github.com/rust-lang/hashbrown |
 | hashbrown | 0.17.1 | https://github.com/rust-lang/hashbrown |
-| heck | 0.4.1 | https://github.com/withoutboats/heck |
 | heck | 0.5.0 | https://github.com/withoutboats/heck |
 | hermit-abi | 0.5.2 | https://github.com/hermit-os/hermit-rs |
 | hex | 0.4.3 | https://github.com/KokaKiwi/rust-hex |
 | hkdf | 0.13.0 | https://github.com/RustCrypto/KDFs/ |
 | hmac | 0.13.0 | https://github.com/RustCrypto/MACs |
-| html5ever | 0.39.0 | https://github.com/servo/html5ever |
+| html5ever | 0.40.1 | https://github.com/servo/html5ever |
 | http | 1.4.2 | https://github.com/hyperium/http |
 | httparse | 1.10.1 | https://github.com/seanmonstar/httparse |
-| httpdate | 1.0.3 | https://github.com/pyfisch/httpdate |
 | hybrid-array | 0.4.15 | https://github.com/RustCrypto/hybrid-array |
-| iana-time-zone | 0.1.65 | https://github.com/strawlab/iana-time-zone |
-| iana-time-zone-haiku | 0.1.2 | https://github.com/strawlab/iana-time-zone |
 | idna | 1.1.0 | https://github.com/servo/rust-url/ |
 | image | 0.25.10 | https://github.com/image-rs/image |
 | inout | 0.2.5 | https://github.com/RustCrypto/utils |
@@ -174,17 +163,17 @@ node tools/build-notices-rust.mjs /tmp/rust-licenses.json > NOTICES-rust.md
 | jni-sys | 0.4.1 | https://github.com/jni-rs/jni-sys |
 | jni-sys-macros | 0.4.1 | https://github.com/jni-rs/jni-sys |
 | js-sys | 0.3.102 | https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys |
-| jsonptr | 0.7.1 | https://github.com/chanced/jsonptr |
+| jsonptr | 0.8.2 | https://github.com/chanced/jsonptr |
 | keyboard-types | 0.7.0 | https://github.com/pyfisch/keyboard-types |
 | keyboard-types | 0.8.3 | https://github.com/rust-windowing/keyboard-types |
 | keyring | 4.2.0 | https://github.com/open-source-cooperative/keyring-rs |
 | keyring-core | 1.0.1 | https://github.com/open-source-cooperative/keyring-core.git |
 | lazy_static | 1.5.0 | https://github.com/rust-lang-nursery/lazy-static.rs |
 | leb128fmt | 0.1.0 | https://github.com/bluk/leb128fmt |
-| libc | 0.2.186 | https://github.com/rust-lang/libc |
+| libc | 0.2.191 | https://github.com/rust-lang/libc |
 | lock_api | 0.4.14 | https://github.com/Amanieu/parking_lot |
 | log | 0.4.32 | https://github.com/rust-lang/log |
-| markup5ever | 0.39.0 | https://github.com/servo/html5ever |
+| markup5ever | 0.40.0 | https://github.com/servo/html5ever |
 | mime | 0.3.17 | https://github.com/hyperium/mime |
 | ndk | 0.9.0 | https://github.com/rust-mobile/ndk |
 | ndk-context | 0.1.1 | https://github.com/rust-windowing/android-ndk-rs |
@@ -213,21 +202,15 @@ node tools/build-notices-rust.mjs /tmp/rust-licenses.json > NOTICES-rust.md
 | png | 0.18.1 | https://github.com/image-rs/image-png |
 | powerfmt | 0.2.0 | https://github.com/jhpratt/powerfmt |
 | prettyplease | 0.2.37 | https://github.com/dtolnay/prettyplease |
-| proc-macro-crate | 1.3.1 | https://github.com/bkchr/proc-macro-crate |
-| proc-macro-crate | 2.0.2 | https://github.com/bkchr/proc-macro-crate |
 | proc-macro-crate | 3.5.0 | https://github.com/bkchr/proc-macro-crate |
-| proc-macro-error | 1.0.4 | https://gitlab.com/CreepySkeleton/proc-macro-error |
-| proc-macro-error-attr | 1.0.4 | https://gitlab.com/CreepySkeleton/proc-macro-error |
 | proc-macro2 | 1.0.107 | https://github.com/dtolnay/proc-macro2 |
 | quinn | 0.11.12 | https://github.com/quinn-rs/quinn |
 | quinn-proto | 0.11.19 | https://github.com/quinn-rs/quinn |
 | quinn-udp | 0.5.16 | https://github.com/quinn-rs/quinn |
 | quote | 1.0.47 | https://github.com/dtolnay/quote |
-| rand | 0.10.4 | https://github.com/rust-random/rand |
+| rand | 0.10.5 | https://github.com/rust-random/rand |
 | rand_core | 0.10.1 | https://github.com/rust-random/rand_core |
 | rand_pcg | 0.10.2 | https://github.com/rust-random/rngs |
-| ref-cast | 1.0.25 | https://github.com/dtolnay/ref-cast |
-| ref-cast-impl | 1.0.25 | https://github.com/dtolnay/ref-cast |
 | regex | 1.13.2 | https://github.com/rust-lang/regex |
 | regex-automata | 0.4.19 | https://github.com/rust-lang/regex |
 | regex-syntax | 0.8.12 | https://github.com/rust-lang/regex |
@@ -241,33 +224,28 @@ node tools/build-notices-rust.mjs /tmp/rust-licenses.json > NOTICES-rust.md
 | security-framework | 3.7.0 | https://github.com/kornelski/rust-security-framework |
 | security-framework-sys | 2.17.0 | https://github.com/kornelski/rust-security-framework |
 | semver | 1.0.28 | https://github.com/dtolnay/semver |
-| serde | 1.0.229 | https://github.com/serde-rs/serde |
-| serde_core | 1.0.229 | https://github.com/serde-rs/serde |
-| serde_derive | 1.0.229 | https://github.com/serde-rs/serde |
+| serde | 1.0.230 | https://github.com/serde-rs/serde |
+| serde_core | 1.0.230 | https://github.com/serde-rs/serde |
+| serde_derive | 1.0.230 | https://github.com/serde-rs/serde |
 | serde_derive_internals | 0.29.1 | https://github.com/serde-rs/serde |
-| serde_json | 1.0.154 | https://github.com/serde-rs/json |
-| serde_path_to_error | 0.1.20 | https://github.com/dtolnay/path-to-error |
+| serde_json | 1.0.157 | https://github.com/serde-rs/json |
 | serde_repr | 0.1.20 | https://github.com/dtolnay/serde-repr |
-| serde_spanned | 0.6.9 | https://github.com/toml-rs/toml |
 | serde_spanned | 1.1.1 | https://github.com/toml-rs/toml |
 | serde_with | 3.21.0 | https://github.com/jonasbb/serde_with/ |
 | serde_with_macros | 3.21.0 | https://github.com/jonasbb/serde_with/ |
 | serde-untagged | 0.1.9 | https://github.com/dtolnay/serde-untagged |
 | serialize-to-javascript | 0.1.2 | https://github.com/chippers/serialize-to-javascript |
 | serialize-to-javascript-impl | 0.1.2 | https://github.com/chippers/serialize-to-javascript |
-| servo_arc | 0.4.3 | https://github.com/servo/stylo |
-| sha2 | 0.10.9 | https://github.com/RustCrypto/hashes |
-| sha2 | 0.11.1 | https://github.com/RustCrypto/hashes |
+| servo_arc | 0.5.0 | https://github.com/servo/stylo |
+| sha2 | 0.11.3 | https://github.com/RustCrypto/hashes |
 | signal-hook | 0.4.6 | https://github.com/vorner/signal-hook |
 | signal-hook-registry | 1.4.8 | https://github.com/vorner/signal-hook |
 | simdutf8 | 0.1.5 | https://github.com/rusticstuff/simdutf8 |
 | smallvec | 1.15.2 | https://github.com/servo/rust-smallvec |
 | socket2 | 0.6.4 | https://github.com/rust-lang/socket2 |
-| softbuffer | 0.4.8 | https://github.com/rust-windowing/softbuffer |
 | stable_deref_trait | 1.2.1 | https://github.com/storyyeller/stable_deref_trait |
-| string_cache | 0.9.0 | https://github.com/servo/string-cache |
+| string_cache | 0.11.0 | https://github.com/servo/string-cache |
 | swift-rs | 1.0.9 | https://github.com/Brendonovich/swift-rs |
-| syn | 1.0.109 | https://github.com/dtolnay/syn |
 | syn | 2.0.117 | https://github.com/dtolnay/syn |
 | syn | 3.0.10 | https://github.com/dtolnay/syn |
 | system-configuration | 0.7.0 | https://github.com/mullvad/system-configuration-rs |
@@ -285,14 +263,11 @@ node tools/build-notices-rust.mjs /tmp/rust-licenses.json > NOTICES-rust.md
 | time-macros | 0.2.29 | https://github.com/time-rs/time |
 | tokio-rustls | 0.26.4 | https://github.com/rustls/tokio-rustls |
 | toml | 1.1.2+spec-1.1.0 | https://github.com/toml-rs/toml |
-| toml_datetime | 0.6.3 | https://github.com/toml-rs/toml |
 | toml_datetime | 1.1.1+spec-1.1.0 | https://github.com/toml-rs/toml |
-| toml_edit | 0.19.15 | https://github.com/toml-rs/toml |
-| toml_edit | 0.20.2 | https://github.com/toml-rs/toml |
 | toml_edit | 0.25.12+spec-1.1.0 | https://github.com/toml-rs/toml |
 | toml_parser | 1.1.2+spec-1.1.0 | https://github.com/toml-rs/toml |
 | toml_writer | 1.1.1+spec-1.1.0 | https://github.com/toml-rs/toml |
-| tray-icon | 0.25.1 | https://github.com/tauri-apps/tray-icon |
+| tray-icon | 0.27.0 | https://github.com/tauri-apps/tray-icon |
 | typed-path | 0.13.0 | https://github.com/chipsenkbeil/typed-path |
 | typeid | 1.0.3 | https://github.com/dtolnay/typeid |
 | typenum | 1.20.1 | https://github.com/paholg/typenum |
@@ -306,7 +281,7 @@ node tools/build-notices-rust.mjs /tmp/rust-licenses.json > NOTICES-rust.md
 | wasm-bindgen-macro-support | 0.2.125 | https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/macro-support |
 | wasm-bindgen-shared | 0.2.125 | https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/shared |
 | wasm-streams | 0.5.0 | https://github.com/MattiasBuelens/wasm-streams/ |
-| web_atoms | 0.2.4 | https://github.com/servo/html5ever |
+| web_atoms | 0.3.0 | https://github.com/servo/html5ever |
 | web-sys | 0.3.102 | https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/web-sys |
 | web-time | 1.1.0 | https://github.com/daxpedda/web-time |
 | weezl | 0.1.12 | https://github.com/image-rs/weezl |
@@ -362,20 +337,18 @@ node tools/build-notices-rust.mjs /tmp/rust-licenses.json > NOTICES-rust.md
 | xattr | 1.6.1 | https://github.com/Stebalien/xattr |
 | zbus-secret-service-keyring-store | 1.0.1 | https://github.com/open-source-cooperative/zbus-secret-service-keyring-store.git |
 
-## MIT (135)
+## MIT (129)
 
 | Crate | Version | Repository |
 |---|---|---|
-| atk | 0.18.2 | https://github.com/gtk-rs/gtk3-rs |
-| atk-sys | 0.18.2 | https://github.com/gtk-rs/gtk3-rs |
-| axum | 0.8.9 | https://github.com/tokio-rs/axum |
-| axum-core | 0.5.6 | https://github.com/tokio-rs/axum |
+| atk | 0.19.0 | https://github.com/gtk-rs/gtk3-rs |
+| atk-sys | 0.19.0 | https://github.com/gtk-rs/gtk3-rs |
 | block | 0.1.6 | http://github.com/SSheldon/rust-block |
 | block2 | 0.6.2 | https://github.com/madsmtm/objc2 |
 | bytes | 1.11.1 | https://github.com/tokio-rs/bytes |
-| cairo-rs | 0.18.5 | https://github.com/gtk-rs/gtk-rs-core |
-| cairo-sys-rs | 0.18.2 | https://github.com/gtk-rs/gtk-rs-core |
-| cargo_metadata | 0.19.2 | https://github.com/oli-obk/cargo_metadata |
+| cairo-rs | 0.22.11 | https://github.com/gtk-rs/gtk-rs-core |
+| cairo-sys-rs | 0.22.9 | https://github.com/gtk-rs/gtk-rs-core |
+| cargo_metadata | 0.23.1 | https://github.com/oli-obk/cargo_metadata |
 | cfb | 0.14.0 | https://github.com/mdsteele/rust-cfb |
 | combine | 4.6.7 | https://github.com/Marwes/combine |
 | crunchy | 0.2.4 | https://github.com/eira-fransham/crunchy |
@@ -387,28 +360,27 @@ node tools/build-notices-rust.mjs /tmp/rust-licenses.json > NOTICES-rust.md
 | dlib | 0.5.3 | https://github.com/elinorbgr/dlib |
 | dlopen2 | 0.8.2 | https://github.com/OpenByteDev/dlopen2 |
 | dlopen2_derive | 0.4.3 | https://github.com/OpenByteDev/dlopen2 |
-| dom_query | 0.28.0 | https://github.com/niklak/dom_query |
+| dom_query | 0.30.0 | https://github.com/niklak/dom_query |
 | endi | 1.1.1 | https://github.com/zeenix/endi |
 | fax | 0.2.7 | https://github.com/pdf-rs/fax |
 | freetype-sys | 0.20.1 | https://github.com/PistonDevelopers/freetype-sys.git |
 | fsevent-sys | 4.1.0 | https://github.com/octplane/fsevent-rust/tree/master/fsevent-sys |
-| gdk | 0.18.2 | https://github.com/gtk-rs/gtk3-rs |
-| gdk-pixbuf | 0.18.5 | https://github.com/gtk-rs/gtk-rs-core |
-| gdk-pixbuf-sys | 0.18.0 | https://github.com/gtk-rs/gtk-rs-core |
-| gdk-sys | 0.18.2 | https://github.com/gtk-rs/gtk3-rs |
-| gdkwayland-sys | 0.18.2 | https://github.com/gtk-rs/gtk3-rs |
-| gdkx11 | 0.18.2 | https://github.com/gtk-rs/gtk3-rs |
-| gdkx11-sys | 0.18.2 | https://github.com/gtk-rs/gtk3-rs |
-| generic-array | 0.14.7 | https://github.com/fizyk20/generic-array.git |
-| gio | 0.18.4 | https://github.com/gtk-rs/gtk-rs-core |
-| gio-sys | 0.18.1 | https://github.com/gtk-rs/gtk-rs-core |
-| glib | 0.18.5 | https://github.com/gtk-rs/gtk-rs-core |
-| glib-macros | 0.18.5 | https://github.com/gtk-rs/gtk-rs-core |
-| glib-sys | 0.18.1 | https://github.com/gtk-rs/gtk-rs-core |
-| gobject-sys | 0.18.0 | https://github.com/gtk-rs/gtk-rs-core |
-| gtk | 0.18.2 | https://github.com/gtk-rs/gtk3-rs |
-| gtk-sys | 0.18.2 | https://github.com/gtk-rs/gtk3-rs |
-| gtk3-macros | 0.18.2 | https://github.com/gtk-rs/gtk3-rs |
+| gdk | 0.19.0 | https://github.com/gtk-rs/gtk3-rs |
+| gdk-pixbuf | 0.22.11 | https://github.com/gtk-rs/gtk-rs-core |
+| gdk-pixbuf-sys | 0.22.9 | https://github.com/gtk-rs/gtk-rs-core |
+| gdk-sys | 0.19.0 | https://github.com/gtk-rs/gtk3-rs |
+| gdkwayland-sys | 0.19.0 | https://github.com/gtk-rs/gtk3-rs |
+| gdkx11 | 0.19.0 | https://github.com/gtk-rs/gtk3-rs |
+| gdkx11-sys | 0.19.0 | https://github.com/gtk-rs/gtk3-rs |
+| gio | 0.22.11 | https://github.com/gtk-rs/gtk-rs-core |
+| gio-sys | 0.22.11 | https://github.com/gtk-rs/gtk-rs-core |
+| glib | 0.22.11 | https://github.com/gtk-rs/gtk-rs-core |
+| glib-macros | 0.22.11 | https://github.com/gtk-rs/gtk-rs-core |
+| glib-sys | 0.22.11 | https://github.com/gtk-rs/gtk-rs-core |
+| gobject-sys | 0.22.9 | https://github.com/gtk-rs/gtk-rs-core |
+| gtk | 0.19.0 | https://github.com/gtk-rs/gtk3-rs |
+| gtk-sys | 0.19.0 | https://github.com/gtk-rs/gtk3-rs |
+| gtk3-macros | 0.19.0 | https://github.com/gtk-rs/gtk3-rs |
 | h2 | 0.4.16 | https://github.com/hyperium/h2 |
 | http-body | 1.0.1 | https://github.com/hyperium/http-body |
 | http-body-util | 0.1.3 | https://github.com/hyperium/http-body |
@@ -418,14 +390,14 @@ node tools/build-notices-rust.mjs /tmp/rust-licenses.json > NOTICES-rust.md
 | infer | 0.22.0 | https://github.com/bojand/infer |
 | is-docker | 0.2.0 | https://github.com/TheLarkInn/is-docker |
 | is-wsl | 0.4.0 | https://github.com/TheLarkInn/is-wsl |
-| javascriptcore-rs | 1.1.2 | https://github.com/tauri-apps/javascriptcore-rs |
-| javascriptcore-rs-sys | 1.1.1 | https://github.com/tauri-apps/javascriptcore-rs |
+| javascriptcore-rs | 2.1.0 | https://github.com/tauri-apps/javascriptcore-rs |
+| javascriptcore-rs-sys | 2.1.0 | https://github.com/tauri-apps/javascriptcore-rs |
 | kqueue | 1.2.0 | https://gitlab.com/rust-kqueue/rust-kqueue |
 | kqueue-sys | 1.1.2 | https://gitlab.com/rust-kqueue/rust-kqueue-sys |
 | libredox | 0.1.17 | https://gitlab.redox-os.org/redox-os/libredox.git |
 | malloc_buf | 0.0.6 | https://github.com/SSheldon/malloc_buf |
 | memoffset | 0.9.1 | https://github.com/Gilnaa/memoffset |
-| minisign-verify | 0.3.0 | https://github.com/jedisct1/rust-minisign-verify |
+| minisign-verify | 0.3.2 | https://github.com/jedisct1/rust-minisign-verify |
 | mio | 1.2.1 | https://github.com/tokio-rs/mio |
 | new_debug_unreachable | 1.0.6 | https://github.com/mbrubeck/rust-debug-unreachable |
 | nix | 0.31.3 | https://github.com/nix-rust/nix |
@@ -436,27 +408,25 @@ node tools/build-notices-rust.mjs /tmp/rust-licenses.json > NOTICES-rust.md
 | objc2-foundation | 0.3.2 | https://github.com/madsmtm/objc2 |
 | open | 5.3.5 | https://github.com/Byron/open-rs |
 | os_pipe | 1.2.3 | https://github.com/oconnor663/os_pipe.rs |
-| pango | 0.18.3 | https://github.com/gtk-rs/gtk-rs-core |
-| pango-sys | 0.18.0 | https://github.com/gtk-rs/gtk-rs-core |
-| phf | 0.13.1 | https://github.com/rust-phf/rust-phf |
-| phf_generator | 0.13.1 | https://github.com/rust-phf/rust-phf |
-| phf_macros | 0.13.1 | https://github.com/rust-phf/rust-phf |
-| phf_shared | 0.13.1 | https://github.com/rust-phf/rust-phf |
+| pango | 0.22.9 | https://github.com/gtk-rs/gtk-rs-core |
+| pango-sys | 0.22.11 | https://github.com/gtk-rs/gtk-rs-core |
+| phf | 0.14.0 | https://github.com/rust-phf/rust-phf |
+| phf_generator | 0.14.0 | https://github.com/rust-phf/rust-phf |
+| phf_macros | 0.14.0 | https://github.com/rust-phf/rust-phf |
+| phf_shared | 0.14.0 | https://github.com/rust-phf/rust-phf |
 | plist | 1.9.0 | https://github.com/ebarnard/rust-plist/ |
 | precomputed-hash | 0.1.1 | https://github.com/emilio/precomputed-hash |
 | quick-xml | 0.39.4 | https://github.com/tafia/quick-xml |
 | redox_syscall | 0.5.18 | https://gitlab.redox-os.org/redox-os/syscall |
 | redox_users | 0.5.2 | https://gitlab.redox-os.org/redox-os/users |
-| rfd | 0.17.2 | https://github.com/PolyMeilex/rfd |
+| rfd | 0.18.0 | https://github.com/PolyMeilex/rfd |
 | schannel | 0.1.29 | https://github.com/steffengy/schannel-rs |
 | schemars | 0.8.22 | https://github.com/GREsau/schemars |
-| schemars | 0.9.0 | https://github.com/GREsau/schemars |
-| schemars | 1.2.1 | https://github.com/GREsau/schemars |
 | schemars_derive | 0.8.22 | https://github.com/GREsau/schemars |
 | simd-adler32 | 0.3.9 | https://github.com/mcountryman/simd-adler32 |
 | slab | 0.4.12 | https://github.com/tokio-rs/slab |
-| soup3 | 0.5.0 | https://gitlab.gnome.org/World/Rust/soup3-rs |
-| soup3-sys | 0.5.0 | https://gitlab.gnome.org/World/Rust/soup3-rs |
+| soup3 | 0.9.0 | https://gitlab.gnome.org/World/Rust/soup3-rs |
+| soup3-sys | 0.9.0 | https://gitlab.gnome.org/World/Rust/soup3-rs |
 | strsim | 0.11.1 | https://github.com/rapidfuzz/strsim-rs |
 | synstructure | 0.13.2 | https://github.com/mystor/synstructure |
 | tiff | 0.11.3 | https://github.com/image-rs/image-tiff |
@@ -470,7 +440,7 @@ node tools/build-notices-rust.mjs /tmp/rust-licenses.json > NOTICES-rust.md
 | tracing | 0.1.44 | https://github.com/tokio-rs/tracing |
 | tracing-attributes | 0.1.31 | https://github.com/tokio-rs/tracing |
 | tracing-core | 0.1.36 | https://github.com/tokio-rs/tracing |
-| trash | 5.3.0 | https://github.com/ArturKovacs/trash |
+| trash | 5.4.0 | https://github.com/ArturKovacs/trash |
 | tree_magic_mini | 3.2.2 | https://github.com/mbrubeck/tree_magic/ |
 | try-lock | 0.2.5 | https://github.com/seanmonstar/try-lock |
 | uds_windows | 1.2.1 | https://github.com/haraldh/rust_uds_windows |
@@ -483,12 +453,11 @@ node tools/build-notices-rust.mjs /tmp/rust-licenses.json > NOTICES-rust.md
 | wayland-protocols-wlr | 0.3.12 | https://github.com/smithay/wayland-rs |
 | wayland-scanner | 0.31.10 | https://github.com/smithay/wayland-rs |
 | wayland-sys | 0.31.11 | https://github.com/smithay/wayland-rs |
-| webkit2gtk | 2.0.2 | https://github.com/tauri-apps/webkit2gtk-rs |
-| webkit2gtk-sys | 2.0.2 | https://github.com/tauri-apps/webkit2gtk-rs |
+| webkit2gtk | 3.1.0 | https://github.com/tauri-apps/webkit2gtk-rs |
+| webkit2gtk-sys | 3.1.0 | https://github.com/tauri-apps/webkit2gtk-rs |
 | webview2-com | 0.39.1 | https://github.com/wravery/webview2-rs |
 | webview2-com-macros | 0.8.1 | https://github.com/wravery/webview2-rs |
 | webview2-com-sys | 0.39.1 | https://github.com/wravery/webview2-rs |
-| winnow | 0.5.40 | https://github.com/winnow-rs/winnow |
 | winnow | 1.0.3 | https://github.com/winnow-rs/winnow |
 | x11 | 2.21.0 | https://github.com/AltF02/x11-rs.git |
 | x11-dl | 2.21.0 | https://github.com/AltF02/x11-rs.git |
@@ -502,7 +471,7 @@ node tools/build-notices-rust.mjs /tmp/rust-licenses.json > NOTICES-rust.md
 | zvariant_derive | 5.12.0 | https://github.com/z-galaxy/zbus/ |
 | zvariant_utils | 3.4.0 | https://github.com/z-galaxy/zbus/ |
 
-## Apache-2.0 OR MIT (55)
+## Apache-2.0 OR MIT (57)
 
 | Crate | Version | Repository |
 |---|---|---|
@@ -514,8 +483,8 @@ node tools/build-notices-rust.mjs /tmp/rust-licenses.json > NOTICES-rust.md
 | async-signal | 0.2.14 | https://github.com/smol-rs/async-signal |
 | async-task | 4.7.1 | https://github.com/smol-rs/async-task |
 | atomic-waker | 1.1.2 | https://github.com/smol-rs/atomic-waker |
-| bit-set | 0.8.0 | https://github.com/contain-rs/bit-set |
-| bit-vec | 0.8.0 | https://github.com/contain-rs/bit-vec |
+| bit-set | 0.11.1 | https://github.com/contain-rs/bit-vec |
+| bit-vec | 0.10.2 | https://github.com/contain-rs/bit-vec |
 | blocking | 1.6.2 | https://github.com/smol-rs/blocking |
 | cmov | 0.5.4 | https://github.com/RustCrypto/utils |
 | concurrent-queue | 2.5.0 | https://github.com/smol-rs/concurrent-queue |
@@ -531,44 +500,44 @@ node tools/build-notices-rust.mjs /tmp/rust-licenses.json > NOTICES-rust.md
 | idna_adapter | 1.2.2 | https://github.com/hsivonen/idna_adapter |
 | indexmap | 1.9.3 | https://github.com/bluss/indexmap |
 | indexmap | 2.14.0 | https://github.com/indexmap-rs/indexmap |
-| libappindicator | 0.9.0 |  |
-| libappindicator-sys | 0.9.0 |  |
-| muda | 0.20.0 | https://github.com/tauri-apps/muda |
+| libappindicator | 0.10.0 |  |
+| libappindicator-sys | 0.10.0 |  |
+| muda | 0.22.2 | https://github.com/tauri-apps/muda |
 | multiversion_no_op | 1.0.0 | https://github.com/hsivonen/multiversion_no_op |
 | parking | 2.2.1 | https://github.com/smol-rs/parking |
 | pin-project-lite | 0.2.17 | https://github.com/taiki-e/pin-project-lite |
 | polling | 3.11.0 | https://github.com/smol-rs/polling |
+| portable-atomic | 1.15.0 | https://github.com/taiki-e/portable-atomic |
+| portable-atomic-util | 0.2.8 | https://github.com/taiki-e/portable-atomic-util |
 | rustc-hash | 2.1.2 | https://github.com/rust-lang/rustc-hash |
 | simd_cesu8 | 1.1.1 | https://github.com/seancroach/simd_cesu8 |
-| tauri | 2.12.7 | https://github.com/tauri-apps/tauri |
-| tauri-codegen | 2.7.6 | https://github.com/tauri-apps/tauri |
-| tauri-macros | 2.7.6 | https://github.com/tauri-apps/tauri |
+| tauri | 2.13.1 | https://github.com/tauri-apps/tauri |
+| tauri-codegen | 2.8.1 | https://github.com/tauri-apps/tauri |
+| tauri-macros | 2.8.1 | https://github.com/tauri-apps/tauri |
 | tauri-plugin-clipboard-manager | 2.5.0 | https://github.com/tauri-apps/plugins-workspace |
-| tauri-plugin-dialog | 2.8.4 | https://github.com/tauri-apps/plugins-workspace |
-| tauri-plugin-fs | 2.7.1 | https://github.com/tauri-apps/plugins-workspace |
+| tauri-plugin-dialog | 2.9.0 | https://github.com/tauri-apps/plugins-workspace |
+| tauri-plugin-fs | 2.8.0 | https://github.com/tauri-apps/plugins-workspace |
 | tauri-plugin-global-shortcut | 2.4.1 | https://github.com/tauri-apps/plugins-workspace |
 | tauri-plugin-opener | 2.7.3 | https://github.com/tauri-apps/plugins-workspace |
 | tauri-plugin-process | 2.4.0 | https://github.com/tauri-apps/plugins-workspace |
 | tauri-plugin-single-instance | 2.5.5 | https://github.com/tauri-apps/plugins-workspace |
 | tauri-plugin-updater | 2.14.1 | https://github.com/tauri-apps/plugins-workspace |
 | tauri-plugin-window-state | 2.5.0 | https://github.com/tauri-apps/plugins-workspace |
-| tauri-runtime | 2.12.4 | https://github.com/tauri-apps/tauri |
-| tauri-runtime-wry | 2.12.5 | https://github.com/tauri-apps/tauri |
-| tauri-utils | 2.10.4 | https://github.com/tauri-apps/tauri |
+| tauri-runtime | 2.13.1 | https://github.com/tauri-apps/tauri |
+| tauri-runtime-wry | 2.14.0 | https://github.com/tauri-apps/tauri |
+| tauri-utils | 2.11.1 | https://github.com/tauri-apps/tauri |
 | utf8_iter | 1.0.4 | https://github.com/hsivonen/utf8_iter |
 | utf8parse | 0.2.2 | https://github.com/alacritty/vte |
 | uuid | 1.23.3 | https://github.com/uuid-rs/uuid |
 | window-vibrancy | 0.8.1 | https://github.com/tauri-apps/tauri-plugin-vibrancy |
-| wry | 0.57.1 | https://github.com/tauri-apps/wry |
+| wry | 0.58.2 | https://github.com/tauri-apps/wry |
 | zeroize | 1.9.0 | https://github.com/RustCrypto/utils |
 
-## MIT/Apache-2.0 (23)
+## MIT/Apache-2.0 (20)
 
 | Crate | Version | Repository |
 |---|---|---|
-| android_system_properties | 0.1.5 | https://github.com/nical/android_system_properties |
 | bitflags | 1.3.2 | https://github.com/bitflags/bitflags |
-| bs58 | 0.5.1 | https://github.com/Nullus157/bs58-rs |
 | core_detect | 1.0.0 | https://github.com/thomcc/core_detect |
 | downcast-rs | 1.2.1 | https://github.com/marcianx/downcast-rs |
 | filetime | 0.2.29 | https://github.com/alexcrichton/filetime |
@@ -578,17 +547,40 @@ node tools/build-notices-rust.mjs /tmp/rust-licenses.json > NOTICES-rust.md
 | id-arena | 2.3.0 | https://github.com/fitzgen/id-arena |
 | ident_case | 1.0.1 | https://github.com/TedDriggs/ident_case |
 | jni | 0.21.1 | https://github.com/jni-rs/jni-rs |
-| json-patch | 4.2.0 | https://github.com/idubrov/json-patch |
+| json-patch | 5.0.0 | https://github.com/idubrov/json-patch |
 | pathdiff | 0.2.3 | https://github.com/Manishearth/pathdiff |
 | pathfinder_geometry | 0.5.1 | https://github.com/servo/pathfinder |
 | quick-error | 2.0.1 | http://github.com/tailhook/quick-error |
-| serde_urlencoded | 0.7.1 | https://github.com/nox/serde_urlencoded |
 | siphasher | 1.0.3 | https://github.com/jedisct1/rust-siphash |
 | winapi | 0.3.9 | https://github.com/retep998/winapi-rs |
 | winapi-i686-pc-windows-gnu | 0.4.0 | https://github.com/retep998/winapi-rs |
 | winapi-x86_64-pc-windows-gnu | 0.4.0 | https://github.com/retep998/winapi-rs |
 | wio | 0.2.2 | https://github.com/retep998/wio-rs |
 | wl-clipboard-rs | 0.9.3 | https://github.com/YaLTeR/wl-clipboard-rs |
+
+## Zlib OR Apache-2.0 OR MIT (19)
+
+| Crate | Version | Repository |
+|---|---|---|
+| bytemuck | 1.25.0 | https://github.com/Lokathor/bytemuck |
+| dispatch2 | 0.3.1 | https://github.com/madsmtm/objc2 |
+| objc2-app-kit | 0.3.2 | https://github.com/madsmtm/objc2 |
+| objc2-cloud-kit | 0.3.2 | https://github.com/madsmtm/objc2 |
+| objc2-core-data | 0.3.2 | https://github.com/madsmtm/objc2 |
+| objc2-core-foundation | 0.3.2 | https://github.com/madsmtm/objc2 |
+| objc2-core-graphics | 0.3.2 | https://github.com/madsmtm/objc2 |
+| objc2-core-image | 0.3.2 | https://github.com/madsmtm/objc2 |
+| objc2-core-location | 0.3.2 | https://github.com/madsmtm/objc2 |
+| objc2-core-text | 0.3.2 | https://github.com/madsmtm/objc2 |
+| objc2-exception-helper | 0.1.1 | https://github.com/madsmtm/objc2 |
+| objc2-io-surface | 0.3.2 | https://github.com/madsmtm/objc2 |
+| objc2-osa-kit | 0.3.2 | https://github.com/madsmtm/objc2 |
+| objc2-quartz-core | 0.3.2 | https://github.com/madsmtm/objc2 |
+| objc2-ui-kit | 0.3.2 | https://github.com/madsmtm/objc2 |
+| objc2-uniform-type-identifiers | 0.3.2 | https://github.com/madsmtm/objc2 |
+| objc2-user-notifications | 0.3.2 | https://github.com/madsmtm/objc2 |
+| objc2-web-kit | 0.3.2 | https://github.com/madsmtm/objc2 |
+| tinyvec | 1.11.0 | https://github.com/Lokathor/tinyvec |
 
 ## Unicode-3.0 (18)
 
@@ -613,35 +605,12 @@ node tools/build-notices-rust.mjs /tmp/rust-licenses.json > NOTICES-rust.md
 | zerovec | 0.11.6 | https://github.com/unicode-org/icu4x |
 | zerovec-derive | 0.11.3 | https://github.com/unicode-org/icu4x |
 
-## Zlib OR Apache-2.0 OR MIT (18)
-
-| Crate | Version | Repository |
-|---|---|---|
-| bytemuck | 1.25.0 | https://github.com/Lokathor/bytemuck |
-| dispatch2 | 0.3.1 | https://github.com/madsmtm/objc2 |
-| objc2-app-kit | 0.3.2 | https://github.com/madsmtm/objc2 |
-| objc2-cloud-kit | 0.3.2 | https://github.com/madsmtm/objc2 |
-| objc2-core-data | 0.3.2 | https://github.com/madsmtm/objc2 |
-| objc2-core-foundation | 0.3.2 | https://github.com/madsmtm/objc2 |
-| objc2-core-graphics | 0.3.2 | https://github.com/madsmtm/objc2 |
-| objc2-core-image | 0.3.2 | https://github.com/madsmtm/objc2 |
-| objc2-core-location | 0.3.2 | https://github.com/madsmtm/objc2 |
-| objc2-core-text | 0.3.2 | https://github.com/madsmtm/objc2 |
-| objc2-exception-helper | 0.1.1 | https://github.com/madsmtm/objc2 |
-| objc2-io-surface | 0.3.2 | https://github.com/madsmtm/objc2 |
-| objc2-osa-kit | 0.3.2 | https://github.com/madsmtm/objc2 |
-| objc2-quartz-core | 0.3.2 | https://github.com/madsmtm/objc2 |
-| objc2-ui-kit | 0.3.2 | https://github.com/madsmtm/objc2 |
-| objc2-user-notifications | 0.3.2 | https://github.com/madsmtm/objc2 |
-| objc2-web-kit | 0.3.2 | https://github.com/madsmtm/objc2 |
-| tinyvec | 1.11.0 | https://github.com/Lokathor/tinyvec |
-
 ## Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT (15)
 
 | Crate | Version | Repository |
 |---|---|---|
 | linux-raw-sys | 0.12.1 | https://github.com/sunfishcode/linux-raw-sys |
-| rustix | 1.1.4 | https://github.com/bytecodealliance/rustix |
+| rustix | 1.1.6 | https://github.com/bytecodealliance/rustix |
 | wasi | 0.11.1+wasi-snapshot-preview1 | https://github.com/bytecodealliance/wasi |
 | wasip2 | 1.0.4+wasi-0.2.12 | https://github.com/bytecodealliance/wasi-rs |
 | wasip3 | 0.4.0+wasi-0.3.0-rc-2026-01-06 | https://github.com/bytecodealliance/wasi-rs |
@@ -656,7 +625,7 @@ node tools/build-notices-rust.mjs /tmp/rust-licenses.json > NOTICES-rust.md
 | wit-component | 0.244.0 | https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wit-component |
 | wit-parser | 0.244.0 | https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wit-parser |
 
-## Unlicense OR MIT (7)
+## Unlicense OR MIT (10)
 
 | Crate | Version | Repository |
 |---|---|---|
@@ -665,6 +634,9 @@ node tools/build-notices-rust.mjs /tmp/rust-licenses.json > NOTICES-rust.md
 | byteorder-lite | 0.1.0 | https://github.com/image-rs/byteorder-lite |
 | globset | 0.4.22 | https://github.com/BurntSushi/ripgrep/tree/master/crates/globset |
 | ignore | 0.4.35 | https://github.com/BurntSushi/ripgrep/tree/master/crates/ignore |
+| jiff | 1.1.1 | https://github.com/BurntSushi/jiff |
+| jiff-core | 1.1.1 | https://github.com/BurntSushi/jiff |
+| jiff-static | 1.1.1 | https://github.com/BurntSushi/jiff |
 | memchr | 2.8.2 | https://github.com/BurntSushi/memchr |
 | winapi-util | 0.1.11 | https://github.com/BurntSushi/winapi-util |
 
@@ -674,8 +646,8 @@ node tools/build-notices-rust.mjs /tmp/rust-licenses.json > NOTICES-rust.md
 |---|---|---|
 | inotify | 0.11.2 | https://github.com/hannobraun/inotify-rs |
 | inotify-sys | 0.1.5 | https://github.com/hannobraun/inotify-sys |
-| libloading | 0.7.4 | https://github.com/nagisa/rust_libloading/ |
 | libloading | 0.8.9 | https://github.com/nagisa/rust_libloading/ |
+| libloading | 0.9.1 | https://github.com/nagisa/rust_libloading/ |
 | rustls-webpki | 0.103.16 | https://github.com/rustls/webpki |
 | untrusted | 0.9.0 | https://github.com/briansmith/untrusted |
 
@@ -694,12 +666,12 @@ node tools/build-notices-rust.mjs /tmp/rust-licenses.json > NOTICES-rust.md
 
 | Crate | Version | Repository |
 |---|---|---|
-| cssparser | 0.37.0 | https://github.com/servo/rust-cssparser |
+| cssparser | 0.38.0 | https://github.com/servo/rust-cssparser |
 | cssparser-macros | 0.7.1 | https://github.com/servo/rust-cssparser |
 | dtoa-short | 0.3.5 | https://github.com/upsuper/dtoa-short |
 | dwrote | 0.11.5 | https://github.com/servo/dwrote-rs |
 | option-ext | 0.2.0 | https://github.com/soc/option-ext.git |
-| selectors | 0.38.0 | https://github.com/servo/stylo |
+| selectors | 0.41.0 | https://github.com/servo/stylo |
 
 ## Apache-2.0 (3)
 
@@ -707,7 +679,7 @@ node tools/build-notices-rust.mjs /tmp/rust-licenses.json > NOTICES-rust.md
 |---|---|---|
 | gethostname | 1.1.0 | https://codeberg.org/swsnr/gethostname.rs.git |
 | sync_wrapper | 1.0.2 | https://github.com/Actyx/sync_wrapper |
-| tao | 0.37.2 | https://github.com/tauri-apps/tao |
+| tao | 0.38.0 | https://github.com/tauri-apps/tao |
 
 ## Apache-2.0 OR ISC OR MIT (3)
 
@@ -818,12 +790,6 @@ node tools/build-notices-rust.mjs /tmp/rust-licenses.json > NOTICES-rust.md
 |---|---|---|
 | dpi | 0.1.2 | https://github.com/rust-windowing/winit |
 
-## Apache-2.0 OR BSL-1.0 (1)
-
-| Crate | Version | Repository |
-|---|---|---|
-| ryu | 1.0.23 | https://github.com/dtolnay/ryu |
-
 ## BSD-3-Clause AND MIT (1)
 
 | Crate | Version | Repository |
@@ -877,12 +843,6 @@ node tools/build-notices-rust.mjs /tmp/rust-licenses.json > NOTICES-rust.md
 | Crate | Version | Repository |
 |---|---|---|
 | float-ord | 0.3.2 | https://github.com/notriddle/rust-float-ord |
-
-## MIT AND BSD-3-Clause (1)
-
-| Crate | Version | Repository |
-|---|---|---|
-| matchit | 0.8.4 | https://github.com/ibraheemdev/matchit |
 
 ## MIT OR Zlib OR Apache-2.0 (1)
 
