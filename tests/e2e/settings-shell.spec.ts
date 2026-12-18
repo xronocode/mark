@@ -305,9 +305,9 @@ for (const theme of ['paper', 'ink']) {
     if (theme === 'ink') await expect(page.locator('body')).toHaveClass(/dark/)
     else await expect(page.locator('body')).not.toHaveClass(/dark/)
     await page.locator('.pref-toolbar [data-tab="advanced"]').click()
-    // Advanced › Customise › Custom CSS — the third Edit row opens the
+    // Advanced › Customise › Custom CSS — the second row opens the
     // sheet whose foot carries the pair.
-    await page.locator('.pref-tab-page--advanced .pref-button').nth(2).click()
+    await page.locator('.pref-tab-page--advanced .pref-button').nth(1).click()
     await expect(page.locator('.pref-sheet')).toBeVisible()
     await checkKeyboardFocus(page, page.locator('.pref-sheet .pref-custom-css-btn').first(), info, `${theme}-custom-css-sheet-button`, false, '.pref-sheet-foot')
   })
@@ -333,7 +333,7 @@ test('the sheet overlay covers the viewport while open', async ({ page }) => {
   await installFocusPreferences(page, 'paper')
   await page.goto('/?type=settings&wid=0&udp=/tmp/mark-focus-settings&debug=0')
   await page.locator('.pref-toolbar [data-tab="advanced"]').click()
-  await page.locator('.pref-tab-page--advanced .pref-button').nth(2).click()
+  await page.locator('.pref-tab-page--advanced .pref-button').nth(1).click()
   const overlay = page.locator('.pref-sheet-overlay')
   await expect(overlay).toBeVisible()
   const coverage = await overlay.evaluate((el) => {
