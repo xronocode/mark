@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1.0.0",
   "trainId": "2.9.3-next",
-  "state": "Preparing",
+  "state": "Frozen",
   "computedVersion": "2.9.3",
   "previousRelease": {
     "tag": "v2.9.2",
@@ -9,7 +9,7 @@
     "bootstrapSha": "ee4c44a6055a0137193637f5ea0c87ce478b66e2",
     "tree": "1cfe842c4c39e82b6fe9564e6fa6e2a98d07899c"
   },
-  "payloadSha": null,
+  "payloadSha": "bd4f1a1acc941d7d11918816b5419686b214c1e8",
   "sealSha": null,
   "releaseAuthorization": null,
   "items": {
@@ -1192,13 +1192,21 @@
             }
           ]
         }
+      },
+      {
+        "id": "OPS-2.9.3-PREPARATION",
+        "summary": "Prepare the Mark 2.9.3 version and release materials.",
+        "state": "merged",
+        "commits": [
+          "bd4f1a1acc941d7d11918816b5419686b214c1e8"
+        ]
       }
     ],
     "notPresent": []
   },
   "commitAccounting": {
     "fromExclusive": "ee4c44a6055a0137193637f5ea0c87ce478b66e2",
-    "throughInclusive": null,
+    "throughInclusive": "bd4f1a1acc941d7d11918816b5419686b214c1e8",
     "entries": [
       {
         "sha": "5363c289d628a8ed67dc7b84e02649e1d2ec903c",
@@ -1626,6 +1634,13 @@
         "itemIds": [
           "OPS-DEPS-NOTICES-447"
         ]
+      },
+      {
+        "sha": "bd4f1a1acc941d7d11918816b5419686b214c1e8",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-2.9.3-PREPARATION"
+        ]
       }
     ]
   },
@@ -1633,20 +1648,20 @@
     {
       "name": "status check",
       "app": "GitHub Actions",
-      "status": "pending",
-      "sha": null
+      "status": "success",
+      "sha": "bd4f1a1acc941d7d11918816b5419686b214c1e8"
     },
     {
       "name": "release/governance",
       "app": "GitHub Actions",
-      "status": "pending",
-      "sha": null
+      "status": "success",
+      "sha": "bd4f1a1acc941d7d11918816b5419686b214c1e8"
     },
     {
       "name": "release/readiness",
       "app": "GitHub Actions",
-      "status": "pending",
-      "sha": null
+      "status": "success",
+      "sha": "bd4f1a1acc941d7d11918816b5419686b214c1e8"
     }
   ],
   "materials": {
@@ -1680,6 +1695,12 @@
       "date": "2026-12-18",
       "actor": "release-normalize",
       "evidence": "Preparation set 2.9.3; no tag or publication was created."
+    },
+    {
+      "state": "Frozen",
+      "date": "2026-12-18",
+      "actor": "release preparation operator",
+      "evidence": "Froze payload bd4f1a1a after the preparation merge. Required checks passed on the payload. Every commit since v2.9.2 is classified."
     }
   ]
 }
