@@ -147,7 +147,6 @@ Mark ships in two editions built from the same code. The editor, rendering, them
 | The editor and everything not listed below | Yes | Yes |
 | Share button (macOS share sheet) | Yes | Yes |
 | Diff view (⌘D) against Mark's snapshots or a `.before` file | Yes | Yes |
-| Pandoc export (DOCX, ODT, EPUB… when pandoc is installed) | Yes | No |
 | Insert screenshot | Yes (macOS) | No |
 | Set Mark as the default Markdown app | Yes (macOS) | No |
 | Diff against the last git commit | Yes | No |
@@ -157,7 +156,7 @@ Mark ships in two editions built from the same code. The editor, rendering, them
 | Reviewed by Apple and sandboxed | No (notarized on macOS) | Yes |
 | Windows builds | Yes | No |
 
-**Why the difference?** The App Store sandbox does not let an app run other programs (git, pandoc, screencapture) or open a local control channel, so those features are left out of the App Store build.
+**Why the difference?** The App Store sandbox does not let an app run other programs (git, screencapture) or open a local control channel, so those features are left out of the App Store build.
 
 ## Set up your agent
 

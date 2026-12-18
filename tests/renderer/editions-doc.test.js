@@ -1,5 +1,5 @@
 // FILE: tests/renderer/editions-doc.test.js
-// VERSION: 1.1.0
+// VERSION: 1.3.0
 // START_MODULE_CONTRACT
 //   PURPOSE: Pin the "Two editions, same editor" table in README.md to the M-048 build-mode flags, so the documented desktop-only features cannot drift from the code.
 //   SCOPE: Parses both BuildMode literals in src-tauri/src/m048_build_mode.rs, derives the flags that are off in the app-store variant and on in the macOS desktop variant, and checks each one is documented as desktop-only; checks share is documented as available in both editions.
@@ -12,7 +12,7 @@
 // START_MODULE_MAP
 //   ROOT - repo root resolver for the source and doc pins.
 //   read - reads a repo file as UTF-8.
-//   IMPLEMENTATION_ONLY - flags that switch how a feature works, not whether it exists (not documented as a difference).
+//   IMPLEMENTATION_ONLY - flags that switch how a feature works or gate nothing (retired); not documented as a difference.
 //   DOC_ROW - doc row pattern for each user-visible desktop-only flag.
 //   parseVariant - extracts one BuildMode literal's flags (true / false / macos) from m048.
 //   tableRows - extracts the Markdown table rows that follow a heading.
@@ -20,7 +20,9 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
-//   LAST_CHANGE: v1.2.0 - C-AGENT-CLI: pin the `agent_cli` flag (mark cli control channel,
+//   LAST_CHANGE: v1.3.0 - 2.9.3 release: export_pandoc is a retired flag; the pandoc
+//                 bridge (M-015) was removed and no UI used it, so it has no doc row.
+//                 v1.2.0 - C-AGENT-CLI: pin the `agent_cli` flag (mark cli control channel,
 //                 desktop-only) to a doc row.
 //                 v1.1.0 - C-57: pin the `support` flag (Help › Support
 //                 Mark… Ko-fi link, desktop-only) to a doc row in both
@@ -35,10 +37,11 @@ const read = (rel) => readFileSync(resolve(ROOT, rel), 'utf-8')
 
 // project_search_ripgrep: App Store builds search through an in-process
 // walker instead of spawning rg; project search exists in both editions.
-const IMPLEMENTATION_ONLY = new Set(['project_search_ripgrep'])
+// export_pandoc: retired flag kept in M-048 after the pandoc bridge (M-015)
+// was removed; it gates no feature, so it is not documented as a difference.
+const IMPLEMENTATION_ONLY = new Set(['project_search_ripgrep', 'export_pandoc'])
 
 const DOC_ROW = {
-  export_pandoc: /pandoc export/i,
   screenshot: /insert screenshot/i,
   set_default_handler: /default markdown app/i,
   updater: /in-app updater/i,
