@@ -6,6 +6,19 @@ cosign and updater block below it stays unchanged. After publication, prepend
 the section to the live release as described in the
 [release procedure](release-process.md#5-release-notes).
 
+## v2.9.3
+
+```markdown
+## What's new
+
+- **Save errors that explain.** When a save fails, Mark says why and what to do, from a read-only location or a full disk to a file held by another program. In the Mac App Store edition, a file opened on its own now saves.
+- **Stable window closing.** Closing an editor window on macOS no longer crashes Mark. This was the known issue in 2.9.2.
+- **`mark cli` for scripts and agents.** Ask a running Mark what is open and move it to a file, heading or line, with JSON output and documented exit codes. Not available in the Mac App Store edition.
+- **No network listener.** The local live server, live push from agents and the extension gallery are removed. Mark still reloads files as agents write them, and the update check is its only network activity.
+
+Also in 2.9.3: a notice when a link points to a local file Mark cannot open, Recent opens files in every window, and diagram output is cleaned before it is shown.
+```
+
 ## v2.9.2
 
 ```markdown

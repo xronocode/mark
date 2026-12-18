@@ -1087,7 +1087,7 @@
   },
   "whatsNew": {
     "title": "Novedades",
-    "also": "Además: rutas de Windows más limpias, alemán y ruso completos e imágenes que cargan enteras.",
+    "also": "Además: avisos para enlaces que Mark no abre, Recientes en cada ventana y diagramas más seguros.",
     "seeEverything": "Ver todas las novedades",
     "eyebrow": "Mark {version}",
     "v2_4_0": {
@@ -1246,6 +1246,24 @@
       "rollback": {
         "title": "Reversión en un paso",
         "text": "El actualizador de Mark guarda una instantánea; Roll Back en Ayuda la restaura."
+      }
+    },
+    "v2_9_3": {
+      "saves": {
+        "title": "Errores de guardado claros",
+        "text": "Mark dice por qué falló un guardado y qué hacer. En App Store se guardan archivos sueltos."
+      },
+      "windows": {
+        "title": "Cerrar ventanas sin fallos",
+        "text": "Cerrar una ventana del editor en macOS ya no hace fallar a Mark."
+      },
+      "cli": {
+        "title": "mark cli para agentes",
+        "text": "Scripts y agentes preguntan a Mark qué está abierto y saltan a un archivo o encabezado."
+      },
+      "network": {
+        "title": "Sin puerto de red",
+        "text": "El servidor local y la galería de extensiones ya no están; Mark no abre puertos de red."
       }
     },
     "v2_9_2": {

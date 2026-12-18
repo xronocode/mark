@@ -6,6 +6,56 @@ All notable changes to Mark. The format follows [Keep a Changelog](https://keepa
 
 <!-- #region releases -->
 
+## [2.9.3] - 2026-12-18
+
+Save errors that say what went wrong, editor windows that close without a
+crash on macOS, and `mark cli` for scripts and coding agents. Mark no longer
+opens a network listener.
+
+### Product mechanics
+
+- When a save fails, Mark says why and what to do: no permission, a read-only
+  location, a full disk or quota, a folder with the same name, a file held by
+  another program, a hard-linked file or a macOS sandbox refusal. Which saves
+  succeed is unchanged.
+- Mark removes hidden temporary files that an interrupted save left in the
+  folder it just saved into.
+- In the Mac App Store edition, a file opened on its own, from the Open panel
+  or Finder, saves. The original file stays intact if the save fails.
+
+### Folder work
+
+- Clicking a file in Recent opens it in every Mark window, including a window
+  opened after the first one was closed. A Recent or Pinned file that Mark
+  cannot get access to shows a notice.
+- Following a link to a local file that Mark refuses to open, or that does not
+  exist, shows a notice naming the file. A target inside the document folder
+  offers to show it in Finder, Explorer or the file manager.
+
+### AI/agents
+
+- `mark cli` lets scripts and coding agents ask a running Mark what is open and
+  navigate it: `status`, `workspaces`, `docs`, `active`, `open` and `goto`, with
+  JSON output and documented exit codes. It talks over a local channel that
+  only your user account can open and starts Mark when it is closed. The Mac
+  App Store edition reports it as not supported.
+
+### Removed
+
+- The local live server, live document push from agents and the extension
+  gallery. Mark no longer opens a network listener, and Advanced settings no
+  longer lists Extensions. The first launch removes the old discovery file and
+  stored pairing records once. The update check is now Mark's only network
+  activity; agents keep working through the files on disk, which Mark reloads
+  as they change.
+
+### Fixed
+
+- Closing an editor window on macOS no longer crashes Mark at random. This was
+  the known issue in 2.9.2.
+- Diagram SVG output is cleaned before it is shown, so scripts, event handlers
+  and outside resources in a diagram cannot reach the editor.
+
 ## [2.9.2] - 2026-12-14
 
 A second editor window, saves that cannot leave a half-written file, and a

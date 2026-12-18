@@ -33,7 +33,8 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
-//   LAST_CHANGE: 2026-12-14 release 2.9.2 preparation: two windows, atomic saves, the three-view sidebar and macOS restart with drafts.
+//   LAST_CHANGE: 2026-12-18 release 2.9.3 preparation: explained save errors, stable macOS window closing, mark cli and no network listener.
+//   PREV: 2026-12-14 release 2.9.2 preparation: two windows, atomic saves, the three-view sidebar and macOS restart with drafts.
 //   PREV: 2026-12-03 release 2.9.1 preparation: four verified fixes.
 //   LAST_CHANGE: v1.8.0 - 2026-11-22 release 2.9.0 draft: the sheet shows
 //   the four 2.9.0 items (Word export, the titlebar page-width button and
@@ -87,6 +88,28 @@ export const WHATS_NEW_MAX_ITEMS = 4
 // ◐ theme, ✳ new types, ⤓ lighter. Text lives in the locale tables
 // under whatsNew.v2_4_0.* so each language ships its own copy.
 export const WHATS_NEW_CONTENT = {
+  '2.9.3': [
+    {
+      icon: '⤓',
+      titleKey: 'whatsNew.v2_9_3.saves.title',
+      textKey: 'whatsNew.v2_9_3.saves.text'
+    },
+    {
+      icon: '⧉',
+      titleKey: 'whatsNew.v2_9_3.windows.title',
+      textKey: 'whatsNew.v2_9_3.windows.text'
+    },
+    {
+      icon: '❯',
+      titleKey: 'whatsNew.v2_9_3.cli.title',
+      textKey: 'whatsNew.v2_9_3.cli.text'
+    },
+    {
+      icon: '⊘',
+      titleKey: 'whatsNew.v2_9_3.network.title',
+      textKey: 'whatsNew.v2_9_3.network.text'
+    }
+  ],
   '2.9.2': [
     {
       icon: '⧉',
@@ -291,6 +314,7 @@ export const WHATS_NEW_ALSO_KEY = 'whatsNew.also'
 export const WHATS_NEW_SEE_EVERYTHING_KEY = 'whatsNew.seeEverything'
 export const WHATS_NEW_CHANGELOG_URL = 'https://mark.xronocode.com/changelog'
 export const WHATS_NEW_RELEASE_DATES = {
+  '2.9.3': '2026-12-18',
   '2.9.2': '2026-12-14',
   '2.9.1': '2026-12-03',
   '2.9.0': '2026-11-29',

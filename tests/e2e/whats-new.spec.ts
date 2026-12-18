@@ -145,7 +145,7 @@ test.describe("What's New (C-48)", () => {
     await expect(titles.nth(2)).toHaveText('Print and PDF, each direct')
     await expect(titles.nth(3)).toHaveText('Copy images back out')
     // The Also key is release-wide, even when historical items are opened.
-    await expect(sheet.locator('.also')).toContainText('Also: cleaner Windows paths, complete German and Russian, and images that finish loading.')
+    await expect(sheet.locator('.also')).toContainText('Also: notices for links Mark cannot open, Recent opens in every window, and safer diagrams.')
     await expect(sheet.locator('.foot-links .guide-link').first())
       .toHaveText('See everything new ↗')
     await expect(sheet.locator('.foot-links .guide-link').nth(1)).toHaveText('See the guide')

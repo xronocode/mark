@@ -1098,7 +1098,7 @@
   },
   "whatsNew": {
     "title": "What's new",
-    "also": "Also: cleaner Windows paths, complete German and Russian, and images that finish loading.",
+    "also": "Also: notices for links Mark cannot open, Recent opens in every window, and safer diagrams.",
     "seeEverything": "See everything new",
     "eyebrow": "Mark {version}",
     "v2_4_0": {
@@ -1257,6 +1257,24 @@
       "rollback": {
         "title": "One-step rollback",
         "text": "Updates from the built-in updater keep a snapshot; Roll Back in Help restores it."
+      }
+    },
+    "v2_9_3": {
+      "saves": {
+        "title": "Save errors that explain",
+        "text": "A failed save says why and what to do. Single files save in the App Store build."
+      },
+      "windows": {
+        "title": "Stable window closing",
+        "text": "Closing an editor window on macOS no longer crashes Mark."
+      },
+      "cli": {
+        "title": "mark cli for agents",
+        "text": "Scripts and agents ask a running Mark what is open and jump to a file or heading."
+      },
+      "network": {
+        "title": "No network listener",
+        "text": "The live server and extension gallery are gone; Mark opens no network port."
       }
     },
     "v2_9_2": {
