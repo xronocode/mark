@@ -112,6 +112,13 @@ describe('notificationCard (C-NOTIFICATION-SYSTEM)', () => {
     expect(two.get('.count-badge').text()).toBe('×7')
   })
 
+  it('announces the count badge with the bound count, not the template text', () => {
+    const card = mountCard(entry({ count: 3 }))
+    const label = card.get('.count-badge').attributes('aria-label')
+    expect(label).toBe('×3')
+    expect(label).not.toContain('{{')
+  })
+
   it('renders action styles and fires custom handlers (corner C-7)', async () => {
     const handler = vi.fn()
     const wrapper = mountCard(entry({

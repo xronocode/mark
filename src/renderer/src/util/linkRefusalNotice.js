@@ -1,5 +1,5 @@
 // FILE: src/renderer/src/util/linkRefusalNotice.js
-// VERSION: 1.0.0
+// VERSION: 1.1.0
 // START_MODULE_CONTRACT
 //   PURPOSE: Turn a refused or missing local link target into one localized notice with an optional reveal action, so following a link is never silent.
 //   SCOPE: Parse the native LINK_REFUSAL rejection, pick the missing or refused message, and attach a platform-labeled reveal action only when the native side supplied an in-folder path. It never opens a target and never changes link policy. No store or window imports; effects are injected.
@@ -15,6 +15,9 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - 2026-12-20 v1.1.0 C-LINK-REFUSAL-NOTICE T-003: a refused notice mentions
+//     the file manager only when it carries the reveal action (refusedRevealBody);
+//     without one it uses refusedBody, which makes no such promise.
 //   - 2026-12-16 v1.0.0 C-LINK-REFUSAL-NOTICE: created.
 // END_CHANGE_SUMMARY
 
@@ -52,7 +55,14 @@ export const noticeLinkRefusal = ({ error, href, notify, t, reveal, isOsx, isWin
     type: 'warning',
     source: 'file',
     title: t(missing ? 'linkRefusal.missingTitle' : 'linkRefusal.refusedTitle'),
-    message: t(missing ? 'linkRefusal.missingBody' : 'linkRefusal.refusedBody', { name }),
+    message: t(
+      missing
+        ? 'linkRefusal.missingBody'
+        : actions.length
+          ? 'linkRefusal.refusedRevealBody'
+          : 'linkRefusal.refusedBody',
+      { name }
+    ),
     actions,
     dedupKey: 'link-refusal:' + refusal.kind + ':' + href
   })

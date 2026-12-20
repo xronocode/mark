@@ -8,6 +8,8 @@
       <MustContain><File>src-tauri/src/m_v1_compat.rs</File><Text>fn classify_link_refusal(</Text></MustContain>
       <MustContain><File>src/renderer/src/util/linkRefusalNotice.js</File><Text>linkRefusal.refusedTitle</Text></MustContain>
       <MustPassCommand><Command budgetSeconds="120">node node_modules/vitest/vitest.mjs run tests/renderer/util/link-refusal-notice.test.js tests/renderer/store/editor.test.ts tests/renderer/i18n/locale-keys.test.js</Command></MustPassCommand>
+      <MustContain><File>src-tauri/src/m_v1_compat.rs</File><Text>fn resolve_link_click_target(</Text></MustContain>
+      <MustContain><File>src/renderer/src/util/linkRefusalNotice.js</File><Text>linkRefusal.refusedRevealBody</Text></MustContain>
     </TargetAssertions>
     <DurableScope>
       <GraphAnchors><M-001 /><M-011 /></GraphAnchors>
@@ -19,7 +21,10 @@
       <File>src-tauri/src/m_v1_compat.rs</File>
       <File>src/renderer/src/util/linkRefusalNotice.js</File>
       <File>src/renderer/src/store/editor.js</File>
+      <File>.grace/changes/active/C-LINK-REFUSAL-NOTICE/spec.xml</File>
+      <File>.grace/changes/active/C-LINK-REFUSAL-NOTICE/plan.xml</File>
       <File>tests/renderer/util/link-refusal-notice.test.js</File>
+      <File>tests/renderer/store/editor.test.ts</File>
       <File>tests/renderer/i18n/locale-keys.test.js</File>
       <File>static/locales/de.json</File>
       <File>static/locales/en.json</File>
@@ -50,6 +55,18 @@
         </AcceptanceCriteria>
         <Verification><Command budgetSeconds="120">node node_modules/vitest/vitest.mjs run tests/renderer/util/link-refusal-notice.test.js tests/renderer/store/editor.test.ts tests/renderer/i18n/locale-keys.test.js</Command></Verification>
       </T-002>
+      <T-003>
+        <Title>Missing Markdown target and a truthful refused notice (2026-12-20 amendment)</Title>
+        <DependsOn>T-002</DependsOn>
+        <AcceptanceCriteria>
+          <Criterion>resolve_link_click_target returns the missing LINK_REFUSAL reply for a Markdown target that passes the fence but does not exist; mt_format_link_click then emits no document-open event. Existing Markdown, Web and other Local targets route as before.</Criterion>
+          <Criterion>The refused notice uses linkRefusal.refusedRevealBody only when it carries the reveal action and linkRefusal.refusedBody, which does not mention the file manager, otherwise; both keys are nonempty in all ten locales.</Criterion>
+        </AcceptanceCriteria>
+        <Verification>
+          <Command budgetSeconds="600">cargo test --manifest-path src-tauri/Cargo.toml --locked --bin mark link_refusal</Command>
+          <Command budgetSeconds="120">node node_modules/vitest/vitest.mjs run tests/renderer/util/link-refusal-notice.test.js tests/renderer/store/editor.test.ts tests/renderer/i18n/locale-keys.test.js</Command>
+        </Verification>
+      </T-003>
     </ImplementationPlan>
   </C-LINK-REFUSAL-NOTICE>
 </GraceChangePlan>

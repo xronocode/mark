@@ -1,5 +1,5 @@
 // FILE: tests/renderer/util/link-refusal-notice.test.js
-// VERSION: 1.0.0
+// VERSION: 1.1.0
 // START_MODULE_CONTRACT
 //   PURPOSE: C-LINK-REFUSAL-NOTICE: refused and missing local link targets produce a notice; reveal only with an in-folder path.
 //   SCOPE: Pure notice helper with injected effects.
@@ -34,6 +34,7 @@ describe('link refusal notice', () => {
     expect(spoke).toBe(true)
     const opts = notify.mock.calls[0][0]
     expect(opts.title).toBe('linkRefusal.refusedTitle')
+    expect(opts.message).toBe('linkRefusal.refusedRevealBody')
     expect(opts.actions.map((a) => a.label)).toEqual(['recent.showInFinder'])
     await opts.actions[0].handler()
     expect(reveal).toHaveBeenCalledWith('/d/a.html')
@@ -51,6 +52,8 @@ describe('link refusal notice', () => {
     expect(missing.actions).toEqual([])
     const outside = run('LINK_REFUSAL:{"kind":"refused","reveal":null}').notify.mock.calls[0][0]
     expect(outside.title).toBe('linkRefusal.refusedTitle')
+    expect(outside.message).toBe('linkRefusal.refusedBody')
     expect(outside.actions).toEqual([])
+    expect(missing.message).toBe('linkRefusal.missingBody')
   })
 })

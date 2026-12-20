@@ -2026,7 +2026,8 @@
   },
   "linkRefusal": {
     "refusedTitle": "Link not opened",
-    "refusedBody": "Mark does not open “{name}” from a link. You can still show it in the file manager.",
+    "refusedBody": "Mark does not open “{name}” from a link.",
+    "refusedRevealBody": "Mark does not open “{name}” from a link. You can still show it in the file manager.",
     "missingTitle": "Link target not found",
     "missingBody": "“{name}” does not exist at the location the link points to."
   }
