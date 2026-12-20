@@ -2002,7 +2002,8 @@
   },
   "linkRefusal": {
     "refusedTitle": "リンクを開きませんでした",
-    "refusedBody": "Mark はリンクから「{name}」を開きません。ファイルマネージャーで表示することはできます。",
+    "refusedBody": "Mark はリンクから「{name}」を開きません。",
+    "refusedRevealBody": "Mark はリンクから「{name}」を開きません。ファイルマネージャーで表示することはできます。",
     "missingTitle": "リンク先が見つかりません",
     "missingBody": "リンクが指す場所に「{name}」はありません。"
   }

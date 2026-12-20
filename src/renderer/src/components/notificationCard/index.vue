@@ -1,6 +1,6 @@
 <!--
 // FILE: src/renderer/src/components/notificationCard/index.vue
-// VERSION: 1.0.0
+// VERSION: 1.0.1
 // START_MODULE_CONTRACT
 //   PURPOSE: C-NOTIFICATION-SYSTEM card — one severity-styled notification
 //            (icon-chip variant, owner decision 2026-10-23) rendered from a
@@ -23,7 +23,9 @@
 // END_MODULE_CONTRACT
 //
 // START_CHANGE_SUMMARY
-//   LAST_CHANGE: v1.0.0 - 2026-10-23 C-NOTIFICATION-SYSTEM T-002: initial
+//   LAST_CHANGE: v1.0.1 - 2026-12-20: the count badge binds its aria-label
+//   (it announced the raw "×{{ entry.count }}" template text).
+//   PREVIOUS: v1.0.0 - 2026-10-23 C-NOTIFICATION-SYSTEM T-002: initial
 //   card — icon-chip (chromeIcons glyph in a 14% severity tint), C-66 card
 //   metrics (radius 12, float tokens, 320 max-width), three action styles,
 //   timer hairline with pause, copy-on-select with the owner-approved
@@ -53,7 +55,7 @@
         <h3 class="card-title">{{ entry.title }}</h3>
         <span v-if="sourceLabel" class="card-source">{{ sourceLabel }}</span>
       </div>
-      <span v-if="entry.count > 1" class="count-badge" aria-label="×{{ entry.count }}">×{{ entry.count }}</span>
+      <span v-if="entry.count > 1" class="count-badge" :aria-label="`×${entry.count}`">×{{ entry.count }}</span>
       <button class="card-close" type="button" :aria-label="t('notifications.close')" @click.stop="requestDismiss">
         <chrome-icon name="close" :size="11"></chrome-icon>
       </button>

@@ -1230,6 +1230,31 @@ describe('store/editor', () => {
       expect(warn).toHaveBeenCalled()
       warn.mockRestore()
     })
+
+    // C-LINK-REFUSAL-NOTICE T-003: the native command refuses a missing
+    // Markdown target as missing, so the user sees "not found" and no tab
+    // or generic open-failure notice appears.
+    it('shows the not-found notice for a missing Markdown target', async () => {
+      const notify = notice.notify as any
+      notify.mockClear()
+      invoke.mockRejectedValueOnce('LINK_REFUSAL:{"kind":"missing","reveal":null}')
+      await editor.FORMAT_LINK_CLICK({ data: { href: 'notes/gone.md' }, dirname: '/d' })
+      expect(notify).toHaveBeenCalledTimes(1)
+      const opts = notify.mock.calls[0][0]
+      expect(opts.title).toBe('linkRefusal.missingTitle')
+      expect(opts.message).toBe('linkRefusal.missingBody')
+      expect(opts.actions).toEqual([])
+    })
+
+    it('a refused notice without a reveal action does not promise one', async () => {
+      const notify = notice.notify as any
+      notify.mockClear()
+      invoke.mockRejectedValueOnce('LINK_REFUSAL:{"kind":"refused","reveal":null}')
+      await editor.FORMAT_LINK_CLICK({ data: { href: '../outside/page.html' }, dirname: '/d' })
+      const opts = notify.mock.calls[0][0]
+      expect(opts.message).toBe('linkRefusal.refusedBody')
+      expect(opts.actions).toEqual([])
+    })
   })
 
   describe('UPDATE_LINE_ENDING_MENU', () => {

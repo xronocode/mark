@@ -30,6 +30,8 @@
 // END_MODULE_MAP
 //
 // START_CHANGE_SUMMARY
+//   - C-LINK-REFUSAL-NOTICE T-003: refusedBody carries no file-manager promise;
+//     refusedRevealBody (reveal action present) keeps it.
 //   - C-LINK-REFUSAL-NOTICE: linkRefusal notice keys nonempty in all ten locales.
 //   - C-FS-SAVE-DURABILITY-NOTICE: distinguish uncertain durability from generic save failure in every shipped locale.
 //   - 2026-11-23 v1.6.0 C-PREFS-WRITE-TRUTH: the write-failure notice
@@ -278,11 +280,17 @@ it.each(LOCALES)('names the same Pin action when the tab Pin item is unavailable
 
 it.each(LOCALES)('carries the link refusal notice strings in %s', (locale) => {
   const table = readTable(locale)
-  for (const key of ['refusedTitle', 'refusedBody', 'missingTitle', 'missingBody']) {
+  for (const key of ['refusedTitle', 'refusedBody', 'refusedRevealBody', 'missingTitle', 'missingBody']) {
     const value = readKey(table, 'linkRefusal.' + key)
     expect(typeof value === 'string' && value.length > 0, key).toBe(true)
   }
   expect(readKey(table, 'linkRefusal.refusedBody')).toContain('{name}')
+  expect(readKey(table, 'linkRefusal.refusedRevealBody')).toContain('{name}')
+  // Without a reveal action the refused notice must not promise one: its
+  // body is the opening sentence of the reveal variant, nothing more.
+  const revealBody = readKey(table, 'linkRefusal.refusedRevealBody')
+  const plainBody = readKey(table, 'linkRefusal.refusedBody')
+  expect(revealBody.startsWith(plainBody) && revealBody.length > plainBody.length).toBe(true)
   expect(readKey(table, 'linkRefusal.missingBody')).toContain('{name}')
 })
 

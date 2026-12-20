@@ -2002,7 +2002,8 @@
   },
   "linkRefusal": {
     "refusedTitle": "未打开链接",
-    "refusedBody": "Mark 不会通过链接打开“{name}”。你仍可以在文件管理器中显示它。",
+    "refusedBody": "Mark 不会通过链接打开“{name}”。",
+    "refusedRevealBody": "Mark 不会通过链接打开“{name}”。你仍可以在文件管理器中显示它。",
     "missingTitle": "找不到链接目标",
     "missingBody": "链接指向的位置不存在“{name}”。"
   }

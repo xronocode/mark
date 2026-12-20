@@ -2002,7 +2002,8 @@
   },
   "linkRefusal": {
     "refusedTitle": "링크를 열지 않았습니다",
-    "refusedBody": "Mark는 링크에서 “{name}”을(를) 열지 않습니다. 파일 관리자에서 표시할 수는 있습니다.",
+    "refusedBody": "Mark는 링크에서 “{name}”을(를) 열지 않습니다.",
+    "refusedRevealBody": "Mark는 링크에서 “{name}”을(를) 열지 않습니다. 파일 관리자에서 표시할 수는 있습니다.",
     "missingTitle": "링크 대상을 찾을 수 없습니다",
     "missingBody": "링크가 가리키는 위치에 “{name}”이(가) 없습니다."
   }

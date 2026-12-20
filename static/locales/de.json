@@ -2025,7 +2025,8 @@
   },
   "linkRefusal": {
     "refusedTitle": "Link nicht geöffnet",
-    "refusedBody": "Mark öffnet „{name}“ nicht über einen Link. Sie können die Datei weiterhin im Dateimanager anzeigen.",
+    "refusedBody": "Mark öffnet „{name}“ nicht über einen Link.",
+    "refusedRevealBody": "Mark öffnet „{name}“ nicht über einen Link. Sie können die Datei weiterhin im Dateimanager anzeigen.",
     "missingTitle": "Linkziel nicht gefunden",
     "missingBody": "„{name}“ existiert an dem Ort, auf den der Link zeigt, nicht."
   }

@@ -2011,7 +2011,8 @@
   },
   "linkRefusal": {
     "refusedTitle": "Link não aberto",
-    "refusedBody": "O Mark não abre “{name}” a partir de um link. Você ainda pode mostrá-lo no gerenciador de arquivos.",
+    "refusedBody": "O Mark não abre “{name}” a partir de um link.",
+    "refusedRevealBody": "O Mark não abre “{name}” a partir de um link. Você ainda pode mostrá-lo no gerenciador de arquivos.",
     "missingTitle": "Destino do link não encontrado",
     "missingBody": "“{name}” não existe no local para o qual o link aponta."
   }

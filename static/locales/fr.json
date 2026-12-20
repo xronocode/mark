@@ -2011,7 +2011,8 @@
   },
   "linkRefusal": {
     "refusedTitle": "Lien non ouvert",
-    "refusedBody": "Mark n'ouvre pas « {name} » depuis un lien. Vous pouvez toujours l'afficher dans le gestionnaire de fichiers.",
+    "refusedBody": "Mark n'ouvre pas « {name} » depuis un lien.",
+    "refusedRevealBody": "Mark n'ouvre pas « {name} » depuis un lien. Vous pouvez toujours l'afficher dans le gestionnaire de fichiers.",
     "missingTitle": "Cible du lien introuvable",
     "missingBody": "« {name} » n'existe pas à l'emplacement visé par le lien."
   }

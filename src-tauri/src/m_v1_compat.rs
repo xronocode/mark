@@ -53,6 +53,7 @@
 //   mt_request_window_content_size - Retain the no-op legacy size request sink.
 //   mt_open_setting_window - Open or restore the existing native settings shell.
 //   classify_link_refusal - Explain a refused link as missing or refused, with an in-folder reveal path.
+//   resolve_link_click_target - Validate a clicked link and report a missing Markdown target as not found.
 //   mt_format_link_click - Route validated documents to invoking-window tabs and other targets to their existing opener.
 //   parse_restored_open_format - allowlisted validated pending format options.
 //   emit_open_new_tab_with_options - shared strict open with visible refusal.
@@ -67,6 +68,7 @@
 // END_MODULE_MAP
 //
 // CHANGE_SUMMARY:
+//   - 2026-12-20 C-LINK-REFUSAL-NOTICE T-003: a link to a missing Markdown document returns the "missing" refusal instead of opening a tab that then fails.
 //   - 2026-12-16 C-AGENT-CLI T-050: emit_cli_open opens a path through the existing route without selecting the tab or raising the window.
 //   - C-RECENT-OPEN-ANY-WINDOW: a Recent row open verified against the committed Recent list reacquires its saved capability in any editor window, like a verified Pinned open.
 //   - C-SIDEBAR-FILES-RECENTS: view-layout channel persists only allowlisted layout keys (protects pinnedFiles).
@@ -1433,12 +1435,32 @@ fn classify_link_refusal(href: &str, dirname: &str) -> LinkRefusal {
     LinkRefusal { missing: false, reveal }
 }
 
-fn link_refusal_error(href: &str, dirname: &str) -> String {
-    let refusal = classify_link_refusal(href, dirname);
+fn link_refusal_reply(refusal: &LinkRefusal) -> String {
     format!("LINK_REFUSAL:{}", serde_json::json!({
         "kind": if refusal.missing { "missing" } else { "refused" },
         "reveal": refusal.reveal,
     }))
+}
+
+fn link_refusal_error(href: &str, dirname: &str) -> String {
+    link_refusal_reply(&classify_link_refusal(href, dirname))
+}
+
+// C-LINK-REFUSAL-NOTICE T-003: a Markdown target passes the fence by its
+// lexical path even when nothing is there, which used to open an empty tab
+// that then failed with the generic open error. A missing document now gets
+// the same "not found" reply as any other missing link target. Policy for an
+// existing target is unchanged.
+fn resolve_link_click_target(href: &str, dirname: &str) -> Result<LinkClickTarget, String> {
+    let target = validate_link_click_target(href, dirname)
+        .map_err(|_| link_refusal_error(href, dirname))?;
+    if let LinkClickTarget::Markdown(path) = &target {
+        if std::fs::metadata(path).is_err() {
+            safe_eprintln!("[v1_compat][link][BLOCK_LINK_DOCUMENT_MISSING]");
+            return Err(link_refusal_reply(&LinkRefusal { missing: true, reveal: None }));
+        }
+    }
+    Ok(target)
 }
 // END_BLOCK_LINK_REFUSAL_NOTICE
 
@@ -1470,8 +1492,7 @@ pub async fn mt_format_link_click(
         return Ok(());
     }
     let dirname = dirname.as_str().unwrap_or(".");
-    let target = validate_link_click_target(href, dirname)
-        .map_err(|_| link_refusal_error(href, dirname))?;
+    let target = resolve_link_click_target(href, dirname)?;
     use tauri_plugin_opener::OpenerExt;
     dispatch_link_click_with(
         target,
@@ -1773,6 +1794,33 @@ mod tests {
         assert!(link_refusal_error("gone.html", root).starts_with("LINK_REFUSAL:{"));
         assert!(link_refusal_error("gone.html", root).contains("\"missing\""));
         assert!(link_refusal_error("x", "/no/such/dir").contains("\"refused\""));
+    }
+
+    #[test]
+    fn link_refusal_missing_markdown_opens_no_tab() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let root = dir.path().to_str().unwrap();
+        std::fs::write(dir.path().join("here.md"), "# here").unwrap();
+        let canonical = std::fs::canonicalize(dir.path()).unwrap();
+        // An existing document still routes to a tab.
+        assert_eq!(
+            resolve_link_click_target("here.md", root).unwrap(),
+            LinkClickTarget::Markdown(canonical.join("here.md").to_str().unwrap().to_string())
+        );
+        // A missing document, in the folder or below it, is "not found" and opens nothing.
+        for href in ["gone.md", "sub/gone.markdown", "./Gone.MD"] {
+            let error = resolve_link_click_target(href, root).unwrap_err();
+            assert!(error.starts_with("LINK_REFUSAL:{"), "{href}: {error}");
+            assert!(error.contains("\"missing\""), "{href}: {error}");
+            assert!(error.contains("\"reveal\":null"), "{href}: {error}");
+        }
+        // Missing non-Markdown targets keep their existing reply.
+        assert!(resolve_link_click_target("gone.html", root).unwrap_err().contains("\"missing\""));
+        // Web links are untouched.
+        assert_eq!(
+            resolve_link_click_target("https://example.invalid/a.md", root).unwrap(),
+            LinkClickTarget::Web("https://example.invalid/a.md".to_string())
+        );
     }
 
     #[test]
