@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1.0.0",
   "trainId": "2.9.3-next",
-  "state": "Frozen",
+  "state": "Collecting",
   "computedVersion": "2.9.3",
   "previousRelease": {
     "tag": "v2.9.2",
@@ -9,7 +9,7 @@
     "bootstrapSha": "ee4c44a6055a0137193637f5ea0c87ce478b66e2",
     "tree": "1cfe842c4c39e82b6fe9564e6fa6e2a98d07899c"
   },
-  "payloadSha": "bd4f1a1acc941d7d11918816b5419686b214c1e8",
+  "payloadSha": null,
   "sealSha": null,
   "releaseAuthorization": null,
   "items": {
@@ -1648,24 +1648,24 @@
     {
       "name": "status check",
       "app": "GitHub Actions",
-      "status": "success",
-      "sha": "bd4f1a1acc941d7d11918816b5419686b214c1e8"
+      "status": "pending",
+      "sha": null
     },
     {
       "name": "release/governance",
       "app": "GitHub Actions",
-      "status": "success",
-      "sha": "bd4f1a1acc941d7d11918816b5419686b214c1e8"
+      "status": "pending",
+      "sha": null
     },
     {
       "name": "release/readiness",
       "app": "GitHub Actions",
-      "status": "success",
-      "sha": "bd4f1a1acc941d7d11918816b5419686b214c1e8"
+      "status": "pending",
+      "sha": null
     }
   ],
   "materials": {
-    "status": "ready",
+    "status": "pending",
     "readme": "README.md",
     "changelog": "CHANGELOG.md",
     "releaseNotes": "docs/release-notes-en-drafts.md",
@@ -1701,6 +1701,12 @@
       "date": "2026-12-18",
       "actor": "release preparation operator",
       "evidence": "Froze payload bd4f1a1a after the preparation merge. Required checks passed on the payload. Every commit since v2.9.2 is classified."
+    },
+    {
+      "state": "Collecting",
+      "date": "2026-12-20",
+      "actor": "release operator (owner-directed)",
+      "evidence": "Returned 2.9.3 to Collecting after the macOS regression run on payload bd4f1a1a. The owner approved three fixes for 2.9.3: the outside-folder link notice promises a file-manager action it does not offer, the notification count badge announces its raw template text, and a link to a missing Markdown document opens a tab instead of the not-found notice. The previous payload, its checks and the materials review no longer apply. A new payload, freeze and acceptance on the dispatch build are required. No tag or publication was created."
     }
   ]
 }
