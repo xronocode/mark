@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1.0.0",
   "trainId": "2.9.3-next",
-  "state": "Collecting",
+  "state": "Frozen",
   "computedVersion": "2.9.3",
   "previousRelease": {
     "tag": "v2.9.2",
@@ -9,7 +9,7 @@
     "bootstrapSha": "ee4c44a6055a0137193637f5ea0c87ce478b66e2",
     "tree": "1cfe842c4c39e82b6fe9564e6fa6e2a98d07899c"
   },
-  "payloadSha": null,
+  "payloadSha": "33ab51c146e97dc311b9bd57995f0a6b2572e67f",
   "sealSha": null,
   "releaseAuthorization": null,
   "items": {
@@ -1094,10 +1094,11 @@
       },
       {
         "id": "OPS-2.9.3-ADMISSIONS",
-        "summary": "Train admission commits for 2.9.3-next: batch 1 reached main through the integration branch, and batch 2 (#444 and #445) landed through #446.",
+        "summary": "Train admission commits for 2.9.3-next: batch 1 reached main through the integration branch, batch 2 (#444 and #445) landed through #446, and batch 3 (#451) landed through #452.",
         "commits": [
           "31d57265bff0b41c29bd19b292c0c2a89f51f3a6",
-          "f5ff3995c1251e96d1f5f930732eaedf4bc085ba"
+          "f5ff3995c1251e96d1f5f930732eaedf4bc085ba",
+          "33ab51c146e97dc311b9bd57995f0a6b2572e67f"
         ],
         "pullRequest": "https://github.com/xronocode/mark/pull/444",
         "testingProtocol": {
@@ -1242,7 +1243,7 @@
   },
   "commitAccounting": {
     "fromExclusive": "ee4c44a6055a0137193637f5ea0c87ce478b66e2",
-    "throughInclusive": "aeb778a638ef0935ad38c7c0c1f5d0584f498063",
+    "throughInclusive": "33ab51c146e97dc311b9bd57995f0a6b2572e67f",
     "entries": [
       {
         "sha": "5363c289d628a8ed67dc7b84e02649e1d2ec903c",
@@ -1698,6 +1699,13 @@
         "itemIds": [
           "C-LINK-REFUSAL-NOTICE"
         ]
+      },
+      {
+        "sha": "33ab51c146e97dc311b9bd57995f0a6b2572e67f",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-2.9.3-ADMISSIONS"
+        ]
       }
     ]
   },
@@ -1705,24 +1713,24 @@
     {
       "name": "status check",
       "app": "GitHub Actions",
-      "status": "pending",
-      "sha": null
+      "status": "success",
+      "sha": "33ab51c146e97dc311b9bd57995f0a6b2572e67f"
     },
     {
       "name": "release/governance",
       "app": "GitHub Actions",
-      "status": "pending",
-      "sha": null
+      "status": "success",
+      "sha": "33ab51c146e97dc311b9bd57995f0a6b2572e67f"
     },
     {
       "name": "release/readiness",
       "app": "GitHub Actions",
-      "status": "pending",
-      "sha": null
+      "status": "success",
+      "sha": "33ab51c146e97dc311b9bd57995f0a6b2572e67f"
     }
   ],
   "materials": {
-    "status": "pending",
+    "status": "ready",
     "readme": "README.md",
     "changelog": "CHANGELOG.md",
     "releaseNotes": "docs/release-notes-en-drafts.md",
@@ -1764,6 +1772,18 @@
       "date": "2026-12-20",
       "actor": "release operator (owner-directed)",
       "evidence": "Returned 2.9.3 to Collecting after the macOS regression run on payload bd4f1a1a. The owner approved three fixes for 2.9.3: the outside-folder link notice promises a file-manager action it does not offer, the notification count badge announces its raw template text, and a link to a missing Markdown document opens a tab instead of the not-found notice. The previous payload, its checks and the materials review no longer apply. A new payload, freeze and acceptance on the dispatch build are required. No tag or publication was created."
+    },
+    {
+      "state": "Preparing",
+      "date": "2026-12-20",
+      "actor": "release-normalize",
+      "evidence": "Preparation set 2.9.3; no tag or publication was created."
+    },
+    {
+      "state": "Frozen",
+      "date": "2026-12-20",
+      "actor": "release preparation operator",
+      "evidence": "Re-froze at payload 33ab51c1, the #452 admission of the link-notice fixes (#451). Required checks passed on the payload. Every commit since v2.9.2 is classified."
     }
   ]
 }
