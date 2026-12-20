@@ -155,10 +155,11 @@
       },
       {
         "id": "C-LINK-REFUSAL-NOTICE",
-        "summary": "Following a link to a local file that Mark refuses to open, or that does not exist, shows a notice naming the file instead of doing nothing; a target inside the document folder offers Show in Finder, Explorer or folder. The link-opening policy is unchanged.",
+        "summary": "Following a link to a local file that Mark refuses to open, or that does not exist, shows a notice naming the file instead of doing nothing; a link to a missing Markdown document shows the not-found notice instead of opening a tab. A target inside the document folder offers Show in Finder, Explorer or folder, and only that notice mentions the file manager. The notification count badge announces its count to screen readers. The link-opening policy is unchanged.",
         "state": "queued",
         "commits": [
-          "71ab7d40971e0c0980ea13fbd6d4c2683725baa8"
+          "71ab7d40971e0c0980ea13fbd6d4c2683725baa8",
+          "aeb778a638ef0935ad38c7c0c1f5d0584f498063"
         ],
         "pullRequest": {
           "number": 440,
@@ -196,6 +197,27 @@
               "date": "2026-12-16",
               "build": "71ab7d40971e0c0980ea13fbd6d4c2683725baa8",
               "evidence": "Local run on the PR head, described in the PR body"
+            },
+            {
+              "command": "GitHub Actions required checks on PR #451",
+              "result": "All required checks passed on the PR head, including backend and renderer unit jobs on macOS, Ubuntu and Windows, macOS renderer e2e, build (macos-arm64), release/governance, release/readiness and docs-security.",
+              "date": "2026-12-20",
+              "build": "9b550e5cd8fe6f5583caa591aaf300052997654b",
+              "evidence": "https://github.com/xronocode/mark/actions/runs/50600288294"
+            },
+            {
+              "command": "cargo test --bin mark",
+              "result": "821 passed, 0 failed, including the new missing Markdown document test.",
+              "date": "2026-12-20",
+              "build": "9b550e5cd8fe6f5583caa591aaf300052997654b",
+              "evidence": "Local run on the PR head, described in the PR body"
+            },
+            {
+              "command": "Vitest suites for the link refusal notice, the editor store, locale keys and the notification card",
+              "result": "206 passed, 0 failed. The full renderer suite had 7,402 passed and 1 failed: an unrelated dev-smoke timing test that passed 4 of 4 when rerun alone.",
+              "date": "2026-12-20",
+              "build": "9b550e5cd8fe6f5583caa591aaf300052997654b",
+              "evidence": "Local run on the PR head, described in the PR body"
             }
           ],
           "manual": [],
@@ -204,6 +226,11 @@
               "section": "manual",
               "scenario": "Clicking a refused and a missing local link in an installed build",
               "reason": "Covered by native and renderer tests before admission; the hand check is carried by the consolidated acceptance protocol on the dispatch build."
+            },
+            {
+              "section": "manual",
+              "scenario": "Owner recheck of the outside-folder refused notice, a link to a missing Markdown document and the notification count badge with a screen reader",
+              "reason": "The macOS regression run on bd4f1a1a found these defects; the owner rechecks them on the dispatch build."
             },
             {
               "section": "manual",
@@ -1200,13 +1227,22 @@
         "commits": [
           "bd4f1a1acc941d7d11918816b5419686b214c1e8"
         ]
+      },
+      {
+        "id": "OPS-2.9.3-TRAIN-STATE",
+        "summary": "Train state commits for 2.9.3-next: the first freeze at payload bd4f1a1a (#449) and its return to Collecting for the post-freeze link-notice fixes (#450).",
+        "commits": [
+          "2a02bb2c10a476fab29a9088efcce1f49d2c334c",
+          "87becd0dae909b1f1d304848ae844be93641f12c"
+        ],
+        "pullRequest": "https://github.com/xronocode/mark/pull/450"
       }
     ],
     "notPresent": []
   },
   "commitAccounting": {
     "fromExclusive": "ee4c44a6055a0137193637f5ea0c87ce478b66e2",
-    "throughInclusive": "bd4f1a1acc941d7d11918816b5419686b214c1e8",
+    "throughInclusive": "aeb778a638ef0935ad38c7c0c1f5d0584f498063",
     "entries": [
       {
         "sha": "5363c289d628a8ed67dc7b84e02649e1d2ec903c",
@@ -1640,6 +1676,27 @@
         "classification": "operational",
         "itemIds": [
           "OPS-2.9.3-PREPARATION"
+        ]
+      },
+      {
+        "sha": "2a02bb2c10a476fab29a9088efcce1f49d2c334c",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-2.9.3-TRAIN-STATE"
+        ]
+      },
+      {
+        "sha": "87becd0dae909b1f1d304848ae844be93641f12c",
+        "classification": "operational",
+        "itemIds": [
+          "OPS-2.9.3-TRAIN-STATE"
+        ]
+      },
+      {
+        "sha": "aeb778a638ef0935ad38c7c0c1f5d0584f498063",
+        "classification": "user-facing",
+        "itemIds": [
+          "C-LINK-REFUSAL-NOTICE"
         ]
       }
     ]
