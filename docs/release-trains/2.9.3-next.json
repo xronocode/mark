@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1.0.0",
   "trainId": "2.9.3-next",
-  "state": "Ready",
+  "state": "Released",
   "computedVersion": "2.9.3",
   "previousRelease": {
     "tag": "v2.9.2",
@@ -1838,6 +1838,12 @@
       "date": "2026-12-22",
       "actor": "release preparation operator",
       "evidence": "The owner accepted all eight user-facing items on 2026-12-21 on QA run 50612797598, built from 7a48f16c, which carries the product tree of the frozen payload 33ab51c1, based on the macOS regression in an isolated virtual machine on the earlier payload bd4f1a1a. On 2026-12-22 the owner decided to release without a manual Windows or Linux regression because the test machine was unavailable; Windows and Linux coverage is the CI unit tests on windows-latest and ubuntu-latest and the unsigned Windows QA build. Required checks passed on the payload."
+    },
+    {
+      "state": "Released",
+      "date": "2026-12-24",
+      "actor": "release operator",
+      "evidence": "Owner approval of release-authorize on 2026-12-22 created annotated v2.9.3 (tag object 0ef6ac48) at seal 397f6c18 (#462) for payload 33ab51c1. Release run attempts 1 and 2 published nothing: sign (macos-arm64) was cancelled after 15 minutes without an assigned runner, and the failed jobs were rerun on the same immutable inputs. Attempt 3 signed both platforms; after the owner approved the release environment it published the immutable GitHub release at 2026-12-24T21:45:18Z. All 12 GitHub release assets were verified by the release workflow. Public updater feed serves 2.9.3 for darwin-aarch64 and windows-x86_64. The release run opened Homebrew PR #56 with squash auto-merge armed; its cask SHA-256 0c0788ca09fddf491a62e6d24c05116d2482e8ee038814799caf0f17097b08ac matches the published DMG sidecar. When this record was written, cask/validate was still queued, the PR was not merged and the public cask still served 2.9.2. Promotion: https://github.com/xronocode/mark/actions/runs/50991365383. Release: https://github.com/xronocode/mark/actions/runs/51003733536 (attempt 3)."
     }
   ]
 }
